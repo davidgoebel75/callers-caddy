@@ -58,3 +58,14 @@ def test_figuren_uebernahme_ruft_die_db():
                                            got.append((v, figs))))
     W._on_seq_figures_ready(f, (7, {"x": 1}))
     assert got == [(7, {"x": 1})]
+
+
+def test_takt_ist_mit_dem_pull_verbunden():
+    src = inspect.getsource(W)
+    assert "self._figures_pull_timer.timeout.connect(self._pull_figures)" in src
+
+
+def test_worker_fragt_vor_dem_aufbau_nach_der_wiedergabe():
+    src = " ".join(inspect.getsource(W).split())
+    assert ("self.db.open_worker_connection, parent=self, "
+            "may_build=lambda: not self.engine.is_playing())") in src

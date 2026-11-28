@@ -41,7 +41,9 @@ def _start(db, keep, tmp_path, value=None):
         db=db, sequences_widget=w, _settings=settings,
         sequence_view_widget=types.SimpleNamespace(set_sequence=lambda *a: None),
         # intern#268/#274: Pull-Takt fuer den Vorbau der Figuren nach dem Start
-        _figures_pull_timer=types.SimpleNamespace(start=lambda: None))
+        pull_starts=[])
+    win._figures_pull_timer = types.SimpleNamespace(
+        start=lambda: win.pull_starts.append(True))
     win._show_hidden_on_start = lambda: main.P29MainWindow._show_hidden_on_start(win)
     main.P29MainWindow._init_sequences(win)
     return w, settings, win
@@ -50,6 +52,21 @@ def _start(db, keep, tmp_path, value=None):
 def _ids(w):
     t = w._table
     return {t.item(r, 0).data(Qt.UserRole) for r in range(t.rowCount())}
+
+
+def test_start_laesst_den_pull_takt_laufen(db, keep, tmp_path):
+    """intern#274: Ohne diesen Start gibt es keinen Vorbau der Figuren."""
+    _, _, win = _start(db, keep, tmp_path)
+    assert win.pull_starts == [True]
+
+
+def test_pull_takt_laeuft_auch_ohne_sequenzen(keep, tmp_path):
+    """Auch nach dem ersten Import in eine leere Sammlung wird vorgebaut."""
+    from song_db import SongDatabase
+
+    leer = keep(SongDatabase(str(tmp_path / "leer.db")))
+    _, _, win = _start(leer, keep, tmp_path)
+    assert win.pull_starts == [True]
 
 
 def test_standard_aus_rote_sequenz_bleibt_ausgeblendet(db, keep, tmp_path):

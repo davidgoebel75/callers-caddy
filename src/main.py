@@ -979,8 +979,10 @@ class P29MainWindow(QMainWindow):
         # intern#268: Figuren und Sequenz-Detail im Hintergrund lesen (eigene
         # Verbindung ueber open_worker_connection, SQL bleibt in song_db)
         from caddy.sequences.prefetch_worker import SequencePrefetchWorker
-        self._seq_prefetch = SequencePrefetchWorker(self.db.open_worker_connection,
-                                                    parent=self)
+        # intern#274: Startet zwischen Pull und Aufbau die Musik, entfaellt der Aufbau
+        self._seq_prefetch = SequencePrefetchWorker(
+            self.db.open_worker_connection, parent=self,
+            may_build=lambda: not self.engine.is_playing())
         # Review #204: ausdruecklich in die Warteschlange des Hauptthreads
         self._seq_prefetch.figures_ready.connect(self._on_seq_figures_ready,
                                                  Qt.QueuedConnection)

@@ -10,6 +10,7 @@ Programm-Abgleich, Call-Mapping; vgl. Review #192, Punkt 7).
 
 Kein Qt, kein eigenes SQL: nur Aufrufe der DB-Schicht und des Workers.
 """
+QT_FREE = True
 
 
 class FiguresPrefetchTask:

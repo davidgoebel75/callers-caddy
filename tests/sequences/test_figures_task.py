@@ -3,6 +3,7 @@
 pull() stoesst den Vorbau nur an, wenn die Figuren veraltet sind, der Trigger-
 Zaehler seit dem letzten Pull stillsteht und kein Vorbau unterwegs ist.
 """
+import threading
 import time
 
 import pytest
@@ -149,6 +150,102 @@ def test_nach_shutdown_kein_figuren_signal(db, qapp, monkeypatch):
     worker.figures_ready.connect(lambda res: got.append(res))
     worker.request_figures()
     time.sleep(0.1)
+    worker.shutdown(wait=2.0)
+    _wait(qapp, lambda: False, timeout=0.3)
+    assert got == []
+
+
+def test_musik_direkt_nach_dem_pull_verwirft_den_aufbau(db, qapp, monkeypatch):
+    import song_db
+    built, spielt = [], [True]
+    orig = song_db.SongDatabase.build_sequence_figures_on_connection
+    monkeypatch.setattr(song_db.SongDatabase, "build_sequence_figures_on_connection",
+                        staticmethod(lambda conn: built.append(1) or orig(conn)))
+    db.invalidate_band_cache()
+    worker = SequencePrefetchWorker(db.open_worker_connection,
+                                    may_build=lambda: not spielt[0])
+    worker.figures_ready.connect(lambda res: db.adopt_sequence_figures(*res))
+    try:
+        worker.request_figures()
+        assert _wait(qapp, lambda: not worker.figures_pending())
+        assert built == [] and not db.has_sequence_figures()
+        spielt[0] = False                              # Pause: der naechste Pull holt nach
+        assert FiguresPrefetchTask(db, worker).pull() is True
+        assert _wait(qapp, db.has_sequence_figures)
+    finally:
+        worker.shutdown()
+
+
+def test_pending_waehrend_des_aufbaus_und_bis_zur_zustellung(db, qapp, monkeypatch):
+    import song_db
+    laeuft, weiter = threading.Event(), threading.Event()
+    orig = song_db.SongDatabase.build_sequence_figures_on_connection
+
+    def angehalten(conn):
+        laeuft.set()
+        weiter.wait(5.0)
+        return orig(conn)
+
+    monkeypatch.setattr(song_db.SongDatabase, "build_sequence_figures_on_connection",
+                        staticmethod(angehalten))
+    worker = SequencePrefetchWorker(db.open_worker_connection)
+    got = []
+    worker.figures_ready.connect(got.append)
+    try:
+        worker.request_figures()
+        assert laeuft.wait(5.0)
+        assert worker.figures_pending() is True        # Auftrag genommen, Aufbau laeuft
+        weiter.set()
+        time.sleep(0.3)                                # fertig, aber noch nicht zugestellt
+        assert got == [] and worker.figures_pending() is True
+        assert _wait(qapp, lambda: got)
+        assert worker.figures_pending() is False
+    finally:
+        weiter.set()
+        worker.shutdown()
+
+
+def test_gescheiterte_verbindung_haengt_den_pull_nicht_auf(db, qapp):
+    versuche = []
+
+    def oeffnen():
+        versuche.append(1)
+        if len(versuche) == 1:
+            raise OSError("gesperrt")
+        return db.open_worker_connection()
+
+    worker = SequencePrefetchWorker(oeffnen)
+    worker.figures_ready.connect(lambda res: db.adopt_sequence_figures(*res))
+    db.invalidate_band_cache()
+    try:
+        worker.request_figures()
+        assert _wait(qapp, lambda: not worker.figures_pending())
+        worker.request_figures()                       # naechster Pull: neuer Thread
+        assert _wait(qapp, db.has_sequence_figures)
+        assert len(versuche) == 2
+    finally:
+        worker.shutdown()
+
+
+def test_nach_shutdown_kein_detail_signal(db, qapp, monkeypatch):
+    import song_db
+    laeuft = threading.Event()
+    orig = song_db.SongDatabase.sequence_details_on_connection
+
+    def langsam(conn, ids):
+        found = orig(conn, ids)
+        laeuft.set()
+        time.sleep(0.3)                                # Beenden faellt ins Lesen
+        return found
+
+    monkeypatch.setattr(song_db.SongDatabase, "sequence_details_on_connection",
+                        staticmethod(langsam))
+    monkeypatch.setattr(SequencePrefetchWorker, "DETAILS_DELAY_S", 0.0)
+    worker = SequencePrefetchWorker(db.open_worker_connection)
+    got = []
+    worker.details_ready.connect(lambda *a: got.append(a))
+    worker.request_details(1, db.ids)
+    assert laeuft.wait(5.0)
     worker.shutdown(wait=2.0)
     _wait(qapp, lambda: False, timeout=0.3)
     assert got == []
