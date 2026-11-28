@@ -1894,7 +1894,7 @@ class SequencesWidget(QWidget):
 
     def _do_remapping(self):
         """Baut fehlende Auto-Mappings neu und berechnet max_teaching_order neu."""
-        self.db.backfill_auto_mappings()
+        self.db.backfill_auto_mappings(recompute=False)
         self.db.recompute_sequence_max_to()
         self._populate_dropdowns()
         self.load_sequences()
@@ -4041,6 +4041,7 @@ class CallMappingDialog(QDialog):
         deleted = 0
         split_seqs = 0
         split_occ = 0
+        pairs = []      # intern#278: gesammelt schreiben, einmal nachziehen
 
         for row in range(self._table.rowCount()):
             item0 = self._table.item(row, 0)
@@ -4058,12 +4059,15 @@ class CallMappingDialog(QDialog):
                 split_seqs += s
                 split_occ  += o
             elif current:
-                self.db.set_call_text_figures(raw_text, list(current), mapped_by="manual")
+                pairs.append((raw_text, list(current)))
                 saved += 1
             else:
                 # Mapping entfernen (User hat auf "keine Zuordnung" geaendert)
-                self.db.delete_call_text_mapping(raw_text)
+                pairs.append((raw_text, []))
                 deleted += 1
+
+        if pairs:
+            self.db.set_call_text_figures_bulk(pairs, mapped_by="manual")
 
         # intern#177: keine Bestaetigungsmeldung mehr (ein Klick weniger); das
         # Ergebnis ist in Sequenzliste und Sequenz-Detail sofort sichtbar.

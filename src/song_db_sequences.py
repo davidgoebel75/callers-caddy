@@ -6,6 +6,7 @@ db.get_filtered_sequences() usw. Die Zustandsvariablen des Band-Caches legt
 SongDatabase.__init__ an. Die Hilfsfunktionen fuer Calllisten und Sequenz-Typen
 auf Modulebene sind auch ohne DB nutzbar.
 """
+import contextlib
 import json
 import sqlite3
 
@@ -58,16 +59,15 @@ def _figures_from(conn, text_rows, seq_rows) -> dict:
     return {s: frozenset(f) for s, f in seq_figs.items()}
 
 
-# intern#278: Obergrenze fuer Platzhalter je IN (...)-Abfrage
-_IN_CHUNK = 500
+# intern#278: Ab diesem Anteil betroffener Sequenzen ist global rechnen und die
+# Figuren verwerfen guenstiger als gezielt nachziehen
+_GLOBAL_SHARE = 0.5
 
 
 def _rows_in(conn, sql_prefix: str, values) -> list:
     """`sql_prefix` endet auf "IN"; fragt `values` in Portionen ab."""
-    values = list(values)
     rows = []
-    for i in range(0, len(values), _IN_CHUNK):
-        part = values[i:i + _IN_CHUNK]
+    for part in _chunks(list(values)):
         rows += conn.execute(
             f"{sql_prefix} ({','.join('?' * len(part))})", part).fetchall()
     return rows
@@ -508,7 +508,7 @@ class SequencesMixin:
         self.rebuild_sequence_calls_index()
         # Auto-Mappings fuer die neuen Call-Texte anlegen — sonst bliebe der Import
         # voellig ungemappt und der Band-Filter (Programmwahl) zeigte 0 Sequenzen.
-        self.backfill_auto_mappings()
+        self.backfill_auto_mappings(recompute=False)
         self.recompute_sequence_max_to()
         return (len(rows), skipped)
 
@@ -1170,18 +1170,16 @@ class SequencesMixin:
         dabei abgeraeumt, damit nie eine alte Menge halb stehen bleibt.
         intern#278: zieht Ebene und Figuren der betroffenen Sequenzen nach.
         """
-        current = self._figures_current()
-        self._conn.execute(
-            "DELETE FROM call_text_figures_extra WHERE call_text = ?",
-            (call_text,))
-        self._conn.execute(
-            "INSERT OR REPLACE INTO call_text_mappings "
-            "(call_text, entity_id, mapped_by) VALUES (?, ?, ?)",
-            (call_text, entity_id, mapped_by)
-        )
-        seq_ids = self._mapping_changed([call_text])
-        self._conn.commit()
-        self._patch_sequence_figures(seq_ids, current)
+        with self._mapping_write() as changed:
+            self._conn.execute(
+                "DELETE FROM call_text_figures_extra WHERE call_text = ?",
+                (call_text,))
+            self._conn.execute(
+                "INSERT OR REPLACE INTO call_text_mappings "
+                "(call_text, entity_id, mapped_by) VALUES (?, ?, ?)",
+                (call_text, entity_id, mapped_by)
+            )
+            changed.append(call_text)
 
     def set_call_text_mappings(self, pairs: list, mapped_by: str = "manual") -> int:
         """Setzt viele Mappings in EINER Transaktion (ein einziges commit).
@@ -1199,19 +1197,17 @@ class SequencesMixin:
         rows = [(ct, eid, mapped_by) for ct, eid in pairs if ct and eid]
         if not rows:
             return 0
-        current = self._figures_current()
-        self._conn.executemany(
-            "DELETE FROM call_text_figures_extra WHERE call_text = ?",
-            [(ct,) for ct, _eid, _mb in rows]
-        )
-        self._conn.executemany(
-            "INSERT OR REPLACE INTO call_text_mappings "
-            "(call_text, entity_id, mapped_by) VALUES (?, ?, ?)",
-            rows
-        )
-        seq_ids = self._mapping_changed(ct for ct, _eid, _mb in rows)   # intern#278
-        self._conn.commit()
-        self._patch_sequence_figures(seq_ids, current)
+        with self._mapping_write() as changed:
+            self._conn.executemany(
+                "DELETE FROM call_text_figures_extra WHERE call_text = ?",
+                [(ct,) for ct, _eid, _mb in rows]
+            )
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO call_text_mappings "
+                "(call_text, entity_id, mapped_by) VALUES (?, ?, ?)",
+                rows
+            )
+            changed.extend(ct for ct, _eid, _mb in rows)
         return len(rows)
 
     # ---- BL-210: Figuren-Mengen je Call-Text ----
@@ -1310,15 +1306,9 @@ class SequencesMixin:
         Menge vollstaendig stehen. intern#278: zieht Ebene und Figuren der
         betroffenen Sequenzen nach.
         """
-        current = self._figures_current()
-        try:
+        with self._mapping_write() as changed:
             self._write_call_text_figures(call_text, entity_ids, mapped_by)
-            seq_ids = self._mapping_changed([call_text])
-        except Exception:
-            self._conn.rollback()
-            raise
-        self._conn.commit()
-        self._patch_sequence_figures(seq_ids, current)
+            changed.append(call_text)
 
     def get_call_text_figures(self, call_text: str) -> list[str]:
         """Figuren eines Call-Texts, hoechste zuerst. Ohne Zuordnung: []."""
@@ -1335,23 +1325,13 @@ class SequencesMixin:
         Call-Text werden uebersprungen. Gibt die Zahl der geschriebenen
         Call-Texte zurueck (analog set_call_text_mappings).
         """
-        written = 0
-        texts = []
-        current = self._figures_current()
-        try:
+        with self._mapping_write() as changed:
             for call_text, entity_ids in pairs:
                 if not call_text:
                     continue
                 self._write_call_text_figures(call_text, entity_ids, mapped_by)
-                texts.append(call_text)
-                written += 1
-            seq_ids = self._mapping_changed(texts)              # intern#278
-        except Exception:
-            self._conn.rollback()
-            raise
-        self._conn.commit()
-        self._patch_sequence_figures(seq_ids, current)
-        return written
+                changed.append(call_text)
+        return len(changed)
 
     def _normalize_call_text_figures(self):
         """Stellt die Invariante der Figuren-Mengen wieder her, OHNE commit.
@@ -1654,16 +1634,14 @@ class SequencesMixin:
         """Loescht ein bestehendes Mapping fuer den gegebenen Call-Text
         (BL-210: samt der weiteren Figuren seiner Menge). intern#278: zieht
         Ebene und Figuren der betroffenen Sequenzen nach."""
-        current = self._figures_current()
-        self._conn.execute(
-            "DELETE FROM call_text_figures_extra WHERE call_text = ?", (call_text,)
-        )
-        self._conn.execute(
-            "DELETE FROM call_text_mappings WHERE call_text = ?", (call_text,)
-        )
-        seq_ids = self._mapping_changed([call_text])
-        self._conn.commit()
-        self._patch_sequence_figures(seq_ids, current)
+        with self._mapping_write() as changed:
+            self._conn.execute(
+                "DELETE FROM call_text_figures_extra WHERE call_text = ?", (call_text,)
+            )
+            self._conn.execute(
+                "DELETE FROM call_text_mappings WHERE call_text = ?", (call_text,)
+            )
+            changed.append(call_text)
 
     def ensure_filler_words_entity(self):
         """Stellt sicher dass der 'Filler Words'-Eintrag in teaching_order_calls existiert.
@@ -1768,7 +1746,7 @@ class SequencesMixin:
             "inferred": by_source.get("inferred", 0),
         }
 
-    def backfill_auto_mappings(self) -> int:
+    def backfill_auto_mappings(self, recompute: bool = True) -> int:
         """Legt fuer alle noch ungemappten Call-Texte, die EXAKT (Score 1.0) zu
         einem bekannten Call passen, ein 'auto'-Mapping an.
 
@@ -1780,6 +1758,9 @@ class SequencesMixin:
         Idempotent und risikoarm: fuegt nur exakte Treffer via INSERT OR IGNORE
         hinzu, fasst manuelle Mappings nie an und loescht nichts. Gibt die Anzahl
         neu angelegter Mappings zurueck.
+
+        recompute=False: fuer Aufrufer, die direkt danach global
+        recompute_sequence_max_to() rufen (sonst wird doppelt gerechnet).
         """
         toc = self.get_teaching_order_calls()
         if not toc:
@@ -1798,13 +1779,12 @@ class SequencesMixin:
             if eid is not None:
                 rows.append((t, eid, "auto"))
         if rows:
-            current = self._figures_current()
-            self._conn.executemany(
-                "INSERT OR IGNORE INTO call_text_mappings "
-                "(call_text, entity_id, mapped_by) VALUES (?, ?, ?)", rows)
-            seq_ids = self._mapping_changed(t for t, _eid, _mb in rows)   # intern#278
-            self._conn.commit()
-            self._patch_sequence_figures(seq_ids, current)
+            with self._mapping_write() as changed:
+                self._conn.executemany(
+                    "INSERT OR IGNORE INTO call_text_mappings "
+                    "(call_text, entity_id, mapped_by) VALUES (?, ?, ?)", rows)
+                if recompute:
+                    changed.extend(t for t, _eid, _mb in rows)
         return len(rows)
 
     def _backfill_auto_mappings_once(self):
@@ -1820,7 +1800,7 @@ class SequencesMixin:
         if done:
             return
         try:
-            n = self.backfill_auto_mappings()
+            n = self.backfill_auto_mappings(recompute=False)
             if n:
                 self.recompute_sequence_max_to()
                 print(f"[SongDB] Auto-Mapping-Backfill: {n} fehlende Mappings ergaenzt")
@@ -1869,7 +1849,7 @@ class SequencesMixin:
                 self._conn.executemany(
                     "UPDATE call_text_mappings SET entity_id = ?, mapped_by = 'auto' "
                     "WHERE call_text = ?", rows)
-                self.backfill_auto_mappings()   # committet, das UPDATE mit
+                self.backfill_auto_mappings(recompute=False)   # committet, UPDATE mit
                 # Immer neu rechnen: scheitert es nach dem Commit, holt der
                 # naechste Start es nach (dann ohne umzuhaengende Zeilen)
                 self.recompute_sequence_max_to()
@@ -1996,21 +1976,45 @@ class SequencesMixin:
             self._conn, "SELECT DISTINCT sequence_id FROM sequence_calls "
                         "WHERE call_text IN", texts)})
 
-    def _mapping_changed(self, texts) -> list:
+    @contextlib.contextmanager
+    def _mapping_write(self):
+        """Eine Mapping-Aenderung als eine Transaktion (alle Schreibwege).
+
+        Der Block schreibt ohne commit und sammelt die geaenderten Call-Texte in
+        der gelieferten Liste. Danach: Ebene nachziehen, commit, Figuren
+        nachziehen. Scheitert irgendein Schritt vor dem commit, wird alles
+        zurueckgerollt."""
+        current = self._figures_current()
+        texts: list = []
+        try:
+            yield texts
+            seq_ids = self._mapping_changed(texts)
+            self._conn.commit()
+        except BaseException:
+            self._conn.rollback()
+            raise
+        self._patch_sequence_figures(seq_ids, current)
+
+    def _mapping_changed(self, texts):
         """Nach dem Schreiben von Mappings, VOR dem commit des Aufrufers:
         max_teaching_order aller Sequenzen mit diesen Texten nachziehen (in
-        derselben Transaktion). -> die betroffenen Sequenz-IDs."""
+        derselben Transaktion). -> die betroffenen Sequenz-IDs, oder None, wenn
+        so viele betroffen sind, dass alles neu gerechnet wurde."""
         seq_ids = self._sequences_with_texts(texts)
-        if seq_ids:
-            self.recompute_sequence_max_to(seq_ids, commit=False)
+        if not seq_ids:
+            return seq_ids
+        if len(seq_ids) > _GLOBAL_SHARE * self.get_sequence_count():
+            self.recompute_sequence_max_to(commit=False)
+            return None
+        self.recompute_sequence_max_to(seq_ids, commit=False)
         return seq_ids
 
     def _patch_sequence_figures(self, seq_ids, was_current: bool):
         """Nach dem commit: Figuren der betroffenen Sequenzen nachziehen und als
         passend zum neuen Datenstand merken. Passten sie vorher nicht
         (was_current False), bleibt alles beim Verwerfen ueber die Version."""
-        if not was_current or self._seq_figures is None:
-            return
+        if seq_ids is None or not was_current or self._seq_figures is None:
+            return                          # grosse Menge: Figuren verwerfen
         new = _build_sequence_figures_for(self._conn, seq_ids) if seq_ids else {}
         figs = dict(self._seq_figures)      # Kopie: der Worker hat das Original gebaut
         for sid in seq_ids:

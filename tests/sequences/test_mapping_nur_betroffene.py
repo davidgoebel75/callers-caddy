@@ -20,8 +20,11 @@ RIGHT, THAR, MOTIVATE = "call_allemande_right", "call_allemande_thar", "call_mot
 
 
 @pytest.fixture
-def db(tmp_path, keep):
+def db(tmp_path, keep, monkeypatch):
     from song_db import SongDatabase
+
+    # Die Test-DB hat nur fuenf Sequenzen: den gezielten Weg erzwingen
+    monkeypatch.setattr(song_db_sequences, "_GLOBAL_SHARE", 1.0, raising=False)
 
     d = keep(SongDatabase(str(tmp_path / "t.db")))
     d.set_call_text_mappings([(RIGHT_T, RIGHT), (THAR_T, THAR)])
@@ -78,6 +81,7 @@ def test_nachgezogen_gleich_vollaufbau(db, weg, monkeypatch):
     assert db.has_sequence_figures()                 # gilt fuer den neuen Datenstand
     db._cover_ids(frozenset({10, 20, 30, 40, 50, 60}))   # Filter ohne Vollaufbau
     monkeypatch.undo()
+    monkeypatch.setattr(song_db_sequences, "_GLOBAL_SHARE", 1.0, raising=False)
     # Die Aenderung muss sichtbar etwas bewegt haben, sonst prueft der Test nichts
     assert dict(db._seq_figures) != figs_vorher or _max_to(db) != max_to_vorher
     _gleich_vollaufbau(db)
@@ -153,3 +157,137 @@ def test_refresh_after_mapping_ohne_globale_neuberechnung():
 
     SequencesWidget.refresh_after_mapping(Fake())
     assert aufrufe == ["backfill", "dropdowns", "load"]
+
+
+# ---- Nachtrag aus dem Review zu #208 ------------------------------------------
+
+@pytest.mark.parametrize("weg", SCHREIBWEGE)
+def test_fehler_nach_dem_nachziehen_rollt_alles_zurueck(db, weg, monkeypatch):
+    """Auch schon geschriebene Ebenen duerfen nicht halb offen bleiben."""
+    def stand():
+        db._conn.commit()                    # schriebe eine offene Transaktion fest
+        return (_max_to(db), sorted(db._conn.execute(
+            "SELECT call_text, entity_id FROM call_text_figures")))
+
+    vorher = stand()
+    orig = type(db).recompute_sequence_max_to
+
+    def erst_rechnen_dann_scheitern(self, *a, **kw):
+        orig(self, *a, **kw)
+        raise RuntimeError("Absicht")
+
+    monkeypatch.setattr(type(db), "recompute_sequence_max_to",
+                        erst_rechnen_dann_scheitern)
+    with pytest.raises(RuntimeError):
+        SCHREIBWEGE[weg](db)
+    monkeypatch.undo()
+    assert stand() == vorher
+
+
+def test_grosse_menge_rechnet_global_und_verwirft_die_figuren(db, monkeypatch):
+    _figuren_bauen(db)
+    monkeypatch.setattr(song_db_sequences, "_GLOBAL_SHARE", 0.5, raising=False)   # 3 von 5 betroffen
+    aufrufe = []
+    orig = type(db).recompute_sequence_max_to
+
+    def merken(self, seq_ids=None, commit=True):
+        aufrufe.append(seq_ids)
+        orig(self, seq_ids, commit)
+
+    monkeypatch.setattr(type(db), "recompute_sequence_max_to", merken)
+    db.set_call_text_mapping(THAR_T, MOTIVATE)
+    monkeypatch.undo()
+    assert aufrufe == [None]                          # einmal global
+    assert not db.has_sequence_figures()              # verworfen, Pull baut neu
+    vorher = _max_to(db)
+    db.recompute_sequence_max_to()
+    assert _max_to(db) == vorher
+
+
+def test_backfill_ohne_recompute_rechnet_nicht(db, monkeypatch):
+    monkeypatch.setattr(type(db), "recompute_sequence_max_to",
+                        lambda self, *a, **kw: pytest.fail("doppelte Rechnung"))
+    assert db.backfill_auto_mappings(recompute=False) == 1
+
+
+def test_index_auf_sequence_id(db):
+    plan = " ".join(str(r) for r in db._conn.execute(
+        "EXPLAIN QUERY PLAN SELECT call_text FROM sequence_calls "
+        "WHERE sequence_id IN (1, 2)"))
+    assert "idx_seqcalls_sequence" in plan
+
+
+def test_dialog_schreibt_gesammelt_und_merkt_den_split(qapp):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QTableWidgetItem
+
+    from sequences_widget import CallMappingDialog
+
+    zeilen = {"a": ("x",), "b": (), "c, d": (CallMappingDialog._SPLIT,)}
+    aufrufe = []
+
+    class Db:
+        def set_call_text_figures_bulk(self, pairs, mapped_by="manual"):
+            aufrufe.append(("bulk", pairs, mapped_by))
+
+        def split_sequence_call_at_comma(self, text):
+            aufrufe.append(("split", text))
+            return 1, 1
+
+    class Tabelle:
+        def rowCount(self):
+            return len(zeilen)
+
+        def item(self, row, col):
+            item = QTableWidgetItem()
+            item.setData(Qt.UserRole, list(zeilen)[row])
+            return item
+
+    class Fake:
+        db = Db()
+        _table = Tabelle()
+        _SPLIT = CallMappingDialog._SPLIT
+        _split_done = False
+
+        def _is_changed(self, item):
+            return True
+
+        def _figures(self, item, role):
+            return zeilen[item.data(Qt.UserRole)]
+
+        def accept(self):
+            pass
+
+    fake = Fake()
+    CallMappingDialog._on_save(fake)
+    assert aufrufe == [("split", "c, d"),
+                       ("bulk", [("a", ["x"]), ("b", [])], "manual")]
+    assert fake._split_done is True
+
+
+@pytest.mark.parametrize("split, erwartet", [(True, "global"), (False, "nur laden")])
+def test_call_mapping_ok_waehlt_nach_split_done(monkeypatch, split, erwartet):
+    from types import SimpleNamespace
+
+    import main
+
+    class Dialog:
+        split_done, wrote_assignments = split, False
+
+        def __init__(self, *a, **k):
+            pass
+
+        def exec(self):
+            return main.QDialog.Accepted
+
+    monkeypatch.setattr(main, "CallMappingDialog", Dialog)
+    log = []
+    win = SimpleNamespace(
+        db=SimpleNamespace(get_teaching_order_count=lambda: 1),
+        sequence_view_widget=SimpleNamespace(shown_state=lambda: "s",
+                                             restore_shown=lambda s: log.append(s)),
+        sequences_widget=SimpleNamespace(
+            _do_remapping=lambda: log.append("global"),
+            refresh_after_mapping=lambda: log.append("nur laden")))
+    main.P29MainWindow._open_call_mapping(win)
+    assert log == [erwartet, "s"]
