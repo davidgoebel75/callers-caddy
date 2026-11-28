@@ -640,8 +640,7 @@ class SequenceViewWidget(QWidget):
         self._tam_online = bool(online)
         self._apply_flow_warn_button()
         self._btn_tam.setVisible(visible)
-        # intern#275: ohne Sequenz gibt es nichts zu oeffnen
-        self._btn_tam.setEnabled(visible and online and bool(self._seq_ids))
+        self._apply_tam_enabled(bool(self._seq_ids))
         self._btn_tam.setToolTip(_t("seq_tam_open_tooltip") if online
                                  else _t("seq_tam_offline_tooltip"))
 
@@ -730,6 +729,7 @@ class SequenceViewWidget(QWidget):
         else:
             self._seq_ids, self._current_idx = ids, idx
         self._reload_details()
+        self._set_actions_enabled(True)   # war das Detail inzwischen leer (intern#275)
         self._update_content()
         self._notify_current_sequence_changed()
 
@@ -1010,7 +1010,11 @@ class SequenceViewWidget(QWidget):
         (nur mit Square Flow und online, intern#275)."""
         for btn in (self._btn_delete, self._btn_edit, self._btn_to_notes):
             btn.setEnabled(enabled)
-        self._btn_tam.setEnabled(enabled and self._tam_allowed and self._tam_online)
+        self._apply_tam_enabled(enabled)
+
+    def _apply_tam_enabled(self, has_sequence: bool):
+        """"Taminations" nur mit Sequenz, mit Square Flow und online (intern#275)."""
+        self._btn_tam.setEnabled(has_sequence and self._tam_allowed and self._tam_online)
 
     def _show_empty(self):
         """Leert die Anzeige nach Loeschen der letzten Sequenz."""
