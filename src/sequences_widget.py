@@ -1053,6 +1053,7 @@ class SequencesWidget(QWidget):
         self.on_add_filter_to_notes = None    # callback() → aktive Filter als Shortcode
         self.on_sequences_deleted = None      # callback(seq_ids) → SequenceView informieren
         self.on_open_call_mapping = None      # callback(call_texts) → Call-Mapping mit Fokus
+        self.on_remap = None                  # intern#277: Remapping (Zahnrad) ueber main
         self._loading = False      # Schutz gegen Endlos-Nachladen
         # intern#119: "Auch ausgeblendete Sequenzen anzeigen" zeigt die Sequenzen ohne
         # Einstufung (rot, intern#156 sonst immer aus) und setzt die Tanzprogramm-Wahl
@@ -1879,7 +1880,7 @@ class SequencesWidget(QWidget):
         if reply != QMessageBox.Yes:
             return
 
-        self._do_remapping()
+        (self.on_remap or self._do_remapping)()   # P29MainWindow: Detail mitziehen
         stats = self.db.get_mapping_stats()
         QMessageBox.information(
             self, _t("remapping_done_title"),
