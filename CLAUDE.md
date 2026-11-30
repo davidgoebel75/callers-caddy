@@ -55,6 +55,7 @@ Ab dem Launch gilt **Major.Minor.Patch**, z. B. `2.0.16`. Die Prototyp-Nummern `
 - **Bauen**: `cd installer && python build.py` — erzeugt EXEs in 3_Build/, ZIPs in 4_Release/
 - **3 ZIP-Typen**: Vollpaket (Neuinstallation), Update (ohne DB/INI/User-Ordner), Source-Code
 - **Pre-Commit-Hook** (`.githooks/pre-commit`, was er prueft steht dort): einmal pro Klon `git config core.hooksPath .githooks`. Notfall: `git commit --no-verify`.
+- **Commit-Messages sind ASCII** (Hook `.githooks/commit-msg` und CI-Job `commit-messages`, beide rufen `tools/check_commit_msg.py`). Merge-Commits sind ausgenommen.
 - **Tests** (`tests/`, nach Fachthema gruppiert, `pytest.ini` im Stamm): Ordnerliste in `CODING_STANDARDS.md`.
 
 ## Zusammenarbeit — Debugging-Regel

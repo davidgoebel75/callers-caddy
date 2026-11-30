@@ -8,6 +8,20 @@ on:
     branches: [develop]
 
 jobs:
+  # Der Hook commit-msg laesst sich umgehen oder ist nicht eingerichtet.
+  # Nicht fuer den Release-PR nach main: dort ist nichts mehr zu aendern.
+  commit-messages:
+    if: github.event_name == 'pull_request' && github.base_ref != 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Commit-Messages sind ASCII
+        run: python3 tools/check_commit_msg.py --range "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+
   pytest:
     runs-on: windows-latest
     # Netz fuer alles ausserhalb des Testschritts, etwa ein haengendes

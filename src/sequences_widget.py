@@ -274,6 +274,7 @@ class SequenceViewWidget(QWidget):
         self._btn_flow_warn.clicked.connect(self._show_flow_warning)
         self._btn_flow_warn.setVisible(False)
         self._tam_allowed = False
+        self._tam_online = True
 
         nav_layout.addWidget(self._btn_edit)
         nav_layout.addWidget(self._btn_flow_warn)
@@ -330,6 +331,9 @@ class SequenceViewWidget(QWidget):
         if self._prefetch is None:
             self._load_details(self._preload_ids())
             return
+        # Review #204: Version immer setzen, auch wenn der Index (noch) hinter der
+        # Liste steht; sonst verwirft _on_details_ready jedes Worker-Ergebnis.
+        self._details_ver = self._db.sequence_data_version()
         if self._current_idx < len(self._seq_ids):
             self._load_details([self._seq_ids[self._current_idx]])
         self._request_prefetch()
@@ -365,10 +369,18 @@ class SequenceViewWidget(QWidget):
         einer Luecke der naechste Abschnitt ab hier. Der Zaehler steigt bei
         Aenderungen an sequence_calls, call_text_mappings, call_text_figures_extra
         und call_programs; damit sind auch die Views teaching_order_calls und
-        call_text_figures abgedeckt. Nicht abgedeckt sind Aenderungen nur an
-        sequences (Typ-Migrationen in song_db_schema) und an calls.canonical_name:
-        die zeigt erst das naechste Setzen der Liste (Review #196)."""
-        if self._db.sequence_data_version() != self._details_ver:
+        call_text_figures abgedeckt. calls.canonical_name aendert sich nur
+        zusammen mit call_programs (Programm-Abgleich), ist also ebenfalls
+        abgedeckt (vgl. get_teaching_order_calls). Nicht abgedeckt sind
+        Aenderungen nur an sequences (Typ-Migrationen in song_db_schema): die zeigt
+        erst das naechste Setzen der Liste (Review #196).
+
+        Mit Worker liest der Hauptthread nur diese eine Sequenz. Den Rest liest der
+        Worker nach: bei einer Luecke in langen Listen und, seit Review #204, auch
+        nach einer Datenaenderung (sonst laese der Hauptthread danach jede Sequenz
+        einzeln beim Blaettern)."""
+        changed = self._db.sequence_data_version() != self._details_ver
+        if changed:
             self._clear_details()
         hit = self._details.get(seq_id)
         if hit is None:
@@ -377,7 +389,7 @@ class SequenceViewWidget(QWidget):
                 self._load_details([seq_id] + self._seq_ids[idx:idx + self._CHUNK])
             else:                       # intern#268: nur diese hier, Rest im Worker
                 self._load_details([seq_id])
-                if len(self._seq_ids) > self._PRELOAD_MAX:
+                if changed or len(self._seq_ids) > self._PRELOAD_MAX:
                     self._request_prefetch(idx)
             hit = self._details.get(seq_id, self._NO_DETAIL)
         return hit
@@ -636,9 +648,10 @@ class SequenceViewWidget(QWidget):
     def set_taminations_enabled(self, visible, online=True):
         """Knopf "In Taminations oeffnen": sichtbar mit Square Flow, aktiv nur online."""
         self._tam_allowed = bool(visible)
+        self._tam_online = bool(online)
         self._apply_flow_warn_button()
         self._btn_tam.setVisible(visible)
-        self._btn_tam.setEnabled(visible and online)
+        self._apply_tam_enabled(bool(self._seq_ids))
         self._btn_tam.setToolTip(_t("seq_tam_open_tooltip") if online
                                  else _t("seq_tam_offline_tooltip"))
 
@@ -727,6 +740,7 @@ class SequenceViewWidget(QWidget):
         else:
             self._seq_ids, self._current_idx = ids, idx
         self._reload_details()
+        self._set_actions_enabled(True)   # war das Detail inzwischen leer (intern#275)
         self._update_content()
         self._notify_current_sequence_changed()
 
@@ -981,6 +995,8 @@ class SequenceViewWidget(QWidget):
         else:
             self._current_idx = idx
         self._update_content()
+        # intern#275: Square Flow und Lyric-Feld folgen der neu gezeigten Sequenz
+        self._notify_current_sequence_changed()
 
     def _clear_content(self):
         """Leere Liste (Filter ohne Treffer oder letzte Sequenz geloescht).
@@ -1001,14 +1017,22 @@ class SequenceViewWidget(QWidget):
         self._set_actions_enabled(False)
 
     def _set_actions_enabled(self, enabled: bool):
-        """Loeschen, Bearbeiten und +Notiz gemeinsam schalten."""
+        """Loeschen, Bearbeiten und +Notiz gemeinsam schalten, dazu "Taminations"
+        (nur mit Square Flow und online, intern#275)."""
         for btn in (self._btn_delete, self._btn_edit, self._btn_to_notes):
             btn.setEnabled(enabled)
+        self._apply_tam_enabled(enabled)
+
+    def _apply_tam_enabled(self, has_sequence: bool):
+        """"Taminations" nur mit Sequenz, mit Square Flow und online (intern#275)."""
+        self._btn_tam.setEnabled(has_sequence and self._tam_allowed and self._tam_online)
 
     def _show_empty(self):
         """Leert die Anzeige nach Loeschen der letzten Sequenz."""
         self._clear_content()
         self._notify_sequences_changed()
+        # intern#275: Square Flow bekommt [] und zeigt "keine Sequenz"
+        self._notify_current_sequence_changed()
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Left:
