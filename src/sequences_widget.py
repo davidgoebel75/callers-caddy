@@ -689,6 +689,9 @@ class SequenceViewWidget(QWidget):
         if not self._seq_ids:
             self._clear_content()
             return
+        # Mit gezeigter Sequenz sind die Knoepfe frei, auf jedem Weg aus dem leeren
+        # Detail (z. B. sync_pool + Zufallssprung per Regel, intern#289)
+        self._set_actions_enabled(True)
         seq_id = self._seq_ids[self._current_idx]
         # intern#247: Square-Flow-Ergebnis gehoert zur vorigen Sequenz
         self._flow, self._flow_line = None, -1

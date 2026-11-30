@@ -4,7 +4,6 @@ Nach dem Loeschen zeigt das Detail die naechste Sequenz oder ist leer. Den Wechs
 muss es melden, sonst tanzt Square Flow weiter die geloeschte Sequenz und das
 Lyric-Feld bleibt stehen. Ohne Sequenz ist auch "Taminations" gesperrt.
 """
-import inspect
 from types import SimpleNamespace
 
 import pytest
@@ -167,14 +166,79 @@ def test_loeschen_in_der_liste_meldet_den_wechsel(db, keep):
     assert lyrics[-1] == c and flow[-1] == c
 
 
-def test_main_verdrahtet_loeschen_und_wechsel():
+def test_main_verdrahtet_loeschen_und_wechsel(quelltext):
     """Ohne diese Zeilen erreicht das Loeschen weder Detail noch Square Flow."""
     import main
 
-    source = inspect.getsource(main.P29MainWindow)
-    flach = " ".join(source.replace(chr(92), " ").split())   # ohne Zeilenfortsetzungen
+    src = quelltext(main.P29MainWindow)
     for zeile in ("self.sequence_view_widget.on_current_sequence_changed = "
                   "self._on_detail_sequence_changed",
                   "self.sequence_view_widget.on_delete_sequence = self._on_sequence_view_delete",
                   "self.sequences_widget.on_sequences_deleted = self._on_sequences_deleted"):
-        assert zeile in flach, zeile
+        assert quelltext.code(zeile) in src, zeile
+
+
+# --- intern#289: Nacharbeiten aus dem Review zu #206 --------------------------
+
+def test_zufall_aus_leerem_detail_schaltet_die_knoepfe_ein(db, keep):
+    """sync_pool fuellt ein leeres Detail (Regel "Zufaellige Sequenz"); nach dem
+    Sprung muessen Loeschen, Bearbeiten, +Notiz und Taminations frei sein."""
+    a, b, _c = _drei(db)
+    w = keep(SequenceViewWidget(db=db))
+    w.set_taminations_enabled(True, online=True)
+    w.set_sequence(db, [], 0)                                 # Filter ohne Treffer
+    w.sync_pool([a, b])
+    w._go_random()
+    assert w.current_sequence_id() in (a, b)
+    for btn in (w._btn_delete, w._btn_edit, w._btn_to_notes, w._btn_tam):
+        assert btn.isEnabled()
+
+
+def test_taminations_ohne_square_flow_gesperrt(db, keep):
+    """_tam_allowed: ohne Square Flow bleibt "Taminations" gesperrt, auch online."""
+    a = db.insert_sequence(["Heads Square Thru 4"])
+    w = keep(SequenceViewWidget(db=db))
+    w.set_taminations_enabled(False, online=True)
+    w.set_sequence(db, [a], 0)
+    assert not w._btn_tam.isEnabled()
+    assert w._btn_delete.isEnabled()                          # die anderen schon
+
+
+def _lyric_feld(tmp_path, view):
+    """Echtes Lyric-Feld mit Dynamic Lyrics, verbunden wie in main.py."""
+    from PySide6.QtCore import QSettings
+    from lyrics_widget import LyricsWidget
+    from path_manager import PathManager
+
+    ini = QSettings(str(tmp_path / "t.ini"), QSettings.IniFormat)
+    lw = LyricsWidget(PathManager(ini))
+    lw._settings = ini
+    lw._browser.setHtml("<p>OPENER</p><p>FIGURE</p><p>alt 1</p><p>alt 2</p><p>CLOSER</p>")
+    lw._lyrics_loaded = True
+    lw._rebuild_line_offsets()
+    lw._cache_original_sizes()
+    lw._lyric_sections = {n: (1, 3) for n in ("figure1", "figure2", "figure3", "figure4")}
+    lw._sync_anchors = []
+    lw.get_current_sequence_calls = view.current_calls
+    lw._dynamic_enabled = True
+    lw._apply_dynamic()
+    return lw
+
+
+def test_loeschen_im_detail_lyric_feld_zeigt_die_naechste(db, keep, qapp, tmp_path):
+    """Review #206: Das Lyric-Feld nicht nur bis zum Aufruf pruefen, sondern bis
+    zum gezeigten Text (refresh_dynamic_from_sequence rendert verzoegert)."""
+    import main
+
+    a, b, _c = _drei(db)
+    view = keep(SequenceViewWidget(db=db))
+    view.set_sequence(db, [a, b], 0)
+    win, _lyrics, _flow = _fenster(db, view)
+    lw = keep(_lyric_feld(tmp_path, view))
+    win.lyrics_widget = lw
+    assert lw._browser.document().findBlockByNumber(2).text() == "Heads Square Thru 4"
+
+    db.delete_sequences([a])
+    main.P29MainWindow._on_sequence_view_delete(win, a)
+    qapp.processEvents()                                      # verzoegerter Re-Render
+    assert lw._browser.document().findBlockByNumber(2).text() == "Sides Square Thru 4"
