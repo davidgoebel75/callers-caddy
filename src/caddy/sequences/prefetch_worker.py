@@ -53,6 +53,7 @@ class SequencePrefetchWorker(QObject):
         self._details_job = None                # (Auftrag, Sequenz-IDs)
         self._thread = None
         self._stop = False
+        self._conn_error = None                 # letzte Verbindungs-Meldung (nur einmal)
 
     def request_figures(self):
         with self._cond:
@@ -85,7 +86,8 @@ class SequencePrefetchWorker(QObject):
             thread.join(wait)
 
     def _start(self):
-        if self._thread is None:
+        # Nach shutdown() keinen Thread mehr starten (spaeter Auftrag, intern#289)
+        if self._thread is None and not self._stop:
             self._thread = threading.Thread(target=self._loop, daemon=True,
                                             name="sequence-prefetch")
             self._thread.start()
@@ -132,6 +134,7 @@ class SequencePrefetchWorker(QObject):
         conn = None
         try:
             conn = self._open_connection()
+            self._conn_error = None
             while True:
                 job = self._next_job()
                 if job is None:
@@ -155,7 +158,12 @@ class SequencePrefetchWorker(QObject):
                         with self._cond:
                             self._figures_running = False
         except Exception as exc:
-            print(f"[SeqPrefetch] Verbindung fehlgeschlagen: {type(exc).__name__}: {exc}")
+            # Bleibt die Verbindung kaputt, startet jeder Pull neu: dieselbe Meldung
+            # nur einmal ins Log (intern#289)
+            msg = f"[SeqPrefetch] Verbindung fehlgeschlagen: {type(exc).__name__}: {exc}"
+            if msg != self._conn_error:
+                print(msg)
+                self._conn_error = msg
         finally:
             if conn is not None:
                 try:
@@ -165,5 +173,4 @@ class SequencePrefetchWorker(QObject):
             with self._cond:
                 if not self._stop:      # Verbindung gescheitert: nichts bleibt haengen,
                     self._thread = None             # der naechste Auftrag startet neu
-                    self._want_figures = False
-                    self._figures_running = False
+                    self._want_figures = False      # _figures_running setzt der Job selbst zurueck
