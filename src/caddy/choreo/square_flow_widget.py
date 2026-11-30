@@ -575,7 +575,11 @@ class SquareFlowWidget(QWidget):
             return
         if (token == self._refresh_token and result is self._result
                 and result is self._reported):
-            return          # Daten geaendert, Ergebnis gleich: Animation laeuft weiter
+            # Daten geaendert, Ergebnis gleich: Animation laeuft weiter. Den Status
+            # trotzdem zeigen, er kann noch "ausgeschaltet" sein (Review #209).
+            if self._enabled:
+                self._show_result_status()
+            return
         t0 = perf.perf_start()
         self._result = result
         self._tl = Timeline(result.get("animation"))

@@ -42,6 +42,25 @@ def test_wieder_einschalten_zeigt_wieder_den_status(keep, monkeypatch):
     assert w._status.text() != _t("sf_disabled")
 
 
+def test_einschalten_mit_neuem_datenstand_zeigt_den_status(keep, monkeypatch):
+    """Review #209: Aus, Daten aendern sich ohne Meldung, wieder an. Die erneute
+    Meldung der Sequenz verdraengt den Auftrag aus reload_settings als Refresh;
+    dessen Ergebnis ist dasselbe Objekt. Der Status darf nicht "ausgeschaltet"
+    bleiben, die Animation laeuft trotzdem weiter."""
+    w, settings, result = _widget(keep, monkeypatch)
+    w._seek(5.0)
+    settings.vals["square_flow/enabled"] = False
+    w.reload_settings()
+    assert w._status.text() == _t("sf_disabled")
+    settings.vals["square_flow/enabled"] = True
+    w.reload_settings()                              # stellt einen Auftrag
+    w.set_sequence(CALLS, KIND, seq_id=7, data_version=6)   # neuer Stand: Refresh
+    assert w._token == w._refresh_token
+    w._on_ready(w._token, result)                    # aus dem Speicher: dasselbe Objekt
+    assert w._status.text() != _t("sf_disabled")
+    assert w._beat == 5.0                            # Animation nicht zurueckgesetzt
+
+
 def test_textgleiche_andere_sequenz_rechnet_unter_ihrer_id(keep, monkeypatch):
     w, _, _ = _widget(keep, monkeypatch)
     w.set_sequence(CALLS, KIND, seq_id=8, data_version=6)
