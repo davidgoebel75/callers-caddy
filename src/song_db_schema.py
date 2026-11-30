@@ -222,6 +222,13 @@ CREATE INDEX IF NOT EXISTS idx_seqcalls_calltext
 """
 
 
+# intern#278: Figuren einzelner Sequenzen nachziehen ohne die Tabelle zu durchsuchen
+_CREATE_SEQCALLS_SEQID_IDX = """
+CREATE INDEX IF NOT EXISTS idx_seqcalls_sequence
+    ON sequence_calls (sequence_id);
+"""
+
+
 # Schicht 1: Unveraenderliches Protokoll (nur INSERTs)
 _CREATE_PLAY_HISTORY_TABLE = """
 CREATE TABLE IF NOT EXISTS play_history (
@@ -484,6 +491,7 @@ class SchemaMixin:
         self._conn.execute(_CREATE_SEQ_MAX_TO_IDX)
         self._conn.execute(_CREATE_SEQUENCE_CALLS_TABLE)
         self._conn.execute(_CREATE_SEQCALLS_CALLTEXT_IDX)
+        self._conn.execute(_CREATE_SEQCALLS_SEQID_IDX)
         self._conn.execute(_CREATE_POTENTIAL_IGNORED_TABLE)
         self._conn.execute(_CREATE_NOTES_TABLE)
         self._conn.execute(_CREATE_DANCE_PROGRAMS_TABLE)
