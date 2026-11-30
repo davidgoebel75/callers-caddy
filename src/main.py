@@ -1021,6 +1021,7 @@ class P29MainWindow(QMainWindow):
         self.sequences_widget.on_add_filter_to_notes = self._notes_add_seq_with_filters
         self.sequences_widget.on_sequences_deleted = self._on_sequences_deleted
         self.sequences_widget.on_open_call_mapping = self._open_call_mapping
+        self.sequences_widget.on_remap = self._remap_keeping_shown   # intern#277
         self.sequence_view_widget.on_open_call_mapping = self._open_call_mapping
         self.sequence_view_widget.on_add_to_notes = self._notes_insert_sequence_shortcode
         self.sequence_view_widget.on_edit_sequence = self._on_sequence_editor
@@ -6604,9 +6605,10 @@ class P29MainWindow(QMainWindow):
     def _on_sequences_deleted(self, seq_ids: list):
         """SequencesWidget hat geloescht — SequenceView informieren, damit
         es zur naechsten / vorherigen Sequenz wechselt (oder leer wird).
+        Alle IDs auf einmal: hoechstens ein Wechsel, keine Zwischenspruenge
+        (intern#281).
         """
-        for sid in seq_ids:
-            self.sequence_view_widget.remove_id_after_delete(sid)
+        self.sequence_view_widget.remove_ids_after_delete(seq_ids)
 
     def _on_sequence_editor(self, seq_id: int = None):
         """Menue/Button: Sequenz-Editor oeffnen (Neuanlage oder Bearbeiten)."""
@@ -6634,7 +6636,13 @@ class P29MainWindow(QMainWindow):
 
         dlg = SequenceEditorDialog(self.db, self, seq_id=seq_id,
                                    on_saved=_after_save)
+        data_version = self.db.sequence_data_version()
         dlg.exec()
+        if self.db.sequence_data_version() != data_version:
+            # intern#277: Der Figuren-Picker schreibt sofort, auch ohne Speichern.
+            # Die gezeigte Sequenz neu lesen, Square Flow zieht dann nach.
+            self.sequence_view_widget.restore_shown(
+                self.sequence_view_widget.shown_state())
         self.dock_sequences.raise_()
 
     def _on_deduplication(self):
@@ -6664,8 +6672,13 @@ class P29MainWindow(QMainWindow):
         shown = self.sequence_view_widget.shown_state()
         dlg = CallMappingDialog(self.db, self, focus_texts=focus_texts)
         if dlg.exec() == QDialog.Accepted:
-            # Remapping anstossen damit max_teaching_order aktualisiert wird
-            self.sequences_widget._do_remapping()
+            # intern#278: Ebene und Figuren der betroffenen Sequenzen zieht schon
+            # die DB-Schicht nach; global neu rechnen nur nach einer Teilung am
+            # Komma (aendert die Sequenzen selbst)
+            if dlg.split_done:
+                self.sequences_widget._do_remapping()
+            else:
+                self.sequences_widget.refresh_after_mapping()
             self.sequence_view_widget.restore_shown(shown)
         elif dlg.wrote_assignments:
             # "Optimieren" (intern#97) hat schon geschrieben und die Baender
@@ -6673,6 +6686,14 @@ class P29MainWindow(QMainWindow):
             # nicht noch einmal rechnen (~120 ms auf dem Main-Thread).
             self.sequences_widget.load_sequences()
             self.sequence_view_widget.restore_shown(shown)
+
+    def _remap_keeping_shown(self):
+        """Remapping ausserhalb des Call-Mapping-Dialogs (Mapping-Import, Zahnrad):
+        Das Sequenz-Detail zeigt danach dieselbe Sequenz neu aus der DB, damit auch
+        Square Flow mit der neuen Zuordnung rechnet (intern#277)."""
+        shown = self.sequence_view_widget.shown_state()
+        self.sequences_widget._do_remapping()
+        self.sequence_view_widget.restore_shown(shown)
 
     def _on_mapping_export(self):
         """Menue: Call-Maps als JSON exportieren (v2 mit Header, intern#79)."""
@@ -6734,7 +6755,7 @@ class P29MainWindow(QMainWindow):
             return   # Konfliktklaerung abgebrochen: nichts geschrieben
         if res["written"]:
             # Remapping anstossen damit max_teaching_order aktualisiert wird
-            self.sequences_widget._do_remapping()
+            self._remap_keeping_shown()
         lines = [_t("mapping_import_summary", new=res["new"],
                     identical=res["identical"], kept=res["kept"],
                     taken=res["taken"], custom=res["custom"])]
@@ -8296,7 +8317,8 @@ class P29MainWindow(QMainWindow):
         view = self.sequence_view_widget
         self.square_flow_widget.set_sequence(view.current_calls(),
                                              view.current_sequence_type(),
-                                             seq_id=view.current_sequence_id())
+                                             seq_id=view.current_sequence_id(),
+                                             data_version=self.db.sequence_data_version())
 
     def closeEvent(self, event):
         # intern#242: laufende Massenlaeufe erst nach Rueckfrage abbrechen;

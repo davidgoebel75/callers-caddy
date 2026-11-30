@@ -696,15 +696,7 @@ class SequenceViewWidget(QWidget):
         # intern#247: Square-Flow-Ergebnis gehoert zur vorigen Sequenz
         self._flow, self._flow_line = None, -1
         self._update_header(seq_id)
-        self._lbl_pos.setText(f"{self._current_idx + 1} / {len(self._seq_ids)}")
-        self._btn_prev.setEnabled(self._current_idx > 0)
-        # BL-182: Im Würfel-Modus bleibt „Weiter" immer aktiv (solange mehr als
-        # eine Sequenz vorhanden ist) — auch am nominellen Listenende, weil dann
-        # zufällig gesprungen wird.
-        if self._random_mode:
-            self._btn_next.setEnabled(len(self._seq_ids) > 1)
-        else:
-            self._btn_next.setEnabled(self._current_idx < len(self._seq_ids) - 1)
+        self._update_nav()
         # intern#176: 6. Spalte (Teaching-Orders je Figur) wird hier durch das
         # fertige Programm-Etikett (Text) ersetzt; _make_html liest nur dieses.
         if self._labels is None:        # intern#263: mit dem Speicher gelesen
@@ -720,6 +712,18 @@ class SequenceViewWidget(QWidget):
         # Nochmal nach erstem Layout-Pass, damit height()/width() korrekt ist
         QTimer.singleShot(0, self._recalc_font_size)
         QTimer.singleShot(0, self._recalc_header_font)
+
+    def _update_nav(self):
+        """Positionsanzeige "x / y" und Zurueck/Weiter zum aktuellen Index."""
+        self._lbl_pos.setText(f"{self._current_idx + 1} / {len(self._seq_ids)}")
+        self._btn_prev.setEnabled(self._current_idx > 0)
+        # BL-182: Im Würfel-Modus bleibt „Weiter" immer aktiv (solange mehr als
+        # eine Sequenz vorhanden ist) — auch am nominellen Listenende, weil dann
+        # zufällig gesprungen wird.
+        if self._random_mode:
+            self._btn_next.setEnabled(len(self._seq_ids) > 1)
+        else:
+            self._btn_next.setEnabled(self._current_idx < len(self._seq_ids) - 1)
 
     def shown_state(self):
         """Merker fuer restore_shown: (Sequenzliste, Index) der gezeigten
@@ -980,23 +984,34 @@ class SequenceViewWidget(QWidget):
         self.on_delete_sequence(seq_id)
 
     def remove_id_after_delete(self, seq_id: int):
-        """Wird vom Hauptfenster aufgerufen, nachdem eine Sequenz geloescht
-        wurde. Springt zur naechsten (oder vorherigen) Sequenz in der Liste.
+        """Eine geloeschte Sequenz austragen, siehe remove_ids_after_delete."""
+        self.remove_ids_after_delete([seq_id])
+
+    def remove_ids_after_delete(self, seq_ids):
+        """Wird vom Hauptfenster aufgerufen, nachdem Sequenzen geloescht wurden.
+
+        War die gezeigte dabei, springt das Detail zur naechsten verbliebenen
+        (am Ende zur vorigen) und meldet den Wechsel einmal. Sonst bleibt die
+        gezeigte Sequenz stehen, nur Index und Positionsanzeige ruecken nach;
+        kein Wechsel, also keine Meldung (intern#281).
         """
-        if seq_id not in self._seq_ids:
+        geloescht = set(seq_ids) & set(self._seq_ids)
+        if not geloescht:
             return
-        idx = self._seq_ids.index(seq_id)
-        self._seq_ids.pop(idx)
+        gezeigt = self.current_sequence_id()
+        # Verbliebene vor der gezeigten Position = Index der naechsten verbliebenen
+        davor = sum(1 for sid in self._seq_ids[:self._current_idx]
+                    if sid not in geloescht)
+        self._seq_ids = [sid for sid in self._seq_ids if sid not in geloescht]
         if not self._seq_ids:
             self._current_idx = 0
             self._show_empty()
             return
-        # Nach Loeschen: gleichen Index halten = naechste anzeigen.
-        # Wenn am Ende, eins zurueck.
-        if idx >= len(self._seq_ids):
-            self._current_idx = len(self._seq_ids) - 1
-        else:
-            self._current_idx = idx
+        if gezeigt is not None and gezeigt not in geloescht:
+            self._current_idx = self._seq_ids.index(gezeigt)
+            self._update_nav()
+            return
+        self._current_idx = min(davor, len(self._seq_ids) - 1)
         self._update_content()
         # intern#275: Square Flow und Lyric-Feld folgen der neu gezeigten Sequenz
         self._notify_current_sequence_changed()
@@ -1080,6 +1095,7 @@ class SequencesWidget(QWidget):
         self.on_add_filter_to_notes = None    # callback() → aktive Filter als Shortcode
         self.on_sequences_deleted = None      # callback(seq_ids) → SequenceView informieren
         self.on_open_call_mapping = None      # callback(call_texts) → Call-Mapping mit Fokus
+        self.on_remap = None                  # intern#277: Remapping (Zahnrad) ueber main
         self._loading = False      # Schutz gegen Endlos-Nachladen
         # intern#119: "Auch ausgeblendete Sequenzen anzeigen" zeigt die Sequenzen ohne
         # Einstufung (rot, intern#156 sonst immer aus) und setzt die Tanzprogramm-Wahl
@@ -1906,7 +1922,7 @@ class SequencesWidget(QWidget):
         if reply != QMessageBox.Yes:
             return
 
-        self._do_remapping()
+        (self.on_remap or self._do_remapping)()   # P29MainWindow: Detail mitziehen
         stats = self.db.get_mapping_stats()
         QMessageBox.information(
             self, _t("remapping_done_title"),
@@ -1921,11 +1937,20 @@ class SequencesWidget(QWidget):
 
     def _do_remapping(self):
         """Baut fehlende Auto-Mappings neu und berechnet max_teaching_order neu."""
-        self.db.backfill_auto_mappings()
+        self.db.backfill_auto_mappings(recompute=False)
         self.db.recompute_sequence_max_to()
         self._populate_dropdowns()
         self.load_sequences()
         print("[Sequenzen] Remapping: Auto-Mappings ergaenzt + max_teaching_order neu berechnet")
+
+    def refresh_after_mapping(self):
+        """intern#278: nach dem Call-Mapping. Die Schreibfunktionen der DB-Schicht
+        haben Ebene und Figuren aller Sequenzen mit geaenderten Texten schon
+        nachgezogen; hier nur Auto-Mappings ergaenzen (zieht ebenfalls nach) und
+        die Anzeige neu laden. Kein globales recompute_sequence_max_to."""
+        self.db.backfill_auto_mappings()
+        self._populate_dropdowns()
+        self.load_sequences()
 
     # ---- Dropdowns ----
 
@@ -3268,6 +3293,7 @@ class CallMappingDialog(QDialog):
         self._pending_texts = []    # noch zu berechnende Vorschlaege (chunked)
         self._pending_pos   = 0
         self._wrote_assignments = False  # intern#97: "Optimieren" hat geschrieben
+        self._split_done = False         # intern#278: Speichern hat Call-Texte geteilt
         self.setWindowTitle(_t("call_mapping_title"))
         self.setMinimumSize(900, 600)
         self._build_ui()
@@ -3282,6 +3308,12 @@ class CallMappingDialog(QDialog):
         """True, sobald "Optimieren" Zuordnungen geschrieben hat -- dann muss
         der Aufrufer die Sequenzen auch bei Abbrechen neu mappen."""
         return self._wrote_assignments
+
+    @property
+    def split_done(self) -> bool:
+        """intern#278: True, wenn Speichern einen Call-Text am Komma geteilt hat.
+        Das aendert die Sequenzen selbst; dann rechnet der Aufrufer alle neu."""
+        return self._split_done
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -4028,9 +4060,10 @@ class CallMappingDialog(QDialog):
         if not written_sets:
             return
         # EINE Transaktion (TIC-0025: kurz genug fuer den Main-Thread)
+        # intern#278: set_call_text_figures_bulk zieht die Ebene der betroffenen
+        # Sequenzen selbst nach (kein globales recompute_sequence_max_to mehr)
         written = self.db.set_call_text_figures_bulk(written_sets.items(),
                                                      mapped_by="inferred")
-        self.db.recompute_sequence_max_to()
         _t_write = time.perf_counter()
         self._wrote_assignments = True
         # KEIN Voll-Requery (wie _on_confirm_selected): nur die geschriebenen
@@ -4051,6 +4084,7 @@ class CallMappingDialog(QDialog):
         deleted = 0
         split_seqs = 0
         split_occ = 0
+        pairs = []      # intern#278: gesammelt schreiben, einmal nachziehen
 
         for row in range(self._table.rowCount()):
             item0 = self._table.item(row, 0)
@@ -4068,15 +4102,19 @@ class CallMappingDialog(QDialog):
                 split_seqs += s
                 split_occ  += o
             elif current:
-                self.db.set_call_text_figures(raw_text, list(current), mapped_by="manual")
+                pairs.append((raw_text, list(current)))
                 saved += 1
             else:
                 # Mapping entfernen (User hat auf "keine Zuordnung" geaendert)
-                self.db.delete_call_text_mapping(raw_text)
+                pairs.append((raw_text, []))
                 deleted += 1
+
+        if pairs:
+            self.db.set_call_text_figures_bulk(pairs, mapped_by="manual")
 
         # intern#177: keine Bestaetigungsmeldung mehr (ein Klick weniger); das
         # Ergebnis ist in Sequenzliste und Sequenz-Detail sofort sichtbar.
         print(f"[Call-Mapping] {saved} gespeichert, {deleted} entfernt, "
               f"{split_occ} Splits in {split_seqs} Sequenzen")
+        self._split_done = split_occ > 0
         self.accept()

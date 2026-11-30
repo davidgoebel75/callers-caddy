@@ -60,6 +60,7 @@
 - entity_id: Aufgeloeste Entity-ID (aus Burleson-Vocabulary)
 - teaching_order: Zugewiesene Nummer (aus Teaching-Order-Dateien)
 - Wird bei Remapping neu berechnet
+- Indizes: call_text (enthaelt-Filter) und sequence_id (Nachziehen nach dem Call-Mapping, intern#278)
 
 ## Choreo-Ergebnis (sequence_choreo, intern#247)
 - sequence_id: Sequenz (Primaerschluessel, kein Fremdschluessel)

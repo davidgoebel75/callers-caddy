@@ -242,3 +242,17 @@ def test_loeschen_im_detail_lyric_feld_zeigt_die_naechste(db, keep, qapp, tmp_pa
     main.P29MainWindow._on_sequence_view_delete(win, a)
     qapp.processEvents()                                      # verzoegerter Re-Render
     assert lw._browser.document().findBlockByNumber(2).text() == "Sides Square Thru 4"
+
+
+def test_loeschen_in_der_liste_ohne_die_gezeigte_kein_wechsel(db, keep):
+    """intern#281: Die gezeigte bleibt, Lyric-Feld und Square Flow bleiben still."""
+    import main
+
+    a, b, c = _drei(db)
+    view = keep(SequenceViewWidget(db=db))
+    view.set_sequence(db, [a, b, c], 2)
+    win, lyrics, flow = _fenster(db, view)
+    db.delete_sequences([a, b])
+    main.P29MainWindow._on_sequences_deleted(win, [a, b])
+    assert view.current_sequence_id() == c
+    assert lyrics == [] and flow == []
