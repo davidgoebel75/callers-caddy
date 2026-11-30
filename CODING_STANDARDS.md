@@ -53,7 +53,7 @@ Die Eiserne Regel steht in `CLAUDE.md`, Herleitung und Diagnose in `docs/19_audi
 
 ### Hintergrund-Ergebnisse verwerfen
 
-Meldet ein Worker sein Ergebnis per Signal mit Token (Muster `SquareFlowWidget._on_ready`), zaehlt **jeder** Zustandswechsel, der einen laufenden Auftrag entwertet, das Token hoch, auch wenn kein neuer Auftrag folgt: Liste leer, Funktion ausgeschaltet. Sonst kommt das alte Ergebnis nach dem Wechsel durch. Anlass: Review zu #205/#206, `set_sequence([])` und danach ein `TypeError` in `_on_ready`.
+Meldet ein Worker sein Ergebnis per Signal mit Token (Muster `SquareFlowWidget._on_ready`), zaehlt **jeder** Zustandswechsel, der einen laufenden Auftrag entwertet, das Token hoch, auch wenn kein neuer Auftrag folgt: Liste leer, Funktion ausgeschaltet. Sonst kommt das alte Ergebnis nach dem Wechsel durch. Wartet der Auftrag im Worker noch, wird er dort auch abgebrochen (Muster `_cancel_request`, #205): Das Token verwirft nur das Ergebnis, der Lauf startet sonst trotzdem. Anlass: Review zu #205/#206, `set_sequence([])` und danach ein `TypeError` in `_on_ready`.
 
 ### Pflicht-Pattern fuer neue Rule-Aktionen / UI-Handler
 
@@ -92,7 +92,7 @@ Jede neue Aktion, die >5 ms auf dem Main-Thread kosten KOENNTE, muss eines diese
 ## Uebersetzungen (i18n)
 
 - Texte laufen ueber `_t("key")` aus `src/translations.json`, jeder Key mit `de`, `en` und `ja`. `_t()` faellt still auf Deutsch zurueck — eine fehlende Sprache faellt also erst dem englischen oder japanischen Nutzer auf.
-- Deutsche Texte, die der Nutzer sieht (`de` in `translations.json`, `CHANGELOG.md`), mit echten Umlauten und `ß` schreiben: „Größe“, „schließen“, nicht „Groesse“, „Grösse“ oder „schliessen“. Code und Kommentare bleiben ASCII.
+- Deutsche Texte, die der Nutzer sieht (`de` in `translations.json`, `CHANGELOG.md`), mit echten Umlauten und `ß` schreiben: „Größe“, „schließen“, nicht „Groesse“, „Grösse“ oder „schliessen“. Code, Kommentare und Commit-Messages bleiben ASCII.
 - **Neuer INI-Schluessel → erscheint automatisch im Einstellungsdialog → `setting_label_<sektion>_<key>` + `setting_tip_<sektion>_<key>` in de/en/ja pflegen.** Combobox-Auswahltexte in `SETTINGS_META` in `_build_widget` per `_t()` uebersetzen (Muster `lyrics/dynamic_mode`). Test `tests/settings/test_settings_i18n.py` prueft das.
 
 ## Tests
