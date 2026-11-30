@@ -1,0 +1,15 @@
+#!/bin/sh
+# Commit-Messages muessen ASCII sein. Dieselbe Pruefung laeuft in der CI.
+# Aktivieren (einmal pro Klon): git config core.hooksPath .githooks
+# Notfall: git commit --no-verify (die CI meldet den Commit dann im PR)
+
+# Merge-Commits sind ausgenommen.
+[ -f "$(git rev-parse --git-path MERGE_HEAD)" ] && exit 0
+
+# Python aus der Projekt-venv, sonst das aus dem PATH
+if [ -x .venv/Scripts/python.exe ]; then PY=.venv/Scripts/python.exe
+elif [ -x .venv/bin/python ]; then PY=.venv/bin/python
+else PY=python
+fi
+
+exec "$PY" tools/check_commit_msg.py "$1"
