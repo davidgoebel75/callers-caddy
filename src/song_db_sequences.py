@@ -1785,6 +1785,12 @@ class SequencesMixin:
                     "(call_text, entity_id, mapped_by) VALUES (?, ?, ?)", rows)
                 if recompute:
                     changed.extend(t for t, _eid, _mb in rows)
+            if not recompute:
+                # Ohne gesammelte Texte zieht _mapping_write keine Figuren nach,
+                # merkt sie aber als aktuell. Der Aufrufer rechnet nur die Ebene
+                # global; die Figuren verwerfen, der naechste Zugriff baut neu
+                # (Review #208).
+                self._seq_figures = None
         return len(rows)
 
     def _backfill_auto_mappings_once(self):

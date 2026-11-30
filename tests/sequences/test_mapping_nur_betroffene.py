@@ -210,6 +210,24 @@ def test_backfill_ohne_recompute_rechnet_nicht(db, monkeypatch):
     assert db.backfill_auto_mappings(recompute=False) == 1
 
 
+def test_remapping_knopf_mit_programmfilter(db):
+    """Review #208: Der Remapping-Knopf ruft backfill_auto_mappings(recompute=False)
+    und danach global recompute_sequence_max_to(). Die Figuren duerfen danach nicht
+    als aktuell gelten, sonst rechnet der Programmfilter mit dem alten Stand."""
+    from types import SimpleNamespace
+
+    from sequences_widget import SequencesWidget
+
+    bands = frozenset({10, 20, 30, 40, 50, 60})
+    _figuren_bauen(db)
+    assert db.s["mot"] not in db._cover_ids(bands)    # Motivate noch ungemappt
+    knopf = SimpleNamespace(db=db, _populate_dropdowns=lambda: None,
+                            load_sequences=lambda: None)
+    SequencesWidget._do_remapping(knopf)
+    assert db.s["mot"] in db._cover_ids(bands)        # exakt erkannt, jetzt im Filter
+    assert dict(db._sequence_figures()) ==         song_db_sequences._build_sequence_figures(db._conn)
+
+
 def test_index_auf_sequence_id(db):
     plan = " ".join(str(r) for r in db._conn.execute(
         "EXPLAIN QUERY PLAN SELECT call_text FROM sequence_calls "
