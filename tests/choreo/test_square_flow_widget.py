@@ -324,3 +324,22 @@ def test_abbruch_mit_fehlertext_wird_getanzt_engine_fehler_nicht(keep):
     w._on_ready(1, {"error": "engine_missing"})
     assert results[-1] == {"error": "engine_missing"}    # Sequenz-Detail erfaehrt es
     assert w._result is r                                 # letzte Animation bleibt
+
+
+def test_aus_und_an_bei_leerer_liste_zeigt_keine_sequenz(keep, monkeypatch):
+    """intern#289 (Review #205): Bei leerer Liste blieb nach Aus/An
+    "Square Flow ist ausgeschaltet" stehen."""
+    from caddy.choreo import flow_worker
+    from i18n import _t
+
+    monkeypatch.setattr(flow_worker, "SquareFlowWorker", _FakeWorker)
+    settings = _Settings(enabled=True)
+    w = keep(SquareFlowWidget(settings=settings))
+    w.set_sequence([], "Hoedown")
+    settings.vals["square_flow/enabled"] = False
+    w.reload_settings()
+    assert w._status.text() == _t("sf_disabled")
+    settings.vals["square_flow/enabled"] = True
+    w.reload_settings()
+    assert w._status.text() == _t("sf_no_sequence")
+    assert w._worker is None or w._worker.jobs == []      # nichts zu rechnen

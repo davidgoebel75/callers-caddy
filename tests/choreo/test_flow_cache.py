@@ -36,6 +36,18 @@ def _spin(qapp, got, n, timeout):
     return got
 
 
+def _cache_zeile(db, seq_id, timeout=10, mit_animation=False):
+    """Auf die Cache-Zeile warten: Der Worker meldet das Ergebnis, bevor er es in
+    die DB schreibt (intern#289, Review #205; vorher gelegentlich rot unter Last)."""
+    end = time.time() + timeout
+    while time.time() < end:
+        row = read_choreo_cache(db, seq_id)
+        if row is not None and (row[3] or not mit_animation):
+            return row
+        time.sleep(0.01)
+    return read_choreo_cache(db, seq_id)
+
+
 def test_lesen_schreiben_und_tabelle_da(tmp_path, keep):
     db = _db(tmp_path, keep)
     assert read_choreo_cache(db, 5) is None
@@ -69,9 +81,9 @@ def test_treffer_ohne_engine_start(tmp_path, keep, qapp):
     got, spin = _wait(qapp, w1, 1)
     w1.request(1, CALLS, TYPE, seq_id=42, need_animation=False)
     spin()
+    assert _cache_zeile(db, 42) is not None
     w1.shutdown()
     assert got and got[0]["urteil"] == "gruen" and got[0]["animation"]
-    assert read_choreo_cache(db, 42) is not None
 
     w2 = SquareFlowWorker(db)                     # neue Sitzung: nur die DB kennt es
     got2, spin2 = _wait(qapp, w2, 1)
@@ -193,9 +205,9 @@ def test_neue_sitzung_mit_animation_ohne_engine(tmp_path, keep, qapp):
     got, spin = _wait(qapp, w1, 1)
     w1.request(1, CALLS, TYPE, seq_id=7, need_animation=True)
     spin()
+    assert _cache_zeile(db, 7, mit_animation=True)[3]      # Animation gespeichert
     w1.shutdown()
     assert got and got[0]["animation"]
-    assert read_choreo_cache(db, 7)[3]                     # Animation gespeichert
 
     w2 = SquareFlowWorker(db)
     got2, spin2 = _wait(qapp, w2, 1)

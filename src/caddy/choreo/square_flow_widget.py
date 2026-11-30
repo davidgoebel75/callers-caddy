@@ -509,7 +509,11 @@ class SquareFlowWidget(QWidget):
         if not self._enabled:
             self._show_message(_t("sf_disabled"))
             return
-        if not self._dirty or self._seq is None:
+        if self._seq is None:
+            # Auch nach dem Wiedereinschalten bei leerer Liste (intern#289)
+            self._show_message(_t("sf_no_sequence"))
+            return
+        if not self._dirty:
             return
         if self._worker is None:
             from caddy.choreo.flow_worker import SquareFlowWorker
