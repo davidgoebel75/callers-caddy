@@ -120,15 +120,17 @@ def test_restore_shown_schaltet_die_knoepfe_wieder_ein(db, keep):
 
 # --- Verdrahtung in main.py ---------------------------------------------------
 
-def _fenster(db, view):
-    """Nur die Teile von P29MainWindow, die beim Loeschen beteiligt sind."""
+def _fenster(db, view, liste=()):
+    """Nur die Teile von P29MainWindow, die beim Loeschen beteiligt sind.
+    liste: was die Sequenzliste nach dem Loeschen zeigt."""
     import main
 
     lyrics, flow = [], []
     win = SimpleNamespace(
         db=db, sequence_view_widget=view,
         sequences_widget=SimpleNamespace(_populate_dropdowns=lambda: None,
-                                         load_sequences=lambda: None),
+                                         load_sequences=lambda: None,
+                                         get_filtered_seq_ids=lambda: list(liste)),
         lyrics_widget=SimpleNamespace(
             refresh_dynamic_from_sequence=lambda: lyrics.append(view.current_sequence_id())),
         square_flow_widget=SimpleNamespace())
@@ -302,3 +304,68 @@ def test_duplikate_dialog_meldet_dem_detail_das_loeschen(db, keep, monkeypatch):
     main.P29MainWindow._on_deduplication(win)
     assert view.current_sequence_id() == c                    # die vorige verbliebene
     assert lyrics == [c] and flow == [c]
+
+
+# --- Review #213: letzte Sequenz eines Typs geloescht ---------------------------
+
+def _typ_geloescht(db):
+    a, b, _c = _drei(db)
+    singer = db.insert_sequence(["Heads Promenade Half", "Allemande Left"],
+                                seq_type="Singer")
+    return a, b, singer
+
+
+def test_letzte_des_typs_geloescht_detail_zeigt_die_liste(db, keep):
+    """Typfilter faellt auf "Alle" zurueck: das Detail zeigt die Liste ab der
+    ersten Sequenz statt leer zu bleiben, mit genau einer Meldung."""
+    a, b, singer = _typ_geloescht(db)
+    view = keep(SequenceViewWidget(db=db))
+    view.set_sequence(db, [singer], 0)                        # Filter "Singer"
+    meldungen = []
+    view.on_current_sequence_changed =         lambda: meldungen.append(view.current_sequence_id())
+    db.delete_sequences([singer])
+    view.remove_ids_after_delete([singer], [a, b])            # Liste jetzt "Alle"
+    assert view.current_sequence_id() == a
+    assert view._lbl_pos.text() == "1 / 2"
+    assert view._btn_delete.isEnabled()
+    assert meldungen == [a]
+
+
+def test_letzte_des_typs_im_detail_geloescht_ueber_main(db, keep):
+    import main
+
+    a, b, singer = _typ_geloescht(db)
+    view = keep(SequenceViewWidget(db=db))
+    view.set_sequence(db, [singer], 0)
+    win, lyrics, flow = _fenster(db, view, liste=[a, b])
+    db.delete_sequences([singer])
+    main.P29MainWindow._on_sequence_view_delete(win, singer)
+    assert view.current_sequence_id() == a
+    assert lyrics == [a] and flow == [a]
+
+
+def test_letzte_des_typs_in_der_liste_geloescht_ueber_main(db, keep):
+    import main
+
+    a, b, singer = _typ_geloescht(db)
+    view = keep(SequenceViewWidget(db=db))
+    view.set_sequence(db, [singer], 0)
+    win, lyrics, flow = _fenster(db, view, liste=[a, b])
+    db.delete_sequences([singer])
+    main.P29MainWindow._on_sequences_deleted(win, [singer])
+    assert view.current_sequence_id() == a
+    assert lyrics == [a] and flow == [a]
+
+
+def test_alles_geloescht_bleibt_leer(db, keep):
+    """Ohne Treffer in der Liste bleibt es beim leeren Detail."""
+    import main
+
+    a, _b, _c = _drei(db)
+    view = keep(SequenceViewWidget(db=db))
+    view.set_sequence(db, [a], 0)
+    win, lyrics, flow = _fenster(db, view, liste=[])
+    db.delete_sequences([a])
+    main.P29MainWindow._on_sequences_deleted(win, [a])
+    assert view.current_sequence_id() is None
+    assert lyrics == [None] and flow == [None]

@@ -987,13 +987,18 @@ class SequenceViewWidget(QWidget):
         """Eine geloeschte Sequenz austragen, siehe remove_ids_after_delete."""
         self.remove_ids_after_delete([seq_id])
 
-    def remove_ids_after_delete(self, seq_ids):
+    def remove_ids_after_delete(self, seq_ids, list_ids=None):
         """Wird vom Hauptfenster aufgerufen, nachdem Sequenzen geloescht wurden.
 
         War die gezeigte dabei, springt das Detail zur naechsten verbliebenen
         (am Ende zur vorigen) und meldet den Wechsel einmal. Sonst bleibt die
         gezeigte Sequenz stehen, nur Index und Positionsanzeige ruecken nach;
         kein Wechsel, also keine Meldung (intern#281).
+
+        list_ids: die Sequenzliste nach dem Loeschen. Bleibt vom Detail nichts
+        uebrig, die Liste hat aber Treffer (z. B. letzte Sequenz eines Typs
+        geloescht, der Typfilter faellt auf "Alle" zurueck), zeigt das Detail
+        die Liste ab der ersten Sequenz (Entscheidung David, Review zu #213).
         """
         deleted = set(seq_ids) & set(self._seq_ids)
         if not deleted:
@@ -1003,6 +1008,10 @@ class SequenceViewWidget(QWidget):
         kept_before = sum(1 for sid in self._seq_ids[:self._current_idx]
                           if sid not in deleted)
         self._seq_ids = [sid for sid in self._seq_ids if sid not in deleted]
+        fallback = [sid for sid in (list_ids or ()) if sid not in deleted]
+        if not self._seq_ids and fallback:
+            self.set_sequence(self._db, fallback, 0)   # meldet den Wechsel einmal
+            return
         if not self._seq_ids:
             self._current_idx = 0
             self._show_empty()
