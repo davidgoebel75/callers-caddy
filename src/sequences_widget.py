@@ -693,15 +693,7 @@ class SequenceViewWidget(QWidget):
         # intern#247: Square-Flow-Ergebnis gehoert zur vorigen Sequenz
         self._flow, self._flow_line = None, -1
         self._update_header(seq_id)
-        self._lbl_pos.setText(f"{self._current_idx + 1} / {len(self._seq_ids)}")
-        self._btn_prev.setEnabled(self._current_idx > 0)
-        # BL-182: Im Würfel-Modus bleibt „Weiter" immer aktiv (solange mehr als
-        # eine Sequenz vorhanden ist) — auch am nominellen Listenende, weil dann
-        # zufällig gesprungen wird.
-        if self._random_mode:
-            self._btn_next.setEnabled(len(self._seq_ids) > 1)
-        else:
-            self._btn_next.setEnabled(self._current_idx < len(self._seq_ids) - 1)
+        self._update_nav()
         # intern#176: 6. Spalte (Teaching-Orders je Figur) wird hier durch das
         # fertige Programm-Etikett (Text) ersetzt; _make_html liest nur dieses.
         if self._labels is None:        # intern#263: mit dem Speicher gelesen
@@ -717,6 +709,18 @@ class SequenceViewWidget(QWidget):
         # Nochmal nach erstem Layout-Pass, damit height()/width() korrekt ist
         QTimer.singleShot(0, self._recalc_font_size)
         QTimer.singleShot(0, self._recalc_header_font)
+
+    def _update_nav(self):
+        """Positionsanzeige "x / y" und Zurueck/Weiter zum aktuellen Index."""
+        self._lbl_pos.setText(f"{self._current_idx + 1} / {len(self._seq_ids)}")
+        self._btn_prev.setEnabled(self._current_idx > 0)
+        # BL-182: Im Würfel-Modus bleibt „Weiter" immer aktiv (solange mehr als
+        # eine Sequenz vorhanden ist) — auch am nominellen Listenende, weil dann
+        # zufällig gesprungen wird.
+        if self._random_mode:
+            self._btn_next.setEnabled(len(self._seq_ids) > 1)
+        else:
+            self._btn_next.setEnabled(self._current_idx < len(self._seq_ids) - 1)
 
     def shown_state(self):
         """Merker fuer restore_shown: (Sequenzliste, Index) der gezeigten
@@ -977,23 +981,34 @@ class SequenceViewWidget(QWidget):
         self.on_delete_sequence(seq_id)
 
     def remove_id_after_delete(self, seq_id: int):
-        """Wird vom Hauptfenster aufgerufen, nachdem eine Sequenz geloescht
-        wurde. Springt zur naechsten (oder vorherigen) Sequenz in der Liste.
+        """Eine geloeschte Sequenz austragen, siehe remove_ids_after_delete."""
+        self.remove_ids_after_delete([seq_id])
+
+    def remove_ids_after_delete(self, seq_ids):
+        """Wird vom Hauptfenster aufgerufen, nachdem Sequenzen geloescht wurden.
+
+        War die gezeigte dabei, springt das Detail zur naechsten verbliebenen
+        (am Ende zur vorigen) und meldet den Wechsel einmal. Sonst bleibt die
+        gezeigte Sequenz stehen, nur Index und Positionsanzeige ruecken nach;
+        kein Wechsel, also keine Meldung (intern#281).
         """
-        if seq_id not in self._seq_ids:
+        geloescht = set(seq_ids) & set(self._seq_ids)
+        if not geloescht:
             return
-        idx = self._seq_ids.index(seq_id)
-        self._seq_ids.pop(idx)
+        gezeigt = self.current_sequence_id()
+        # Verbliebene vor der gezeigten Position = Index der naechsten verbliebenen
+        davor = sum(1 for sid in self._seq_ids[:self._current_idx]
+                    if sid not in geloescht)
+        self._seq_ids = [sid for sid in self._seq_ids if sid not in geloescht]
         if not self._seq_ids:
             self._current_idx = 0
             self._show_empty()
             return
-        # Nach Loeschen: gleichen Index halten = naechste anzeigen.
-        # Wenn am Ende, eins zurueck.
-        if idx >= len(self._seq_ids):
-            self._current_idx = len(self._seq_ids) - 1
-        else:
-            self._current_idx = idx
+        if gezeigt is not None and gezeigt not in geloescht:
+            self._current_idx = self._seq_ids.index(gezeigt)
+            self._update_nav()
+            return
+        self._current_idx = min(davor, len(self._seq_ids) - 1)
         self._update_content()
         # intern#275: Square Flow und Lyric-Feld folgen der neu gezeigten Sequenz
         self._notify_current_sequence_changed()

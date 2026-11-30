@@ -6605,9 +6605,10 @@ class P29MainWindow(QMainWindow):
     def _on_sequences_deleted(self, seq_ids: list):
         """SequencesWidget hat geloescht — SequenceView informieren, damit
         es zur naechsten / vorherigen Sequenz wechselt (oder leer wird).
+        Alle IDs auf einmal: hoechstens ein Wechsel, keine Zwischenspruenge
+        (intern#281).
         """
-        for sid in seq_ids:
-            self.sequence_view_widget.remove_id_after_delete(sid)
+        self.sequence_view_widget.remove_ids_after_delete(seq_ids)
 
     def _on_sequence_editor(self, seq_id: int = None):
         """Menue/Button: Sequenz-Editor oeffnen (Neuanlage oder Bearbeiten)."""

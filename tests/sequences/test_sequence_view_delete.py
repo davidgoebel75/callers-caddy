@@ -178,3 +178,17 @@ def test_main_verdrahtet_loeschen_und_wechsel():
                   "self.sequence_view_widget.on_delete_sequence = self._on_sequence_view_delete",
                   "self.sequences_widget.on_sequences_deleted = self._on_sequences_deleted"):
         assert zeile in flach, zeile
+
+
+def test_loeschen_in_der_liste_ohne_die_gezeigte_kein_wechsel(db, keep):
+    """intern#281: Die gezeigte bleibt, Lyric-Feld und Square Flow bleiben still."""
+    import main
+
+    a, b, c = _drei(db)
+    view = keep(SequenceViewWidget(db=db))
+    view.set_sequence(db, [a, b, c], 2)
+    win, lyrics, flow = _fenster(db, view)
+    db.delete_sequences([a, b])
+    main.P29MainWindow._on_sequences_deleted(win, [a, b])
+    assert view.current_sequence_id() == c
+    assert lyrics == [] and flow == []
