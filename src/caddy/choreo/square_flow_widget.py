@@ -583,6 +583,7 @@ class SquareFlowWidget(QWidget):
             # trotzdem zeigen, er kann noch "ausgeschaltet" sein (Review #209).
             if self._enabled:
                 self._show_result_status()
+                self._set_card(self._card_at(self._beat))   # Call-Zeile (Review #209)
             return
         t0 = perf.perf_start()
         self._result = result
@@ -607,6 +608,7 @@ class SquareFlowWidget(QWidget):
     def _show_message(self, text):
         self._status.setText(text)
         self._call_label.setText("")
+        self._card = None                    # Zeile ist leer: _set_card muss sie neu setzen
         enabled = self._tl is not None and not self._tl.empty()
         for b in (self._btn_restart, self._btn_prev, self._btn_play, self._btn_next):
             b.setEnabled(enabled)

@@ -6651,6 +6651,9 @@ class P29MainWindow(QMainWindow):
         dlg.exec()
         if dlg.deleted_count() > 0:
             self.sequences_widget.load_sequences()
+            # intern#288: wie beim Loeschen in der Liste das Detail informieren,
+            # sonst zeigt es weiter eine geloeschte Sequenz
+            self._on_sequences_deleted(dlg.deleted_ids())
 
     def _on_call_mapping(self):
         """Menue: Call-Mapping-Dialog oeffnen."""

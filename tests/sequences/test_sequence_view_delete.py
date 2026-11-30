@@ -163,7 +163,9 @@ def test_loeschen_in_der_liste_meldet_den_wechsel(db, keep):
     win, lyrics, flow = _fenster(db, view)
     db.delete_sequences([a, b])
     main.P29MainWindow._on_sequences_deleted(win, [a, b])
-    assert lyrics[-1] == c and flow[-1] == c
+    # Genau eine Meldung: einzeln je ID geloescht, sprang das Detail erst auf b
+    # (Testluecke aus dem Review zu #213)
+    assert lyrics == [c] and flow == [c]
 
 
 def test_main_verdrahtet_loeschen_und_wechsel(quelltext):
@@ -256,3 +258,47 @@ def test_loeschen_in_der_liste_ohne_die_gezeigte_kein_wechsel(db, keep):
     main.P29MainWindow._on_sequences_deleted(win, [a, b])
     assert view.current_sequence_id() == c
     assert lyrics == [] and flow == []
+
+
+
+# --- intern#288: Duplikate-Dialog meldet das Loeschen ---------------------------
+
+def test_duplikate_entfernen_liefert_die_geloeschten_ids(db):
+    a = db.insert_sequence(["Heads Square Thru 4", "Allemande Left"])
+    b = db.insert_sequence(["Heads Square Thru 4", "Allemande Left"])
+    c = db.insert_sequence(["Sides Square Thru 4", "Allemande Left"])
+    d = db.insert_sequence(["Sides Square Thru 4", "Allemande Left"])
+    assert sorted(db.remove_duplicate_sequences()) == [b, d]
+    assert db.remove_duplicate_sequences() == []
+    assert a and c
+
+
+def test_duplikate_dialog_meldet_dem_detail_das_loeschen(db, keep, monkeypatch):
+    """Review #213 (ohne Muss): Entfernt der Duplikate-Dialog die gezeigte Sequenz,
+    muss das Detail weiterspringen, sonst zeigt es eine nicht mehr vorhandene."""
+    import main
+
+    a, b, c = _drei(db)
+    dup = db.insert_sequence(["Heads Square Thru 4", "Allemande Left"], seq_type="Hoedown")
+    view = keep(SequenceViewWidget(db=db))
+    view.set_sequence(db, [a, b, c, dup], 3)                  # gezeigt: das Duplikat
+    win, lyrics, flow = _fenster(db, view)
+    win._on_sequences_deleted = lambda ids: main.P29MainWindow._on_sequences_deleted(win, ids)
+
+    class _Dialog:
+        def __init__(self, db_, parent=None):
+            self._ids = []
+
+        def exec(self):
+            self._ids = db.remove_duplicate_sequences()
+
+        def deleted_count(self):
+            return len(self._ids)
+
+        def deleted_ids(self):
+            return list(self._ids)
+
+    monkeypatch.setattr(main, "DeduplicationDialog", _Dialog)
+    main.P29MainWindow._on_deduplication(win)
+    assert view.current_sequence_id() == c                    # die vorige verbliebene
+    assert lyrics == [c] and flow == [c]

@@ -995,23 +995,23 @@ class SequenceViewWidget(QWidget):
         gezeigte Sequenz stehen, nur Index und Positionsanzeige ruecken nach;
         kein Wechsel, also keine Meldung (intern#281).
         """
-        geloescht = set(seq_ids) & set(self._seq_ids)
-        if not geloescht:
+        deleted = set(seq_ids) & set(self._seq_ids)
+        if not deleted:
             return
-        gezeigt = self.current_sequence_id()
+        shown = self.current_sequence_id()
         # Verbliebene vor der gezeigten Position = Index der naechsten verbliebenen
-        davor = sum(1 for sid in self._seq_ids[:self._current_idx]
-                    if sid not in geloescht)
-        self._seq_ids = [sid for sid in self._seq_ids if sid not in geloescht]
+        kept_before = sum(1 for sid in self._seq_ids[:self._current_idx]
+                          if sid not in deleted)
+        self._seq_ids = [sid for sid in self._seq_ids if sid not in deleted]
         if not self._seq_ids:
             self._current_idx = 0
             self._show_empty()
             return
-        if gezeigt is not None and gezeigt not in geloescht:
-            self._current_idx = self._seq_ids.index(gezeigt)
+        if shown is not None and shown not in deleted:
+            self._current_idx = self._seq_ids.index(shown)
             self._update_nav()
             return
-        self._current_idx = min(davor, len(self._seq_ids) - 1)
+        self._current_idx = min(kept_before, len(self._seq_ids) - 1)
         self._update_content()
         # intern#275: Square Flow und Lyric-Feld folgen der neu gezeigten Sequenz
         self._notify_current_sequence_changed()
