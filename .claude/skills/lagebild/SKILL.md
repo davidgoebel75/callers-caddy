@@ -39,6 +39,12 @@ gh api repos/R/milestones --jq '.[] | "\(.title) open=\(.open_issues) closed=\(.
 gh issue list --repo R --milestone "MS" --state open --json number,title,labels,assignees
 ```
 
+**Liegt noch** (ohne Stichtag, jedes Mal neu): offene Issues, in denen `ICH` erwaehnt ist und das letzte Wort jemand anders hat. Was seit dem Stichtag ruht, taucht in der Liste oben nicht mehr auf, eine unbeantwortete Frage ginge sonst verloren. Antwortet `ICH`, verschwindet der Treffer von selbst.
+```bash
+gh issue list --repo R --state open --search "mentions:ICH" --limit 100 --json number,title,author,createdAt,comments --jq '.[] | (.comments[-1] // .) as $l | select($l.author.login != "ICH") | "\(.number) \($l.createdAt[0:10]) \($l.author.login) | \(.title)"'
+```
+Den letzten Kommentar jedes Treffers lesen, der nicht schon unter den geaenderten Issues ist: worauf wird gewartet. Ist nichts offen, weglassen. Fragen ohne @-Erwaehnung findet die Suche nicht.
+
 - Jedes geaenderte Issue lesen, nur das Neue seit `STAND` (voller ISO-Zeitpunkt). Body nur bei Issues, die nach dem Stichtag angelegt wurden, sonst nur die neuen Kommentare. Alte Bodies sind schon bekannt und kosten bis zu 40k Zeichen pro Lagebild.
   ```bash
   gh issue view NR --repo R --json title,createdAt,body,comments --jq '.title, (if .createdAt >= "STAND" then .body else "(Body bekannt)" end), (.comments[] | select(.createdAt >= "STAND") | "-- \(.author.login) \(.createdAt)\n\(.body)")'
@@ -47,7 +53,7 @@ gh issue list --repo R --milestone "MS" --state open --json number,title,labels,
 - Offene PRs von `ICH`: `gh pr view NR --repo C --json reviews,comments` — Reviews oder Rueckfragen anderer?
 - PRs anderer mit Review-Request an `ICH`: vormerken, nicht selbst reviewen.
 
-**Fertig:** jeder Eintrag aus den drei Listen ist gelesen und einer Rubrik aus Schritt 5 zugeordnet oder als belanglos verworfen.
+**Fertig:** jeder Eintrag aus den Listen ist gelesen und einer Rubrik aus Schritt 5 zugeordnet oder als belanglos verworfen.
 
 ## 3. Freigegebene eigene PRs mergen (nur mit `auto-merge: an`)
 
@@ -92,6 +98,7 @@ Kurz, deutsch, in diesen Rubriken (leere weglassen):
 - **Gemergt** — PR-Nummer, Titel, wer.
 - **Von mir gemergt** — aus Schritt 3: PR-Nummer, Titel.
 - **Wartet auf mich** — Fragen in Issues, Review-Kommentare, Review-Requests an `ICH`, freigegebene eigene PRs, die Schritt 3 nicht gemergt hat (mit Grund).
+- **Liegt noch** — Treffer aus Schritt 2, die nicht schon unter "Wartet auf mich" stehen: worauf gewartet wird, seit wie vielen Tagen.
 - **Neu im Backlog** — neue Issues mit Milestone (oder "ohne"), unassigned zuerst.
 - **Aufraeumen** — aus Schritt 4: lokal, dann remote (loeschbar / nachfragen getrennt).
 - **Vorschlag** — **ein** naechstes Issue mit Begruendung (blockiert etwas anderes, Bug vor Feature, schliesst an gerade Gemergtes an). Kopfzeile nennt `MS` mit Stand offen/geschlossen.
