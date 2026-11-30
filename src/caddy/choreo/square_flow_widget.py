@@ -227,6 +227,8 @@ class SquareFlowWidget(QWidget):
         self._dirty = False
         self._result = None
         self._reported = None               # zuletzt per result_ready gemeldetes Ergebnis
+        self._data_version = None           # intern#277: sequence_data_version beim letzten Lauf
+        self._refresh_token = None          # Auftrag, der nur wegen geaenderter Daten lief
         self._tl = None
         self._beat = 0.0
         self._stop_at = None                # Ende einer einzeln gespielten Kartenzeile
@@ -466,20 +468,47 @@ class SquareFlowWidget(QWidget):
 
     # --- Sequenz -------------------------------------------------------------
 
-    def set_sequence(self, calls, seq_type, seq_id=None):
+    def set_sequence(self, calls, seq_type, seq_id=None, data_version=None):
         """Sequenz aus dem Sequenz-Detail. Gerechnet wird nur, wenn Square Flow freigegeben
-        ist (auch bei geschlossenem Dock: die Takte im Sequenz-Detail brauchen das Ergebnis)."""
+        ist (auch bei geschlossenem Dock: die Takte im Sequenz-Detail brauchen das Ergebnis).
+
+        data_version: Stand von sequence_data_version(). Aendert er sich bei derselben
+        Sequenz (z. B. nach dem Call-Mapping), wird neu gerechnet (intern#277)."""
         calls = [c for c in (calls or []) if c and str(c).strip()]
         seq = (tuple(calls), seq_type or "") if calls else None
         if seq == self._seq:
+            # Textgleiche andere Sequenz (Duplikat geloescht): DB-Cache unter der neuen ID
+            self._seq_id = seq_id
             # Dieselbe Sequenz erneut geoeffnet: das Sequenz-Detail hat Beats und
             # Warnung dabei verworfen, also das Ergebnis noch einmal melden.
             if seq is not None and self._reported is not None:
                 self.result_ready.emit(seq[0], self._reported)
+            if (seq is not None and data_version is not None
+                    and data_version != self._data_version):
+                # Daten geaendert: neu anfragen; die alte Anzeige bleibt bis zum
+                # neuen Ergebnis stehen (der Worker-Cache greift, wenn sich fuer
+                # diese Sequenz nichts geaendert hat).
+                self._data_version = data_version
+                self._dirty = True
+                before = self._token
+                self._maybe_request()
+                if self._token != before:
+                    self._refresh_token = self._token
             return
         self._seq = seq
+        self._data_version = data_version
         self._reported = None
         self._seq_id = seq_id
+        self._drop_result()
+        self.result_ready.emit(seq[0] if seq else (), None)
+        self._dirty = seq is not None
+        if seq is None:
+            self._cancel_request()
+            self._show_message(_t("sf_no_sequence"))
+        self._maybe_request()
+
+    def _drop_result(self):
+        """Ergebnis samt Animation, Markierung und Hinweisen aus der Anzeige nehmen."""
         self.pause()
         self._result, self._tl = None, None
         self._floor.pose, self._floor.bands = [], None
@@ -488,12 +517,6 @@ class SquareFlowWidget(QWidget):
         self._pending_card = None
         self._set_card(-1)
         self._set_hints([], False)
-        self.result_ready.emit(seq[0] if seq else (), None)
-        self._dirty = seq is not None
-        if seq is None:
-            self._cancel_request()
-            self._show_message(_t("sf_no_sequence"))
-        self._maybe_request()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -539,11 +562,23 @@ class SquareFlowWidget(QWidget):
             return                                   # veraltet: andere Sequenz gewaehlt
         if flow_info.engine_failed(result):
             # Ein Abbruch hat ein Analyse-Ergebnis und wird bis zur Abbruchzeile getanzt.
+            if token == self._refresh_token:
+                # intern#277: Lauf nach geaenderten Daten gescheitert: das alte Ergebnis
+                # gilt nicht mehr, und erneutes Zeigen versucht es wieder.
+                self._data_version = None
+                self._drop_result()
             self._show_message(_t("sf_engine_missing") if flow_info.engine_missing(result)
                                else (result.get("error") or ""))
             if self._seq:
                 self._reported = result
                 self.result_ready.emit(self._seq[0], result)
+            return
+        if (token == self._refresh_token and result is self._result
+                and result is self._reported):
+            # Daten geaendert, Ergebnis gleich: Animation laeuft weiter. Den Status
+            # trotzdem zeigen, er kann noch "ausgeschaltet" sein (Review #209).
+            if self._enabled:
+                self._show_result_status()
             return
         t0 = perf.perf_start()
         self._result = result
