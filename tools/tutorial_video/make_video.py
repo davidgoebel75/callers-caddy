@@ -19,7 +19,11 @@ startet und wird im Takt der Tonlaengen bedient -> ffmpeg filmt das Fenster,
 die Musik der App wird mitgeschnitten -> Stimme, Musik und Untertitel kommen
 dazu. Ergebnis: out/<name>/<name>_<sprache>.mp4 und .srt.
 
-Braucht: pip install edge-tts imageio-ffmpeg, dazu einen Bildschirm, auf den
+Stimme: Edge-TTS (Standard) oder Azure Speech (--tts azure). Azure spricht
+englische Begriffe in deutschen Saetzen englisch (EN_TERMS). Einrichtung und
+Lizenzfragen: AZURE.md.
+
+Braucht: pip install edge-tts imageio-ffmpeg (edge-tts nicht mit --tts azure), dazu einen Bildschirm, auf den
 das Fenster in Videogroesse (SIZE, per --size) samt Titelleiste passt. Die Sprechtexte
 gehen an den Vorlese-Dienst von Microsoft. Die App darf nicht schon laufen, Maus und
 Bildschirmbereich gehoeren waehrend der Aufnahme dem Skript. INI und DB werden
@@ -29,6 +33,7 @@ bleibt gespeichert, was dessen SETUP am Arbeitslayout aendert (Dock schliessen).
 import argparse
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -37,8 +42,11 @@ import subprocess
 import sys
 import time
 import traceback
+import urllib.error
+import urllib.request
 import wave
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parents[1] / "src"
@@ -51,6 +59,13 @@ LANGUAGES = {
     "ja": ("日本語", "ja-JP-NanamiNeural"),
 }
 DEFAULT_LANG = "en"
+TTS = "edge"          # per --tts: edge | azure
+AZURE_KEY_FILE = Path.home() / ".azure_speech.txt"   # Zeile 1 Schluessel, Zeile 2 Region
+# Im deutschen Sprechtext englisch gesprochen (nur Azure). Untertitel und
+# Szenario bleiben, wie sie sind. Laengere Begriffe vor kuerzeren.
+EN_TERMS = ("Callers Caddy", "Song List", "Loop-In", "Loop-Out", "Loop",
+            "Fade Out", "Audition", "Widgets", "Widget", "Caller", "Patter",
+            "Player", "Tip", "AM", "PM")
 # Vor jedem Dreh fest gesetzt, egal wie die Testumgebung gerade steht
 # (die INI wird nach dem Lauf zurueckgespielt).
 RECORDING_SETTINGS = {
@@ -265,9 +280,61 @@ def ffmpeg(*args, **kw):
                            *map(str, args)], check=True, **kw)
 
 
+def azure_ssml(text, lang):
+    """SSML fuer Azure. Deutsch: englische Begriffe (EN_TERMS) ausgezeichnet."""
+    locale = {"en": "en-US", "de": "de-DE", "ja": "ja-JP"}[lang]
+    body = escape(text)
+    if lang == "de":
+        terms = re.compile(r"\b(" + "|".join(map(re.escape, EN_TERMS)) + r")\b")
+        body = "".join(
+            f'<lang xml:lang="{"en-US" if i % 2 else locale}">{escape(part)}</lang>'
+            for i, part in enumerate(terms.split(text)) if part)
+    return (f'<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
+            f'xml:lang="{locale}"><voice name="{LANGUAGES[lang][1]}">{body}</voice></speak>')
+
+
+def azure_speak(text, lang, wav):
+    """Spricht text mit Azure Speech in die Datei wav (24 kHz, mono)."""
+    try:
+        key, region = [line.strip() for line in
+                       AZURE_KEY_FILE.read_text(encoding="utf-8").splitlines()[:2]]
+    except (OSError, ValueError):
+        sys.exit(f"[Video] {AZURE_KEY_FILE} fehlt oder ist unvollstaendig "
+                 "(Zeile 1 Schluessel, Zeile 2 Region), siehe AZURE.md")
+    request = urllib.request.Request(
+        f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1",
+        data=azure_ssml(text, lang).encode("utf-8"),
+        headers={"Ocp-Apim-Subscription-Key": key,
+                 "Content-Type": "application/ssml+xml",
+                 "X-Microsoft-OutputFormat": "riff-24khz-16bit-mono-pcm",
+                 "User-Agent": "tutorial-video"})
+    for _attempt in range(6):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as reply:
+                data = reply.read()
+            break
+        except urllib.error.HTTPError as err:
+            if err.code != 429:   # 429: zu viele Anfragen pro Minute, warten
+                sys.exit(f"[Video] Azure Speech: HTTP {err.code} {err.reason}")
+            time.sleep(int(err.headers.get("Retry-After") or 10))
+        except urllib.error.URLError as err:
+            sys.exit(f"[Video] Azure Speech nicht erreichbar: {err.reason}")
+    else:
+        sys.exit("[Video] Azure Speech: dauerhaft zu viele Anfragen (429)")
+    with wave.open(io.BytesIO(data)) as source:
+        frames = source.readframes(source.getnframes())
+    if not frames:
+        sys.exit(f"[Video] Azure Speech hat keinen Ton geliefert: {text}")
+    # Kopf neu schreiben, damit die Laenge in der Datei sicher stimmt.
+    with wave.open(str(wav), "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(24000)
+        out.writeframes(frames)
+
+
 def speak_all(steps, lang):
     """Spricht jeden Text in eine WAV-Datei, liefert [(wav, dauer)]."""
-    import edge_tts
     clip_dir = OUT / "clips"
     clip_dir.mkdir(parents=True, exist_ok=True)
     clips = []
@@ -275,9 +342,14 @@ def speak_all(steps, lang):
     for step in steps:
         text = say_text(step, lang)
         # Dateiname aus Stimme und Text: ein unveraenderter Satz wird nicht neu geholt.
-        digest = hashlib.sha1(f"{voice}|{text}".encode("utf-8")).hexdigest()[:16]
+        # Azure: das SSML, denn auch andere EN_TERMS aendern den Ton.
+        spoken = f"azure|{azure_ssml(text, lang)}" if TTS == "azure" else f"{voice}|{text}"
+        digest = hashlib.sha1(spoken.encode("utf-8")).hexdigest()[:16]
         wav = clip_dir / f"{digest}.wav"
-        if not wav.exists():
+        if not wav.exists() and TTS == "azure":
+            azure_speak(text, lang, wav)
+        elif not wav.exists():
+            import edge_tts
             mp3 = wav.with_suffix(".mp3")
             edge_tts.Communicate(text, voice).save_sync(str(mp3))
             ffmpeg("-i", mp3, "-ar", "24000", "-ac", "1", wav)
@@ -1144,6 +1216,12 @@ def demo():
     assert scenario_languages(steps) == ["en", "de"]
     assert say_text(steps[0], "de") == "Hallo" and say_text(steps[1], "ja") == "Callers Caddy"
     assert plain("&Ansicht") == "Ansicht"
+    # Azure: Begriffe englisch ausgezeichnet, Sonderzeichen maskiert, Woerter nur ganz.
+    ssml = azure_ssml("Das Widget & Callers Caddy, Widgetname", "de")
+    assert '<lang xml:lang="en-US">Widget</lang>' in ssml
+    assert '<lang xml:lang="en-US">Callers Caddy</lang>' in ssml
+    assert "&amp;" in ssml and ">, Widgetname</lang>" in ssml
+    assert "<lang" not in azure_ssml("Widget", "en")
     # Drehbuch: Aktion aus dem Quelltext der lambda, | im Text maskiert.
     steps = [dict(say={"en": "A | B", "de": "C"}, point=("x", 2), zoom=None,
                   do=lambda a: a.click("x.btn", 2), hold=3),
@@ -1193,6 +1271,8 @@ if __name__ == "__main__":
     ap.add_argument("--size", default=SIZE, type=parse_size,
                     help="Videogroesse BxH, z. B. 1600x900 fuer Bildschirme mit "
                          "1920x1080 (das Fenster samt Titelleiste muss draufpassen)")
+    ap.add_argument("--tts", choices=("edge", "azure"), default=TTS,
+                    help="Vorlese-Dienst; azure braucht einen Schluessel (AZURE.md)")
     ap.add_argument("--drehbuch", action="store_true",
                     help="Nur das Drehbuch als Markdown-Tabelle ausgeben, ohne App "
                          "und ohne Vorlese-Dienst (mit --lang nur diese Sprache)")
@@ -1205,6 +1285,7 @@ if __name__ == "__main__":
     ap.add_argument("--stage", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     SIZE = args.size
+    TTS = args.tts
     app_directory = Path(args.app_dir).resolve()
     if args.name == "selftest":
         demo()
