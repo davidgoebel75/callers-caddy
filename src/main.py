@@ -1,6 +1,6 @@
 """Callers Caddy — Musik-Player fuer Square Dance Caller."""
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 import sys
 import os
@@ -674,6 +674,11 @@ class P29MainWindow(QMainWindow):
       - MDB-Import + Cached Live-Mapping
     """
 
+    # intern#274: Takt, in dem der Figuren-Vorbau gezogen wird (Pull, Uebergang bis
+    # zur Idle-Warmup-Queue intern#46). Ein Pull kostet eine Mini-Abfrage; Arbeit
+    # entsteht nur nach einer Datenaenderung.
+    _FIGURES_PULL_MS = 5000
+
     # Rule-Aktionen, die beim Play/Resume den hoerbaren Audio-Start
     # zurueckhalten muessen (Layout-GIL-Block bzw. asynchroner Worker).
     # Siehe _PlayBarrier / _orchestrate_play.
@@ -969,7 +974,25 @@ class P29MainWindow(QMainWindow):
 
         # --- Dock: SequenzView (Detail-Ansicht, getabbt mit Sequences) ---
         self.sequence_view_widget = SequenceViewWidget(self.db, skin_mgr=self.skin_mgr,
-                                                       session=self.session)
+                                                       session=self.session,
+                                                       settings=self._settings)
+        # intern#268: Figuren und Sequenz-Detail im Hintergrund lesen (eigene
+        # Verbindung ueber open_worker_connection, SQL bleibt in song_db)
+        from caddy.sequences.prefetch_worker import SequencePrefetchWorker
+        # intern#274: Startet zwischen Pull und Aufbau die Musik, entfaellt der Aufbau
+        self._seq_prefetch = SequencePrefetchWorker(
+            self.db.open_worker_connection, parent=self,
+            may_build=lambda: not self.engine.is_playing())
+        # Review #204: ausdruecklich in die Warteschlange des Hauptthreads
+        self._seq_prefetch.figures_ready.connect(self._on_seq_figures_ready,
+                                                 Qt.QueuedConnection)
+        # intern#274: Figuren nach Datenaenderungen neu vorbauen (Pull)
+        from caddy.sequences.figures_task import FiguresPrefetchTask
+        self._figures_task = FiguresPrefetchTask(self.db, self._seq_prefetch)
+        self._figures_pull_timer = QTimer(self)
+        self._figures_pull_timer.setInterval(self._FIGURES_PULL_MS)
+        self._figures_pull_timer.timeout.connect(self._pull_figures)
+        self.sequence_view_widget.set_prefetch_worker(self._seq_prefetch)
         # MS50: Sequenz-Filter und Sequenz-Detail (intern#176) lesen die Wahl beim
         # Erzeugen selbst (Sequenzen laedt _init_sequences() erst nach window.show()).
         # Der Player-Button braucht erst die fertige Verdrahtung (DB, Sequenzen-Sync).
@@ -998,6 +1021,7 @@ class P29MainWindow(QMainWindow):
         self.sequences_widget.on_add_filter_to_notes = self._notes_add_seq_with_filters
         self.sequences_widget.on_sequences_deleted = self._on_sequences_deleted
         self.sequences_widget.on_open_call_mapping = self._open_call_mapping
+        self.sequences_widget.on_remap = self._remap_keeping_shown   # intern#277
         self.sequence_view_widget.on_open_call_mapping = self._open_call_mapping
         self.sequence_view_widget.on_add_to_notes = self._notes_insert_sequence_shortcode
         self.sequence_view_widget.on_edit_sequence = self._on_sequence_editor
@@ -1016,7 +1040,7 @@ class P29MainWindow(QMainWindow):
         self.lyrics_widget.open_settings_at = \
             lambda key: self._show_settings_dialog(focus_key=key)
         self.sequence_view_widget.on_current_sequence_changed = \
-            self.lyrics_widget.refresh_dynamic_from_sequence
+            self._on_detail_sequence_changed
         # Sequenzliste geaendert → Gating des Dynamic-Buttons neu bewerten.
         self.sequence_view_widget.on_sequences_changed = \
             self.lyrics_widget.update_dynamic_button_state
@@ -1434,7 +1458,43 @@ class P29MainWindow(QMainWindow):
         self.dock_clock.setObjectName("dock_clock")
         self.dock_clock.hide()  # Default; restoreState() stellt echten Zustand her
         self._add_view_menu_entry(self.dock_clock, _t("dock_clock"))
+        self.tutorial_engine.register_widget("clock", self.clock_widget)
         perf_log("    Clock dock", _tclock)
+
+        # --- Dock: Square Flow (intern#247) — vor _restore_layout() wie alle
+        # Docks. Das Widget selbst ist leicht: Worker und Engine starten erst,
+        # wenn Square Flow freigegeben und sichtbar ist. Menueeintrag nur bei
+        # Freigabe (_apply_square_flow_enabled).
+        _tsf = perf_start()
+        from caddy.choreo.square_flow_widget import SquareFlowWidget
+        self.square_flow_widget = SquareFlowWidget(
+            self.skin_mgr, self._settings, db_path=self.db.db_path,
+            bpm_source=self.player.effective_bpm)
+        self.dock_square_flow = _make_dock(
+            self, _t("dock_square_flow"), self.square_flow_widget,
+            Qt.RightDockWidgetArea)
+        self.dock_square_flow.setObjectName("dock_square_flow")
+        self.dock_square_flow.hide()
+        self._square_flow_menu_action = None
+        self._net_info = None
+        self.sequence_view_widget.on_call_clicked = self._on_sequence_call_clicked
+        self.sequence_view_widget.on_open_taminations = self._open_in_taminations
+        self.square_flow_widget.result_ready.connect(self._on_square_flow_result)
+        self.square_flow_widget.current_card_changed.connect(
+            self.sequence_view_widget.set_flow_line)
+        self.square_flow_widget.edit_requested.connect(
+            self.sequence_view_widget.request_edit)
+        # Phase 2: Takte fuer den Lesebalken nach Beats (Arbeitsspeicher oder DB-Cache)
+        self.lyrics_widget.get_flow_result = self.square_flow_widget.result_for
+        # Phase 3 (intern#249): Farben + Namen aus dem Pilot Square (einzige Ablage),
+        # Doppelklick auf einen Taenzer bearbeitet das Pilot-Square-Feld
+        self.pilot_square_widget.dancers_changed.connect(
+            self.square_flow_widget.set_pilot_data)
+        self.square_flow_widget.set_pilot_data(self.pilot_square_widget.dancer_data())
+        self.square_flow_widget.dancer_edit_requested.connect(
+            lambda couple, boy: self.pilot_square_widget.edit_dancer(
+                couple, boy, self.square_flow_widget))
+        perf_log("    Square Flow dock", _tsf)
 
         # BL-204: Kontextmenue "Frei bewegen" fuer alle Dock-Titelleisten
         self._wire_dock_context_menus()
@@ -1445,6 +1505,9 @@ class P29MainWindow(QMainWindow):
 
         # Layout wiederherstellen
         self._restore_layout()
+        # intern#247: ohne Freigabe bleibt Square Flow versteckt, auch wenn das
+        # gespeicherte Layout ihn sichtbar hatte; Menueeintrag nur bei Freigabe.
+        self._apply_square_flow_enabled()
         # View-Menue-Haekchen nach dem Restore mit der tatsaechlichen
         # Sichtbarkeit abgleichen. restoreState() kann Docks sichtbar
         # herstellen (z. B. einen im Layout gespeicherten Loop Finder),
@@ -2678,7 +2741,8 @@ class P29MainWindow(QMainWindow):
         new = ",".join(str(i) for i in ids)
         if str(self._settings.value("sequences/dance_programs", "")) != new:
             self._settings.setValue("sequences/dance_programs", new)
-            self._settings.sync()
+            # intern#268: Datei erst nach dem Wechsel schreiben, nicht mittendrin
+            QTimer.singleShot(0, self._settings.sync)
 
     def _program_codes_label(self, ids):
         """Anzeige-String der Programm-Codes fuer eine ID-Liste (fuer Settings-Fenster)."""
@@ -2736,6 +2800,11 @@ class P29MainWindow(QMainWindow):
     def _finish_startup(self):
         """Letzter Start-Schritt: Lokation vorschlagen, dann app_started (intern#222)."""
         try:
+            broken = self.rule_engine.broken_user_rules_path
+            if broken:   # intern#257: beiseitegelegte rules_user.json melden
+                QMessageBox.warning(
+                    self, _t("rule.broken_file_title"),
+                    _t("rule.broken_file_msg").replace("{path}", broken))
             self._auto_detect_location_on_startup()
         finally:
             self.rule_engine.fire_trigger("app_started")
@@ -6487,6 +6556,12 @@ class P29MainWindow(QMainWindow):
             if seq_ids:
                 self.sequence_view_widget.set_sequence(self.db, seq_ids, 0)
             perf_split("    _init_sequences.sequence_view prefill", _ts1)
+        # intern#268/#274: Figuren je Sequenz vorbauen, damit ein spaeterer
+        # Programmwechsel sie nicht im Hauptthread aufbaut. Der erste Pull kommt
+        # mit Abstand zum Start (kein GIL-Ringen mit dem Startvorgang), danach
+        # zieht der Takt nach jeder Datenaenderung erneut, auch nach dem ersten
+        # Import in eine bisher leere Sequenz-Sammlung.
+        self._figures_pull_timer.start()
 
     def _on_export_sequences_json(self):
         """Menue: Alle Sequenzen als JSON-Datei exportieren (gleiche Struktur wie Import)."""
@@ -6525,14 +6600,18 @@ class P29MainWindow(QMainWindow):
         print(f"[Sequenzen] {deleted} via SequenceView geloescht: {seq_id}")
         self.sequences_widget._populate_dropdowns()
         self.sequences_widget.load_sequences()
-        self.sequence_view_widget.remove_id_after_delete(seq_id)
+        # Callable: die Liste wird nur gelesen, wenn das Detail leer wird
+        self.sequence_view_widget.remove_ids_after_delete(
+            [seq_id], self.sequences_widget.get_filtered_seq_ids)
 
     def _on_sequences_deleted(self, seq_ids: list):
         """SequencesWidget hat geloescht — SequenceView informieren, damit
         es zur naechsten / vorherigen Sequenz wechselt (oder leer wird).
+        Alle IDs auf einmal: hoechstens ein Wechsel, keine Zwischenspruenge
+        (intern#281).
         """
-        for sid in seq_ids:
-            self.sequence_view_widget.remove_id_after_delete(sid)
+        self.sequence_view_widget.remove_ids_after_delete(
+            seq_ids, self.sequences_widget.get_filtered_seq_ids)
 
     def _on_sequence_editor(self, seq_id: int = None):
         """Menue/Button: Sequenz-Editor oeffnen (Neuanlage oder Bearbeiten)."""
@@ -6560,7 +6639,13 @@ class P29MainWindow(QMainWindow):
 
         dlg = SequenceEditorDialog(self.db, self, seq_id=seq_id,
                                    on_saved=_after_save)
+        data_version = self.db.sequence_data_version()
         dlg.exec()
+        if self.db.sequence_data_version() != data_version:
+            # intern#277: Der Figuren-Picker schreibt sofort, auch ohne Speichern.
+            # Die gezeigte Sequenz neu lesen, Square Flow zieht dann nach.
+            self.sequence_view_widget.restore_shown(
+                self.sequence_view_widget.shown_state())
         self.dock_sequences.raise_()
 
     def _on_deduplication(self):
@@ -6568,7 +6653,13 @@ class P29MainWindow(QMainWindow):
         dlg = DeduplicationDialog(self.db, self)
         dlg.exec()
         if dlg.deleted_count() > 0:
+            # Wie beim Loeschen: War das Duplikat das letzte seines gefilterten
+            # Typs, faellt der Typfilter auf "Alle" zurueck (Review zu #215).
+            self.sequences_widget._populate_dropdowns()
             self.sequences_widget.load_sequences()
+            # intern#288: wie beim Loeschen in der Liste das Detail informieren,
+            # sonst zeigt es weiter eine geloeschte Sequenz
+            self._on_sequences_deleted(dlg.deleted_ids())
 
     def _on_call_mapping(self):
         """Menue: Call-Mapping-Dialog oeffnen."""
@@ -6590,8 +6681,13 @@ class P29MainWindow(QMainWindow):
         shown = self.sequence_view_widget.shown_state()
         dlg = CallMappingDialog(self.db, self, focus_texts=focus_texts)
         if dlg.exec() == QDialog.Accepted:
-            # Remapping anstossen damit max_teaching_order aktualisiert wird
-            self.sequences_widget._do_remapping()
+            # intern#278: Ebene und Figuren der betroffenen Sequenzen zieht schon
+            # die DB-Schicht nach; global neu rechnen nur nach einer Teilung am
+            # Komma (aendert die Sequenzen selbst)
+            if dlg.split_done:
+                self.sequences_widget._do_remapping()
+            else:
+                self.sequences_widget.refresh_after_mapping()
             self.sequence_view_widget.restore_shown(shown)
         elif dlg.wrote_assignments:
             # "Optimieren" (intern#97) hat schon geschrieben und die Baender
@@ -6599,6 +6695,14 @@ class P29MainWindow(QMainWindow):
             # nicht noch einmal rechnen (~120 ms auf dem Main-Thread).
             self.sequences_widget.load_sequences()
             self.sequence_view_widget.restore_shown(shown)
+
+    def _remap_keeping_shown(self):
+        """Remapping ausserhalb des Call-Mapping-Dialogs (Mapping-Import, Zahnrad):
+        Das Sequenz-Detail zeigt danach dieselbe Sequenz neu aus der DB, damit auch
+        Square Flow mit der neuen Zuordnung rechnet (intern#277)."""
+        shown = self.sequence_view_widget.shown_state()
+        self.sequences_widget._do_remapping()
+        self.sequence_view_widget.restore_shown(shown)
 
     def _on_mapping_export(self):
         """Menue: Call-Maps als JSON exportieren (v2 mit Header, intern#79)."""
@@ -6660,7 +6764,7 @@ class P29MainWindow(QMainWindow):
             return   # Konfliktklaerung abgebrochen: nichts geschrieben
         if res["written"]:
             # Remapping anstossen damit max_teaching_order aktualisiert wird
-            self.sequences_widget._do_remapping()
+            self._remap_keeping_shown()
         lines = [_t("mapping_import_summary", new=res["new"],
                     identical=res["identical"], kept=res["kept"],
                     taken=res["taken"], custom=res["custom"])]
@@ -7221,6 +7325,10 @@ class P29MainWindow(QMainWindow):
         if old_dev is not None:
             self._settings.remove("audio/output_device")
 
+        # Tote Einstellung ohne Wirkung (las kein Code): aus Bestands-INIs
+        # entfernen, sonst zeigt der Dialog sie als rohes Textfeld.
+        self._settings.remove("sequences/auto_sync_program")
+
         defaults = ini_keys.seed_items()
         for key, value in defaults.items():
             if self._settings.value(key) is None:
@@ -7299,6 +7407,11 @@ class P29MainWindow(QMainWindow):
             elif key.startswith("clock/"):
                 # intern#235: Uhr-Optionen aus dem Einstellungsdialog
                 self.clock_widget.reload_settings()
+
+            elif key.startswith("square_flow/"):
+                # intern#247: Freigabe, Bildrate, Sparmodus
+                self.square_flow_widget.reload_settings()
+                self._apply_square_flow_enabled()
 
             elif key == "loop/crossfade_ms":
                 try:
@@ -7719,6 +7832,7 @@ class P29MainWindow(QMainWindow):
             self._view_menu.insertAction(before, wa)
         self._view_magnets[dock] = magnet
         self._refresh_view_magnet(dock)
+        return wa
 
     def _toggle_dock_snap(self, dock):
         """Magnet-Klick: angedockt -> frei, frei -> wieder angedockt."""
@@ -7820,6 +7934,7 @@ class P29MainWindow(QMainWindow):
         # Versteckte Fenster
         self.dock_manager.hide()
         self.dock_clock.hide()  # intern#235: Standard versteckt
+        self.dock_square_flow.hide()  # intern#247: Standard versteckt
         self.dock_reports.setFloating(True)
         self.dock_reports.hide()
         self.dock_potential.setFloating(True)
@@ -7872,11 +7987,11 @@ class P29MainWindow(QMainWindow):
                 self.loop_finder._section_bar.update_colors()
                 self.loop_finder._waveform.set_colors(self.skin_mgr)
             # Lyrics neu sanitisieren (Theme-abhaengige Kontrastanpassung)
+            # Das Neuladen verlaesst Dynamic Lyrics; _reload_current_lyrics laedt
+            # danach wie beim Songwechsel die Sync-Punkte und wendet ein gewuenschtes
+            # Dynamic wieder an (sonst bleibt Square Flow ohne Figurenfenster stehen).
             if self.session.song:
-                if self._lyric_variant_filename:
-                    self.lyrics_widget.load_by_filename(self._lyric_variant_filename)
-                else:
-                    self.lyrics_widget.load_song(self.session.song)
+                self._reload_current_lyrics()
             # Notizen-Widget (lazy — ggf. noch nicht erstellt)
             if self.notes_widget:
                 self.notes_widget.apply_skin(self.skin_mgr)
@@ -7888,6 +8003,8 @@ class P29MainWindow(QMainWindow):
             self.break_widget.set_skin(self.skin_mgr)
             # Uhr-Dock (intern#235)
             self.clock_widget.set_skin(self.skin_mgr)
+            # Square Flow (intern#247)
+            self.square_flow_widget.set_skin(self.skin_mgr)
             # Stream Deck: Icons mit neuen Theme-Farben neu einfaerben
             if hasattr(self, 'stream_deck_widget'):
                 self.stream_deck_widget.apply_skin(self.skin_mgr)
@@ -8069,6 +8186,12 @@ class P29MainWindow(QMainWindow):
             dur = self.engine.get_original_duration()
             if dur > 0:
                 self.lyrics_widget.update_scroll(pos, dur, self.player._base_bpm)
+            # intern#247 Phase 2: Square Flow laeuft im Singing Call mit
+            _sf = getattr(self, "square_flow_widget", None)
+            if _sf is not None and _sf.enabled() and _sf.isVisible():
+                # Phase 2b: um den Versatz (Process-/Execution-Time) spaeter
+                _lp = pos - _sf.lag_seconds(self.player._base_bpm)
+                _sf.follow(self.lyrics_widget.figure_window(_lp), _lp)
 
             # Play Timer fuer Rules (alle 10 Sekunden)
             import time as _t2
@@ -8078,6 +8201,8 @@ class P29MainWindow(QMainWindow):
             if (now - self._last_play_timer_fire) >= 10:
                 self._last_play_timer_fire = now
                 self.rule_engine.fire_trigger("play_timer")
+        elif getattr(self, "square_flow_widget", None) is not None:
+            self.square_flow_widget.follow_off()   # intern#247: Song steht -> manuell
 
         # Start-Countdown-Overlay
         _cd_pos = self.engine.get_position_seconds() if is_playing else 0.0
@@ -8091,6 +8216,118 @@ class P29MainWindow(QMainWindow):
             "song":     (song.title or song.filename) if song else "—",
             "location": loc.name if loc else "—",
         }
+
+    # --- Square Flow (intern#247) -------------------------------------------
+
+    def _on_detail_sequence_changed(self):
+        """Sequenz-Detail zeigt eine andere Sequenz: Lyric-Feld spiegeln (BL-173)
+        und Square Flow nachziehen (rechnet nur bei Freigabe und Sichtbarkeit)."""
+        self.lyrics_widget.refresh_dynamic_from_sequence()
+        if getattr(self, "square_flow_widget", None) is not None:
+            self._push_sequence_to_square_flow()
+
+    def _on_sequence_call_clicked(self, index):
+        """Klick auf eine Zeile im Sequenz-Detail: Square Flow tanzt sie im
+        Tempo des Songs. Ohne Freigabe passiert nichts."""
+        sf = self.square_flow_widget
+        if not sf.enabled():
+            return
+        if not self.dock_square_flow.isVisible():
+            self.dock_square_flow.show()
+            self.dock_square_flow.raise_()
+        sf.play_card(index)
+
+    def _on_seq_figures_ready(self, res):
+        """intern#268: Figuren aus dem Prefetch-Worker uebernehmen (Hauptthread)."""
+        self.db.adopt_sequence_figures(*res)
+
+    def _pull_figures(self):
+        """intern#274: Figuren-Vorbau ziehen. Nie bei laufender Musik: nichts darf
+        die Wiedergabe gefaehrden (TIC-0025). Wer durchgehend spielt, bekommt den
+        Vorbau erst in der naechsten Pause."""
+        if self.engine.is_playing():
+            return
+        self._figures_task.pull()
+
+    def _on_square_flow_result(self, calls, result):
+        """Ergebnis von Square Flow -> Takte, Abbruchzeile und Warnsymbol im
+        Sequenz-Detail (None = Sequenz gewechselt, Anzeige leeren)."""
+        from caddy.choreo import flow_info
+        _t0 = perf_start()
+        view = self.sequence_view_widget
+        view.set_flow_info(calls, flow_info.detail_info(calls, result))
+        if result is None or flow_info.engine_failed(result):
+            perf_log("SquareFlow -> Sequenz-Detail", _t0)
+            return
+        # Phase 2: Takte da -> Lesebalken nach Beats neu aufbauen (No-Op ohne Dynamic)
+        if tuple(calls) == tuple(view.current_calls() or ()):
+            self.lyrics_widget.refresh_dynamic_from_sequence()
+        perf_log("SquareFlow -> Sequenz-Detail + Lesebalken", _t0)
+
+    def _taminations_online(self):
+        """True, solange Qt keine fehlende Verbindung meldet (ohne Backend: True)."""
+        try:
+            from PySide6.QtNetwork import QNetworkInformation
+            if self._net_info is None:
+                if QNetworkInformation.loadDefaultBackend():
+                    self._net_info = QNetworkInformation.instance()
+                    self._net_info.reachabilityChanged.connect(
+                        lambda _r: self._apply_taminations_button())
+                else:
+                    self._net_info = False
+            if not self._net_info:
+                return True
+            return (self._net_info.reachability()
+                    != QNetworkInformation.Reachability.Disconnected)
+        except Exception:
+            return True
+
+    def _apply_taminations_button(self):
+        on = self.square_flow_widget.enabled()
+        # Netzwerk-Backend erst laden, wenn Square Flow freigegeben ist
+        self.sequence_view_widget.set_taminations_enabled(
+            on, self._taminations_online() if on else True)
+
+    def _open_in_taminations(self):
+        """Gezeigte Sequenz im Taminations-Sequencer im Browser oeffnen (intern#247)."""
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from caddy.choreo import analysis
+        view = self.sequence_view_widget
+        calls = view.current_calls()
+        if not calls:
+            return
+        res = self.square_flow_widget.result_for(calls)
+        sent = (res.get("sent") if res else None) or analysis.prepared_calls(
+            calls, view.current_sequence_type())
+        QDesktopServices.openUrl(QUrl.fromEncoded(
+            analysis.taminations_url(sent).encode("ascii")))
+
+    def _apply_square_flow_enabled(self):
+        """Menueeintrag und Sichtbarkeit von Square Flow an die Freigabe angleichen."""
+        on = self.square_flow_widget.enabled()
+        self._apply_taminations_button()
+        if not on:
+            self.sequence_view_widget.set_flow_info((), None)
+            self.sequence_view_widget.set_flow_line(-1)
+        if on and self._square_flow_menu_action is None:
+            self._square_flow_menu_action = self._add_view_menu_entry(
+                self.dock_square_flow, _t("dock_square_flow"))
+        elif not on:
+            self.dock_square_flow.hide()
+            if self._square_flow_menu_action is not None:
+                self._view_menu.removeAction(self._square_flow_menu_action)
+                self._view_magnets.pop(self.dock_square_flow, None)
+                self._square_flow_menu_action = None
+        if on:
+            self._push_sequence_to_square_flow()
+
+    def _push_sequence_to_square_flow(self):
+        view = self.sequence_view_widget
+        self.square_flow_widget.set_sequence(view.current_calls(),
+                                             view.current_sequence_type(),
+                                             seq_id=view.current_sequence_id(),
+                                             data_version=self.db.sequence_data_version())
 
     def closeEvent(self, event):
         # intern#242: laufende Massenlaeufe erst nach Rueckfrage abbrechen;
@@ -8124,10 +8361,13 @@ class P29MainWindow(QMainWindow):
             # noch ausstehende QTimer.singleShot-Callbacks nach db.close() auf
             # die DB zugreifen (TIC-0026: Cannot operate on a closed database)
             self.timer.stop()
+            self._figures_pull_timer.stop()      # intern#274: kein Vorbau mehr anstossen
             # Layout speichern (vor engine.shutdown, das blockieren kann)
             self._save_layout()
             self._save_current_song()
             self.rule_engine.close()
+            self.square_flow_widget.shutdown()   # intern#247: Engine-Prozess beenden
+            self._seq_prefetch.shutdown()        # intern#268: vor db.close()
             self.engine.shutdown()
             # Liste neu holen: waehrend der Rueckfrage kann ein Probelauf
             # einen Folge-Lauf gestartet haben (Review #172)

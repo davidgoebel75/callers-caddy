@@ -1,0 +1,15 @@
+#!/bin/sh
+# Merkt fuer commit-msg, ob dieser Commit die Message von HEAD uebernimmt
+# (--amend, -c HEAD, -C HEAD). Nur dann bleiben die Zeilen eines Merge-Commits
+# ausgenommen; ein normaler Commit auf einen Merge wird ganz geprueft
+# (Review zu #215). Laeuft auch bei --no-verify, die Marke ist also nie alt.
+marker=$(git rev-parse --git-path CC_REUSED_MESSAGE)
+rm -f "$marker"
+if [ "$2" = commit ]; then
+    head=$(git rev-parse -q --verify HEAD)
+    src=$(git rev-parse -q --verify "$3^{commit}")
+    if [ -n "$head" ] && [ "$src" = "$head" ]; then
+        echo "$head" > "$marker"
+    fi
+fi
+exit 0

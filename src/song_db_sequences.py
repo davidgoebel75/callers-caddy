@@ -6,8 +6,87 @@ db.get_filtered_sequences() usw. Die Zustandsvariablen des Band-Caches legt
 SongDatabase.__init__ an. Die Hilfsfunktionen fuer Calllisten und Sequenz-Typen
 auf Modulebene sind auch ohne DB nutzbar.
 """
+import contextlib
 import json
 import sqlite3
+
+
+# Hoechstzahl Werte je IN (...)-Liste (Grenze fuer SQL-Parameter)
+_SQL_CHUNK = 400
+
+
+def _chunks(values):
+    """values in Teilen zu hoechstens _SQL_CHUNK fuer IN (...)-Listen."""
+    for i in range(0, len(values), _SQL_CHUNK):
+        yield values[i:i + _SQL_CHUNK]
+
+
+def _band_version_on(conn) -> int:
+    """Wert des Trigger-Zaehlers _band_cache_ver auf dieser Verbindung (0 ohne Tabelle)."""
+    try:
+        row = conn.execute("SELECT v FROM _band_cache_ver").fetchone()
+        return int(row[0]) if row else 0
+    except Exception:
+        return 0
+
+
+def _build_sequence_figures(conn) -> dict:
+    """sequence_id -> frozenset gebandeter Figuren (Regel siehe
+    SequencesMixin._sequence_figures). Laeuft auf der Haupt- oder einer
+    Worker-Verbindung (intern#268)."""
+    return _figures_from(
+        conn,
+        conn.execute("SELECT call_text, entity_id FROM call_text_figures"),
+        conn.execute("SELECT sequence_id, call_text FROM sequence_calls"))
+
+
+def _figures_from(conn, text_rows, seq_rows) -> dict:
+    """Gemeinsamer Kern von _build_sequence_figures und
+    _build_sequence_figures_for: (call_text, entity_id)- und (sequence_id,
+    call_text)-Zeilen -> {sequence_id: frozenset gebandeter Figuren}."""
+    banded = {e for (e,) in conn.execute(
+        "SELECT DISTINCT entity_id FROM call_programs "
+        "WHERE teaching_order >= 1")}
+    text_figs = {}
+    for ct, eid in text_rows:
+        if eid in banded:
+            text_figs.setdefault(ct, []).append(eid)
+    seq_figs = {}
+    for sid, ct in seq_rows:
+        figs = text_figs.get(ct)
+        if figs:
+            seq_figs.setdefault(sid, set()).update(figs)
+    return {s: frozenset(f) for s, f in seq_figs.items()}
+
+
+# intern#278: Ab diesem Anteil betroffener Sequenzen ist global rechnen und die
+# Figuren verwerfen guenstiger als gezielt nachziehen
+_GLOBAL_SHARE = 0.5
+
+
+def _rows_in(conn, sql_prefix: str, values) -> list:
+    """`sql_prefix` endet auf "IN"; fragt `values` in Portionen ab."""
+    rows = []
+    for part in _chunks(list(values)):
+        rows += conn.execute(
+            f"{sql_prefix} ({','.join('?' * len(part))})", part).fetchall()
+    return rows
+
+
+def _build_sequence_figures_for(conn, seq_ids) -> dict:
+    """intern#278: wie _build_sequence_figures, nur fuer diese Sequenzen.
+    Sequenzen ohne gebandete Figur fehlen im Ergebnis (wie beim Vollaufbau)."""
+    seq_rows = _rows_in(conn, "SELECT sequence_id, call_text FROM sequence_calls "
+                              "WHERE sequence_id IN", seq_ids)
+    texts = {ct for _sid, ct in seq_rows}
+    text_rows = _rows_in(conn, "SELECT call_text, entity_id FROM call_text_figures "
+                               "WHERE call_text IN", texts)
+    return _figures_from(conn, text_rows, seq_rows)
+
+
+def _teaching_order_sort_key(teaching_order):
+    """Sortierschluessel wie ORDER BY teaching_order in SQLite (NULL zuerst)."""
+    return (teaching_order is not None, teaching_order or 0)
 
 
 # ---- SQL-Statements: Sequenzen (Cached Live-Mapping) ----
@@ -22,6 +101,85 @@ _SELECT_CALL_TEXT_FIGURES_RANKED = (
     "           FROM call_programs GROUP BY entity_id) r "
     "ON r.entity_id = f.entity_id"
 )
+
+
+# intern#247: Kartentext -> Callname der App fuer die Choreo-Engine (letzte Lesart
+# im Mapping). Nur Texte mit genau einem Call (ohne call_text_figures_extra).
+_SELECT_CHOREO_CALL_NAMES = (
+    "SELECT m.call_text, c.canonical_name FROM call_text_mappings m "
+    "JOIN calls c ON c.entity_id = m.entity_id "
+    "WHERE m.call_text NOT IN (SELECT call_text FROM call_text_figures_extra)"
+)
+
+
+def read_choreo_call_names(db_path: str, call_texts=None) -> dict:
+    """{Kartentext: Callname} aus der DB unter db_path, eigene Verbindung nur
+    lesend (fuer Hintergrund-Threads, die die Haupt-Verbindung nicht teilen
+    duerfen). Leeres dict, wenn die DB nicht lesbar ist.
+
+    call_texts: nur diese Kartentexte lesen (intern#263). Square Flow braucht je
+    Auftrag nur die Zeilen der Sequenz; die ganze Tabelle (ca. 10.000 Zeilen)
+    kostete auf schwachen Rechnern ueber 100 ms je Auftrag. None = alle."""
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5)
+    except sqlite3.Error:
+        return {}
+    try:
+        if call_texts is None:
+            return dict(con.execute(_SELECT_CHOREO_CALL_NAMES).fetchall())
+        texts = sorted({str(t) for t in call_texts if t})
+        out = {}
+        for part in _chunks(texts):       # Grenze fuer SQL-Parameter
+            out.update(con.execute(
+                _SELECT_CHOREO_CALL_NAMES
+                + f" AND m.call_text IN ({','.join('?' * len(part))})", part).fetchall())
+        return out
+    except sqlite3.Error:
+        return {}
+    finally:
+        con.close()
+
+
+def read_choreo_cache(db_path: str, sequence_id: int):
+    """intern#247: (input_hash, engine_ver, result_json, anim_z) aus sequence_choreo
+    oder None. anim_z: Animation zlib-gepackt (intern#263), None bei Eintraegen ohne.
+    Eigene, nur lesende Verbindung (Hintergrund-Thread)."""
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5)
+    except sqlite3.Error:
+        return None
+    try:
+        return con.execute(
+            "SELECT input_hash, engine_ver, result_json, anim_z FROM sequence_choreo "
+            "WHERE sequence_id = ?", (sequence_id,)).fetchone()
+    except sqlite3.Error:
+        return None
+    finally:
+        con.close()
+
+
+def write_choreo_cache(db_path: str, sequence_id: int, input_hash: str,
+                       engine_ver: str, result_json: str, anim_z=None) -> bool:
+    """intern#247: Ergebnis je Sequenz ablegen (ersetzt den alten Eintrag).
+    anim_z: Animation zlib-gepackt (intern#263, analysis.anim_to_blob) oder None.
+    Eigene kurze Verbindung aus dem Hintergrund-Thread; gelingt das Schreiben
+    nicht (DB gesperrt), bleibt es beim naechsten Mal ungespeichert."""
+    try:
+        con = sqlite3.connect(db_path, timeout=2)
+    except sqlite3.Error:
+        return False
+    try:
+        with con:
+            con.execute(
+                "INSERT OR REPLACE INTO sequence_choreo "
+                "(sequence_id, input_hash, engine_ver, result_json, anim_z) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (sequence_id, input_hash, engine_ver, result_json, anim_z))
+        return True
+    except sqlite3.Error:
+        return False
+    finally:
+        con.close()
 
 
 def _text_max_to(rows) -> dict:
@@ -350,7 +508,7 @@ class SequencesMixin:
         self.rebuild_sequence_calls_index()
         # Auto-Mappings fuer die neuen Call-Texte anlegen — sonst bliebe der Import
         # voellig ungemappt und der Band-Filter (Programmwahl) zeigte 0 Sequenzen.
-        self.backfill_auto_mappings()
+        self.backfill_auto_mappings(recompute=False)
         self.recompute_sequence_max_to()
         return (len(rows), skipped)
 
@@ -385,12 +543,21 @@ class SequencesMixin:
     # ---- MS50-Perf: Band-Cover-Cache + Scope-Materialisierung ----
 
     def _band_data_version(self) -> int:
-        """Aktueller Wert des Trigger-Zaehlers (0 falls Tabelle fehlt)."""
-        try:
-            row = self._conn.execute("SELECT v FROM _band_cache_ver").fetchone()
-            return int(row[0]) if row else 0
-        except Exception:
-            return 0
+        """Aktueller Wert des Trigger-Zaehlers (0 falls Tabelle fehlt; das faengt
+        _band_version_on selbst ab, Review #204)."""
+        return _band_version_on(self._conn)
+
+    def sequence_data_version(self) -> int:
+        """intern#263: Aenderungszaehler fuer Speicher ausserhalb der DB-Schicht
+        (Sequenz-Detail). Steigt per Trigger bei jeder Aenderung an
+        sequence_calls, call_text_mappings, call_text_figures_extra und
+        call_programs, also auch an Schreibstellen, die niemand Bescheid geben."""
+        return self._band_data_version()
+
+    @staticmethod
+    def sequence_data_version_on_connection(conn) -> int:
+        """intern#268: sequence_data_version auf der Verbindung eines Workers."""
+        return _band_version_on(conn)
 
     def _check_band_cache_version(self):
         """Verwirft den Band-Cache, sobald sich relevante Daten geaendert haben
@@ -417,22 +584,34 @@ class SequencesMixin:
         Programmen und gehoert zu keinem. Solche Figuren zaehlen nicht als gebandet,
         sonst schloesse jeder Filler-Text die Sequenz aus jeder Programmwahl aus."""
         if self._seq_figures is None:
-            banded = {e for (e,) in self._conn.execute(
-                "SELECT DISTINCT entity_id FROM call_programs "
-                "WHERE teaching_order >= 1")}
-            text_figs = {}
-            for ct, eid in self._conn.execute(
-                    "SELECT call_text, entity_id FROM call_text_figures"):
-                if eid in banded:
-                    text_figs.setdefault(ct, []).append(eid)
-            seq_figs = {}
-            for sid, ct in self._conn.execute(
-                    "SELECT sequence_id, call_text FROM sequence_calls"):
-                figs = text_figs.get(ct)
-                if figs:
-                    seq_figs.setdefault(sid, set()).update(figs)
-            self._seq_figures = {s: frozenset(f) for s, f in seq_figs.items()}
+            self._seq_figures = _build_sequence_figures(self._conn)
         return self._seq_figures
+
+    @staticmethod
+    def build_sequence_figures_on_connection(conn):
+        """intern#268: _sequence_figures fuer einen Hintergrund-Worker aufbauen, auf
+        dessen Verbindung (open_worker_connection). -> (Datenversion, Figuren) oder
+        None, wenn sich die Daten waehrend des Aufbaus geaendert haben. Uebernommen
+        wird das Ergebnis im Hauptthread per adopt_sequence_figures."""
+        ver = _band_version_on(conn)
+        figs = _build_sequence_figures(conn)
+        if _band_version_on(conn) != ver:
+            return None
+        return ver, figs
+
+    def adopt_sequence_figures(self, ver, figs) -> bool:
+        """intern#268: Figuren aus dem Worker uebernehmen, wenn sie zur aktuellen
+        Datenversion passen und noch keine da sind. -> True, wenn uebernommen."""
+        self._check_band_cache_version()
+        if ver != self._band_cache_ver_seen or self._seq_figures is not None:
+            return False
+        self._seq_figures = figs
+        return True
+
+    def has_sequence_figures(self) -> bool:
+        """intern#268: Sind die Figuren fuer die aktuelle Datenversion schon da?"""
+        self._check_band_cache_version()
+        return self._seq_figures is not None
 
     def _cover_ids(self, bandset: frozenset, max_to: float = None) -> frozenset:
         """Menge der Sequenz-IDs, deren gemappte Figuren ALLE in mindestens einem der
@@ -510,6 +689,11 @@ class SequencesMixin:
         self._conn.execute("DELETE FROM seq_scope")
         self._conn.executemany(
             "INSERT INTO seq_scope (id) VALUES (?)", [(i,) for i in cover])
+        # DELETE/INSERT oeffnen implizit eine Transaktion. Ohne commit() bliebe die
+        # Haupt-Verbindung mit altem Lese-Stand darin haengen; sobald eine zweite
+        # Verbindung schreibt (Square-Flow-Cache), scheitert dann jeder Schreibzugriff
+        # hier mit "database is locked" (SQLITE_BUSY_SNAPSHOT), Review #194.
+        self._conn.commit()
         self._scope_key = key
 
     def invalidate_band_cache(self):
@@ -518,6 +702,7 @@ class SequencesMixin:
         self._band_cover_cache = {}
         self._scope_key = None
         self._seq_figures = None
+        self._to_calls = None
         self._band_cache_ver_seen = -1
 
     def _build_sequence_where(self,
@@ -704,11 +889,76 @@ class SequencesMixin:
         )
         return [row[0] for row in cur.fetchall()]
 
+    def get_sequence_details_many(self, sequence_ids) -> dict:
+        """intern#263: Calls, Typ und Schwierigkeit vieler Sequenzen auf einmal,
+        fuer den Speicher des Sequenz-Details.
+
+        {sequence_id: (calls, seq_type, difficulty)}; calls genau wie
+        get_sequence_calls, seq_type/difficulty wie get_sequence_raw (roh).
+        Wenige Abfragen fuer die ganze Liste statt ca. 12 je Sequenz: Jede
+        Abfrage gibt den GIL ab, und waehrend der Wiedergabe kostet jedes
+        Zurueckholen bis zu 5 ms, wenn andere Threads rechnen.
+        Sequenzen, die es nicht gibt, fehlen im Ergebnis."""
+        return self.sequence_details_on_connection(self._conn, sequence_ids)
+
+    @staticmethod
+    def sequence_details_on_connection(conn, sequence_ids) -> dict:
+        """intern#268: get_sequence_details_many auf einer beliebigen Verbindung,
+        z. B. der eines Hintergrund-Workers (open_worker_connection)."""
+        ids = list(dict.fromkeys(sequence_ids))
+        rows = {}
+        for part in _chunks(ids):
+            for r in conn.execute(
+                    "SELECT id, calls_json, field_1, field_2, field_3, field_4, "
+                    "field_5, field_6, field_7, field_8, field_9, field_10, "
+                    "field_11, field_12, field_13, field_14, field_15, type, difficulty "
+                    f"FROM sequences WHERE id IN ({','.join('?' * len(part))})", part):
+                calls = calls_from_json(r[1]) if r[1] else clean_calls(r[2:17])
+                rows[r[0]] = (calls, r[17], r[18])
+        texts = sorted({t for calls, _, _ in rows.values() for t in calls})
+        figure_tos = {}  # call_text -> {entity_id: [teaching_order, ...]}
+        mapping = {}     # call_text -> (entity_id, teaching_order, canonical_name)
+        for part in _chunks(texts):
+            marks = ",".join("?" * len(part))
+            for text, eid, to in conn.execute(
+                    "SELECT f.call_text, f.entity_id, t.teaching_order "
+                    "FROM call_text_figures f "
+                    "LEFT JOIN teaching_order_calls t ON t.entity_id = f.entity_id "
+                    f"WHERE f.call_text IN ({marks})", part):
+                figure_tos.setdefault(text, {}).setdefault(eid, []).append(to)
+            # intern#87: teaching_order_calls ist eine View mit einer Zeile je
+            # (entity_id x Programm). Deterministisch das niedrigste Band je
+            # Call-Text waehlen, NULL zuerst wie ORDER BY in SQLite (passt zu
+            # _eid_min_to). Einzige Stelle der Regel, get_sequence_calls nutzt sie.
+            for text, eid, to, name in conn.execute(
+                    "SELECT m.call_text, m.entity_id, t.teaching_order, t.canonical_name "
+                    "FROM call_text_mappings m "
+                    "LEFT JOIN teaching_order_calls t ON t.entity_id = m.entity_id "
+                    f"WHERE m.call_text IN ({marks})", part):
+                old = mapping.get(text)
+                if old is None or (_teaching_order_sort_key(to)
+                                    < _teaching_order_sort_key(old[1])):
+                    mapping[text] = (eid, to, name)
+        out = {}
+        for sid, (calls, seq_type, difficulty) in rows.items():
+            result = []
+            for i, text in enumerate(calls):
+                m = mapping.get(text)
+                if m:
+                    result.append((i + 1, text, m[0], m[1], m[2],
+                                   list(figure_tos.get(text, {}).values())))
+                else:
+                    result.append((i + 1, text, None, None, None, None))
+            out[sid] = (result, seq_type, difficulty)
+        return out
+
     def get_sequence_calls(self, sequence_id: int) -> list[tuple]:
         """Gibt alle Calls einer Sequenz zurueck (via call_text_mappings).
 
         Liest die volle Callliste aus calls_json (Fallback field_1..15) und joined
-        mit call_text_mappings + teaching_order_calls.
+        mit call_text_mappings + teaching_order_calls. Laeuft ueber
+        get_sequence_details_many, damit die Regel "niedrigstes Band je Call-Text"
+        (intern#87) nur dort steht (Review #196).
 
         Returns:
             [(position, call_text, entity_id, teaching_order, canonical_name,
@@ -717,52 +967,8 @@ class SequencesMixin:
             Teaching-Orders; daraus macht program_selection.call_program_label
             das Programm-Etikett (intern#176).
         """
-        cur = self._conn.execute(
-            "SELECT calls_json, field_1, field_2, field_3, field_4, field_5, "
-            "field_6, field_7, field_8, field_9, field_10, "
-            "field_11, field_12, field_13, field_14, field_15 "
-            "FROM sequences WHERE id = ?",
-            (sequence_id,)
-        )
-        row = cur.fetchone()
-        if not row:
-            return []
-
-        # calls_json ist die Quelle; falls (noch) NULL -> aus den Mirror-Feldern.
-        calls = calls_from_json(row[0]) if row[0] else clean_calls(row[1:16])
-
-        # intern#176: Teaching-Orders aller Figuren in EINER Abfrage je Sequenz.
-        figure_tos = {}  # call_text -> {entity_id: [teaching_order, ...]}
-        if calls:
-            marks = ",".join("?" * len(set(calls)))
-            for text, eid, to in self._conn.execute(
-                    "SELECT f.call_text, f.entity_id, t.teaching_order "
-                    "FROM call_text_figures f "
-                    "LEFT JOIN teaching_order_calls t ON t.entity_id = f.entity_id "
-                    f"WHERE f.call_text IN ({marks})", tuple(set(calls))):
-                figure_tos.setdefault(text, {}).setdefault(eid, []).append(to)
-
-        results = []
-        for i, text in enumerate(calls):
-            # intern#87: teaching_order_calls ist eine View mit einer Zeile je
-            # (entity_id x Programm). Ohne ORDER BY greift fetchone() willkuerlich
-            # ein Band heraus. Deterministisch das niedrigste Band waehlen
-            # (passt zu _eid_min_to).
-            cur2 = self._conn.execute(
-                "SELECT m.entity_id, t.teaching_order, t.canonical_name "
-                "FROM call_text_mappings m "
-                "LEFT JOIN teaching_order_calls t ON t.entity_id = m.entity_id "
-                "WHERE m.call_text = ? "
-                "ORDER BY t.teaching_order LIMIT 1",
-                (text,)
-            )
-            mapping = cur2.fetchone()
-            if mapping:
-                results.append((i + 1, text, mapping[0], mapping[1], mapping[2],
-                                list(figure_tos.get(text, {}).values())))
-            else:
-                results.append((i + 1, text, None, None, None, None))
-        return results
+        hit = self.get_sequence_details_many([sequence_id]).get(sequence_id)
+        return hit[0] if hit else []
 
     def get_sequence_raw(self, sequence_id: int) -> dict | None:
         """Gibt die Rohdaten einer Sequenz zurueck (fuer den Editor).
@@ -879,12 +1085,21 @@ class SequencesMixin:
 
         Returns:
             [(entity_id, canonical_name, teaching_order, program), ...]
+
+        intern#268: Aus dem Speicher, solange die Datenversion gleich bleibt (ein
+        kleiner Zaehler-Abruf statt der ganzen View). Die View liest call_programs
+        und calls; Namen in calls aendern sich nur zusammen mit call_programs
+        (Programm-Abgleich), dessen Trigger den Zaehler hochsetzt. Rueckgabe ist
+        eine Kopie, Aufrufer duerfen sie veraendern.
         """
-        cur = self._conn.execute(
-            "SELECT entity_id, canonical_name, teaching_order, program "
-            "FROM teaching_order_calls ORDER BY teaching_order"
-        )
-        return cur.fetchall()
+        ver = self._band_data_version()
+        if self._to_calls is None or self._to_calls[0] != ver:
+            cur = self._conn.execute(
+                "SELECT entity_id, canonical_name, teaching_order, program "
+                "FROM teaching_order_calls ORDER BY teaching_order"
+            )
+            self._to_calls = (ver, cur.fetchall())
+        return list(self._to_calls[1])
 
     def get_teaching_order_count(self) -> int:
         """Anzahl der Teaching-Order-Eintraege."""
@@ -951,16 +1166,18 @@ class SequencesMixin:
 
         BL-210: Einzel-Figur-Weg — eine bisherige Figuren-Menge des Texts wird
         dabei abgeraeumt, damit nie eine alte Menge halb stehen bleibt.
+        intern#278: zieht Ebene und Figuren der betroffenen Sequenzen nach.
         """
-        self._conn.execute(
-            "DELETE FROM call_text_figures_extra WHERE call_text = ?",
-            (call_text,))
-        self._conn.execute(
-            "INSERT OR REPLACE INTO call_text_mappings "
-            "(call_text, entity_id, mapped_by) VALUES (?, ?, ?)",
-            (call_text, entity_id, mapped_by)
-        )
-        self._conn.commit()
+        with self._mapping_write() as changed:
+            self._conn.execute(
+                "DELETE FROM call_text_figures_extra WHERE call_text = ?",
+                (call_text,))
+            self._conn.execute(
+                "INSERT OR REPLACE INTO call_text_mappings "
+                "(call_text, entity_id, mapped_by) VALUES (?, ?, ?)",
+                (call_text, entity_id, mapped_by)
+            )
+            changed.append(call_text)
 
     def set_call_text_mappings(self, pairs: list, mapped_by: str = "manual") -> int:
         """Setzt viele Mappings in EINER Transaktion (ein einziges commit).
@@ -978,16 +1195,17 @@ class SequencesMixin:
         rows = [(ct, eid, mapped_by) for ct, eid in pairs if ct and eid]
         if not rows:
             return 0
-        self._conn.executemany(
-            "DELETE FROM call_text_figures_extra WHERE call_text = ?",
-            [(ct,) for ct, _eid, _mb in rows]
-        )
-        self._conn.executemany(
-            "INSERT OR REPLACE INTO call_text_mappings "
-            "(call_text, entity_id, mapped_by) VALUES (?, ?, ?)",
-            rows
-        )
-        self._conn.commit()
+        with self._mapping_write() as changed:
+            self._conn.executemany(
+                "DELETE FROM call_text_figures_extra WHERE call_text = ?",
+                [(ct,) for ct, _eid, _mb in rows]
+            )
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO call_text_mappings "
+                "(call_text, entity_id, mapped_by) VALUES (?, ?, ?)",
+                rows
+            )
+            changed.extend(ct for ct, _eid, _mb in rows)
         return len(rows)
 
     # ---- BL-210: Figuren-Mengen je Call-Text ----
@@ -1083,14 +1301,12 @@ class SequencesMixin:
         Leere Liste entfernt die Zuordnung (wie delete_call_text_mapping).
         Figuren ohne calls-Zeile fallen weg (siehe unknown_figures). Eine
         Transaktion: schlaegt ein Schreibschritt fehl, bleibt die bisherige
-        Menge vollstaendig stehen.
+        Menge vollstaendig stehen. intern#278: zieht Ebene und Figuren der
+        betroffenen Sequenzen nach.
         """
-        try:
+        with self._mapping_write() as changed:
             self._write_call_text_figures(call_text, entity_ids, mapped_by)
-        except Exception:
-            self._conn.rollback()
-            raise
-        self._conn.commit()
+            changed.append(call_text)
 
     def get_call_text_figures(self, call_text: str) -> list[str]:
         """Figuren eines Call-Texts, hoechste zuerst. Ohne Zuordnung: []."""
@@ -1107,18 +1323,13 @@ class SequencesMixin:
         Call-Text werden uebersprungen. Gibt die Zahl der geschriebenen
         Call-Texte zurueck (analog set_call_text_mappings).
         """
-        written = 0
-        try:
+        with self._mapping_write() as changed:
             for call_text, entity_ids in pairs:
                 if not call_text:
                     continue
                 self._write_call_text_figures(call_text, entity_ids, mapped_by)
-                written += 1
-        except Exception:
-            self._conn.rollback()
-            raise
-        self._conn.commit()
-        return written
+                changed.append(call_text)
+        return len(changed)
 
     def _normalize_call_text_figures(self):
         """Stellt die Invariante der Figuren-Mengen wieder her, OHNE commit.
@@ -1251,31 +1462,35 @@ class SequencesMixin:
         self._conn.commit()
         return deleted
 
-    def remove_duplicate_sequences(self) -> int:
+    def remove_duplicate_sequences(self) -> list[int]:
         """Loescht exakte Sequenz-Duplikate, behaelt den aeltesten Eintrag (MIN id).
 
         Fuehrt anschliessend VACUUM aus um den Speicherplatz freizugeben.
 
         Returns:
-            Anzahl geloeschter Zeilen
+            IDs der geloeschten Sequenzen (das Sequenz-Detail braucht sie,
+            Review zu PR #213 / intern#288)
         """
-        # Index-Kinder der zu loeschenden Sequenzen zuerst entfernen (FK).
-        self._conn.execute("""
-            DELETE FROM sequence_calls
-            WHERE sequence_id NOT IN (
-                SELECT MIN(id) FROM sequences GROUP BY calls_json
-            )
-        """)
-        cur = self._conn.execute("""
-            DELETE FROM sequences
+        deleted_ids = [row[0] for row in self._conn.execute("""
+            SELECT id FROM sequences
             WHERE id NOT IN (
                 SELECT MIN(id) FROM sequences GROUP BY calls_json
             )
-        """)
-        deleted = cur.rowcount
+        """)]
+        # Mit den gelesenen IDs loeschen statt die Unterabfrage zweimal neu zu
+        # rechnen (gut 100 ms je Lauf auf grossen DBs, Review zu #215).
+        # Bloecke unter SQLites Platzhalter-Grenze, eine Transaktion.
+        for start in range(0, len(deleted_ids), 500):
+            chunk = deleted_ids[start:start + 500]
+            placeholders = ",".join("?" * len(chunk))
+            # Index-Kinder zuerst (FK)
+            self._conn.execute(
+                f"DELETE FROM sequence_calls WHERE sequence_id IN ({placeholders})", chunk)
+            self._conn.execute(
+                f"DELETE FROM sequences WHERE id IN ({placeholders})", chunk)
         self._conn.commit()
         self._conn.execute("VACUUM")
-        return deleted
+        return deleted_ids
 
     def get_all_call_texts_with_mapping(self) -> list[tuple]:
         """Gibt alle Call-Texte aus Sequenzen mit Haeufigkeit und aktuellem Mapping.
@@ -1419,14 +1634,16 @@ class SequencesMixin:
 
     def delete_call_text_mapping(self, call_text: str):
         """Loescht ein bestehendes Mapping fuer den gegebenen Call-Text
-        (BL-210: samt der weiteren Figuren seiner Menge)."""
-        self._conn.execute(
-            "DELETE FROM call_text_figures_extra WHERE call_text = ?", (call_text,)
-        )
-        self._conn.execute(
-            "DELETE FROM call_text_mappings WHERE call_text = ?", (call_text,)
-        )
-        self._conn.commit()
+        (BL-210: samt der weiteren Figuren seiner Menge). intern#278: zieht
+        Ebene und Figuren der betroffenen Sequenzen nach."""
+        with self._mapping_write() as changed:
+            self._conn.execute(
+                "DELETE FROM call_text_figures_extra WHERE call_text = ?", (call_text,)
+            )
+            self._conn.execute(
+                "DELETE FROM call_text_mappings WHERE call_text = ?", (call_text,)
+            )
+            changed.append(call_text)
 
     def ensure_filler_words_entity(self):
         """Stellt sicher dass der 'Filler Words'-Eintrag in teaching_order_calls existiert.
@@ -1531,7 +1748,7 @@ class SequencesMixin:
             "inferred": by_source.get("inferred", 0),
         }
 
-    def backfill_auto_mappings(self) -> int:
+    def backfill_auto_mappings(self, recompute: bool = True) -> int:
         """Legt fuer alle noch ungemappten Call-Texte, die EXAKT (Score 1.0) zu
         einem bekannten Call passen, ein 'auto'-Mapping an.
 
@@ -1543,6 +1760,9 @@ class SequencesMixin:
         Idempotent und risikoarm: fuegt nur exakte Treffer via INSERT OR IGNORE
         hinzu, fasst manuelle Mappings nie an und loescht nichts. Gibt die Anzahl
         neu angelegter Mappings zurueck.
+
+        recompute=False: fuer Aufrufer, die direkt danach global
+        recompute_sequence_max_to() rufen (sonst wird doppelt gerechnet).
         """
         toc = self.get_teaching_order_calls()
         if not toc:
@@ -1561,10 +1781,18 @@ class SequencesMixin:
             if eid is not None:
                 rows.append((t, eid, "auto"))
         if rows:
-            self._conn.executemany(
-                "INSERT OR IGNORE INTO call_text_mappings "
-                "(call_text, entity_id, mapped_by) VALUES (?, ?, ?)", rows)
-            self._conn.commit()
+            with self._mapping_write() as changed:
+                self._conn.executemany(
+                    "INSERT OR IGNORE INTO call_text_mappings "
+                    "(call_text, entity_id, mapped_by) VALUES (?, ?, ?)", rows)
+                if recompute:
+                    changed.extend(t for t, _eid, _mb in rows)
+            if not recompute:
+                # Ohne gesammelte Texte zieht _mapping_write keine Figuren nach,
+                # merkt sie aber als aktuell. Der Aufrufer rechnet nur die Ebene
+                # global; die Figuren verwerfen, der naechste Zugriff baut neu
+                # (Review #208).
+                self._seq_figures = None
         return len(rows)
 
     def _backfill_auto_mappings_once(self):
@@ -1580,7 +1808,7 @@ class SequencesMixin:
         if done:
             return
         try:
-            n = self.backfill_auto_mappings()
+            n = self.backfill_auto_mappings(recompute=False)
             if n:
                 self.recompute_sequence_max_to()
                 print(f"[SongDB] Auto-Mapping-Backfill: {n} fehlende Mappings ergaenzt")
@@ -1629,7 +1857,7 @@ class SequencesMixin:
                 self._conn.executemany(
                     "UPDATE call_text_mappings SET entity_id = ?, mapped_by = 'auto' "
                     "WHERE call_text = ?", rows)
-                self.backfill_auto_mappings()   # committet, das UPDATE mit
+                self.backfill_auto_mappings(recompute=False)   # committet, UPDATE mit
                 # Immer neu rechnen: scheitert es nach dem Commit, holt der
                 # naechste Start es nach (dann ohne umzuhaengende Zeilen)
                 self.recompute_sequence_max_to()
@@ -1673,20 +1901,25 @@ class SequencesMixin:
             "VALUES ('max_to_min_band', '1')")
         self._conn.commit()
 
-    def recompute_sequence_max_to(self):
+    def recompute_sequence_max_to(self, seq_ids=None, commit: bool = True):
         """Berechnet max_teaching_order fuer alle Sequenzen neu.
 
         Basiert auf call_text_figures (Mapping + Zusatzfiguren) und der fruehesten
         Teaching-Order je Figur. Konservativ: NULL wenn mindestens ein Feld
         unmapped ist.
+
+        intern#278: seq_ids begrenzt die Rechnung auf diese Sequenzen (nach einer
+        Mapping-Aenderung nur die betroffenen); commit=False laesst den Aufrufer
+        in seiner eigenen Transaktion committen.
         """
-        cur = self._conn.execute(
-            "SELECT id, calls_json, field_1, field_2, field_3, field_4, field_5, "
-            "field_6, field_7, field_8, field_9, field_10, "
-            "field_11, field_12, field_13, field_14, field_15 "
-            "FROM sequences"
-        )
-        sequences = cur.fetchall()
+        select = ("SELECT id, calls_json, field_1, field_2, field_3, field_4, field_5, "
+                  "field_6, field_7, field_8, field_9, field_10, "
+                  "field_11, field_12, field_13, field_14, field_15 "
+                  "FROM sequences")
+        if seq_ids is None:
+            sequences = self._conn.execute(select).fetchall()
+        else:
+            sequences = _rows_in(self._conn, select + " WHERE id IN", seq_ids)
 
         # Mapping-Cache laden. EIN Durchlauf ueber call_text_figures (Haupt-
         # mapping + Zusatzfiguren) mit der fruehesten Teaching-Order je Figur —
@@ -1700,14 +1933,19 @@ class SequencesMixin:
         # Programm passt. min_to ist dieselbe Regel, nach der auch der Band-Filter
         # (_cover_ids) und der Figuren-Picker gehen.
         #
-        text_to_to = _text_max_to(
-            self._conn.execute(_SELECT_CALL_TEXT_FIGURES_RANKED))
+        # Volle Callliste (calls_json), Fallback Mirror-Felder seq[2:17].
+        seq_calls = [(seq[0], calls_from_json(seq[1]) if seq[1] else clean_calls(seq[2:17]))
+                     for seq in sequences]
+        if seq_ids is None:
+            text_rows = self._conn.execute(_SELECT_CALL_TEXT_FIGURES_RANKED)
+        else:                    # intern#278: nur die Texte dieser Sequenzen
+            text_rows = _rows_in(self._conn, _SELECT_CALL_TEXT_FIGURES_RANKED
+                                 + " WHERE f.call_text IN",
+                                 {t for _sid, calls in seq_calls for t in calls})
+        text_to_to = _text_max_to(text_rows)
 
         updates = []
-        for seq in sequences:
-            seq_id = seq[0]
-            # Volle Callliste (calls_json), Fallback Mirror-Felder seq[2:17].
-            calls = calls_from_json(seq[1]) if seq[1] else clean_calls(seq[2:17])
+        for seq_id, calls in seq_calls:
             max_to = None
             has_unmapped = False
 
@@ -1728,7 +1966,76 @@ class SequencesMixin:
             "UPDATE sequences SET max_teaching_order = ? WHERE id = ?",
             updates
         )
-        self._conn.commit()
+        if commit:
+            self._conn.commit()
+
+    # ---- intern#278: nach Mapping-Aenderungen nur betroffene Sequenzen ----
+
+    def _figures_current(self) -> bool:
+        """Passen die Figuren je Sequenz zum aktuellen Datenstand? VOR einer
+        Mapping-Aenderung abfragen: nur dann duerfen sie nachgezogen werden."""
+        return (self._seq_figures is not None
+                and self._band_data_version() == self._band_cache_ver_seen)
+
+    def _sequences_with_texts(self, texts) -> list:
+        """Alle Sequenzen, die einen dieser Call-Texte enthalten."""
+        texts = {t for t in texts if t}
+        return sorted({sid for (sid,) in _rows_in(
+            self._conn, "SELECT DISTINCT sequence_id FROM sequence_calls "
+                        "WHERE call_text IN", texts)})
+
+    @contextlib.contextmanager
+    def _mapping_write(self):
+        """Eine Mapping-Aenderung als eine Transaktion (alle Schreibwege).
+
+        Der Block schreibt ohne commit und sammelt die geaenderten Call-Texte in
+        der gelieferten Liste. Danach: Ebene nachziehen, commit, Figuren
+        nachziehen. Scheitert irgendein Schritt vor dem commit, wird alles
+        zurueckgerollt."""
+        current = self._figures_current()
+        texts: list = []
+        try:
+            yield texts
+            seq_ids = self._mapping_changed(texts)
+            self._conn.commit()
+        except BaseException:
+            self._conn.rollback()
+            raise
+        self._patch_sequence_figures(seq_ids, current)
+
+    def _mapping_changed(self, texts):
+        """Nach dem Schreiben von Mappings, VOR dem commit des Aufrufers:
+        max_teaching_order aller Sequenzen mit diesen Texten nachziehen (in
+        derselben Transaktion). -> die betroffenen Sequenz-IDs, oder None, wenn
+        so viele betroffen sind, dass alles neu gerechnet wurde."""
+        seq_ids = self._sequences_with_texts(texts)
+        if not seq_ids:
+            return seq_ids
+        if len(seq_ids) > _GLOBAL_SHARE * self.get_sequence_count():
+            self.recompute_sequence_max_to(commit=False)
+            return None
+        self.recompute_sequence_max_to(seq_ids, commit=False)
+        return seq_ids
+
+    def _patch_sequence_figures(self, seq_ids, was_current: bool):
+        """Nach dem commit: Figuren der betroffenen Sequenzen nachziehen und als
+        passend zum neuen Datenstand merken. Passten sie vorher nicht
+        (was_current False), bleibt alles beim Verwerfen ueber die Version."""
+        if seq_ids is None or not was_current or self._seq_figures is None:
+            return                          # grosse Menge: Figuren verwerfen
+        new = _build_sequence_figures_for(self._conn, seq_ids) if seq_ids else {}
+        figs = dict(self._seq_figures)      # Kopie: der Worker hat das Original gebaut
+        for sid in seq_ids:
+            if sid in new:
+                figs[sid] = new[sid]
+            else:
+                figs.pop(sid, None)
+        self._seq_figures = figs
+        # Was aus den Figuren abgeleitet ist, gilt nicht mehr (wie bei einer
+        # neuen Version in _check_band_cache_version)
+        self._band_cover_cache = {}
+        self._scope_key = None
+        self._band_cache_ver_seen = self._band_data_version()
 
     def get_unmapped_call_texts_of_sequence(self, sequence_id: int) -> list[str]:
         """intern#119: Call-Texte einer Sequenz ohne (tanzbare) Zuordnung, in

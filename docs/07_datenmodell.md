@@ -60,5 +60,32 @@
 - entity_id: Aufgeloeste Entity-ID (aus Burleson-Vocabulary)
 - teaching_order: Zugewiesene Nummer (aus Teaching-Order-Dateien)
 - Wird bei Remapping neu berechnet
+- Indizes: call_text (enthaelt-Filter) und sequence_id (Nachziehen nach dem Call-Mapping, intern#278)
+
+## Choreo-Ergebnis (sequence_choreo, intern#247)
+- sequence_id: Sequenz (Primaerschluessel, kein Fremdschluessel)
+- input_hash: Kartenzeilen, Typ, App-Callnamen dieser Zeilen, Mapping-Stand, Ergebnisform
+- engine_ver: Pruefsumme der Engine-Datei (tam_cli)
+- result_json: Urteil, Beats je Zeile, Summe, Abbruchzeile, Hinweise; die Animation steht in anim_z
+- anim_z (intern#263): Animation als zlib-gepacktes JSON (ca. 10 KB). Leeres Blob = die Engine
+  hat endgueltig keine Animation geliefert (zaehlt als fertig); NULL = alter Eintrag oder Abbruch
+  ohne Engine-Urteil (Timeout), wird bei Bedarf neu gerechnet. Spalte kommt per
+  `_add_missing_columns` in bestehende DBs.
+- Abgeleiteter Zwischenspeicher fuer Square Flow: passt Hash oder Engine nicht mehr, wird
+  neu gerechnet und ueberschrieben. Geschrieben aus dem Hintergrund-Thread ueber eine
+  eigene kurze Verbindung. Darf jederzeit geleert werden.
+
+## Beats je Call (call_timing, intern#164)
+- Referenzdaten nach den CALLERLAB-Timing-Charts, eine Zeile je Call und Variante
+- programm, call, variante: wie in der Chart; entity_ids: App-Calls als Text
+  ('a|b' = einer davon, 'a+b' = beide zusammen)
+- typ: fest, bereich, dynamisch, not_timed, call_plus, plus_call, max
+- beats, beats_bis: Wert bzw. Bereich; anything_ab: ab welchem Teil "(Anything)" zaehlt
+- standard: 1 = diese Variante gilt, wenn die Karte nichts anderes sagt;
+  variante_regel: woran eine andere Variante erkannt wird
+- quelle, bemerkung: Chart-Stand und Hinweis (ohne Namen)
+- id = Reihenfolge der Quelldatei src/callerlab_timing.json
+- Wird beim Start komplett ersetzt, wenn die Version der Datei nicht zur Marke
+  callerlab_timing_version in app_meta passt. Nutzer pflegen hier nichts.
 
 Details: siehe docs/13_sequenzen.md

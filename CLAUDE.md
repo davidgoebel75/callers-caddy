@@ -34,7 +34,7 @@ Ab dem Launch gilt **Major.Minor.Patch**, z. B. `2.0.16`. Die Prototyp-Nummern `
 - **Auf `main` wird nie direkt committet.** Aenderungen kommen dort nur ueber den Release-PR an.
 - **Release-PR `develop` → `main` mergen mit „Create a merge commit"** — NIE „Squash and merge", NIE „Rebase and merge". Sonst verliert Git die Verbindung zwischen `develop` und `main`, und der naechste Release-PR bringt alte Commits doppelt plus Konflikte.
 - **Versions-Bump NIE erst auf `main`:** Dann fehlt er auf `develop`, und der naechste Release-PR kollidiert in `CHANGELOG.md`.
-- **Vollstaendiger Release-Ablauf** (7 Schritte inkl. Build-Pruefung, Schema-Abbild, Tag): `docs/18_release.md` — vor jedem Release lesen.
+- **Vollstaendiger Release-Ablauf** (inkl. Build-Pruefung, Schema-Abbild, Tag, Website): `docs/18_release.md` — vor jedem Release lesen.
 
 ## Versions-Bump — PFLICHT-DOPPELPACK
 
@@ -55,6 +55,7 @@ Ab dem Launch gilt **Major.Minor.Patch**, z. B. `2.0.16`. Die Prototyp-Nummern `
 - **Bauen**: `cd installer && python build.py` — erzeugt EXEs in 3_Build/, ZIPs in 4_Release/
 - **3 ZIP-Typen**: Vollpaket (Neuinstallation), Update (ohne DB/INI/User-Ordner), Source-Code
 - **Pre-Commit-Hook** (`.githooks/pre-commit`, was er prueft steht dort): einmal pro Klon `git config core.hooksPath .githooks`. Notfall: `git commit --no-verify`.
+- **Commit-Messages sind ASCII** (Hook `.githooks/commit-msg` und CI-Job `commit-messages`, beide rufen `tools/check_commit_msg.py`). Merge-Commits sind ausgenommen. Das gilt auch beim `--amend` eines Merges: Das merkt sich `.githooks/prepare-commit-msg`, ein normaler Commit auf einen Merge wird ganz geprüft. Erst die CI fängt: Zeilen mit `#` am Anfang aus `git commit -m` (der Hook hält sie für Kommentare), Text unter einer Zeile mit `>8` und den Revert eines alten Commits mit Umlaut im Titel (die Message dann umformulieren). Ohne lauffähiges Python überspringt der Hook die Prüfung mit einem Hinweis; der Windows-Store-Alias `python` zählt nicht als Python.
 - **Tests** (`tests/`, nach Fachthema gruppiert, `pytest.ini` im Stamm): Ordnerliste in `CODING_STANDARDS.md`.
 
 ## Zusammenarbeit — Debugging-Regel
@@ -103,7 +104,7 @@ Begriff und den Varianten, die bewusst vermieden werden (`_Avoid_`).
 | Dokument | Inhalt | Lesen wenn … |
 |---|---|---|
 | `CODING_STANDARDS.md` | Pruefbare Regeln fuer Code | Vor jedem Schreiben oder Aendern von Code, im Code-Review |
-| `docs/18_release.md` | Release-Ablauf in 7 Schritten, Bauen, ZIP-Typen | Release vorbereiten, bauen |
+| `docs/18_release.md` | Release-Ablauf, Bauen, ZIP-Typen | Release vorbereiten, bauen |
 | `docs/19_audio_prioritaet.md` | Herleitung der Audio-Regel, Diagnose-Werkzeuge | Audio-Aussetzer, Main-Thread-Performance |
 | `docs/12_erfahrungen.md` | Entwicklungsrichtlinien, Refactoring-Regeln, Fallstricke aus allen Prototypen | Refactoring, Architekturentscheidungen, unklares Verhalten, neue UI-Komponenten |
 | `docs/07_datenmodell.md` | DB-Schema, Tabellenstruktur, Migrations-Historie | DB-Aenderungen, neue Felder, Abfragen |

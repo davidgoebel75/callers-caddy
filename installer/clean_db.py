@@ -34,6 +34,9 @@ TABLES_TO_CLEAR = [
     "potential_ignored",  # persoenliche "ignorieren"-Entscheidungen im Potential-Dashboard
     # MS50 (2026): Zuordnung Lokation->Tanzprogramme haengt an locations (Nutzerdaten).
     "location_programs",
+    # intern#247: Square-Flow-Ergebnisse je Sequenz, reiner Rechen-Cache. Haengt an
+    # sequence_id, und die Sequenzen werden unten neu gesetzt (neue IDs).
+    "sequence_choreo",
 ]
 
 # Tabellen die erhalten bleiben (Referenzdaten):
@@ -152,6 +155,9 @@ def clean_db():
         # BL-210: weitere Figuren je Call-Text (Figuren-Mengen). Referenzdaten
         # wie call_text_mappings, bleibt erhalten.
         "call_text_figures_extra",
+        # intern#164: Beats je Call nach CALLERLAB. Reine Referenz aus
+        # src/callerlab_timing.json (seed_call_timing), bleibt erhalten.
+        "call_timing",
     }
     unknown = [t for (t,) in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'") if t not in known]

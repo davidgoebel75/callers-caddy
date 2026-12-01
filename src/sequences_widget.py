@@ -4,6 +4,7 @@ Enthaelt Sequenz-Ansicht/-Verwaltung, Import- und Editor-Dialoge sowie den
 Call-Mapping-Dialog. Zirkelfrei: keine Rueckbezuege auf main.py.
 """
 
+import html
 import os
 import random
 
@@ -19,7 +20,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QTimer, QEvent, QObject
 from PySide6.QtGui import (
     QIcon, QColor, QSyntaxHighlighter, QTextCharFormat,
-    QAction, QFont, QFontMetrics, QKeySequence, QShortcut,
+    QAction, QActionGroup, QFont, QFontMetrics, QKeySequence, QShortcut,
 )
 
 from song_db import SongDatabase
@@ -27,6 +28,7 @@ from song_db_sequences import calls_to_json
 import sequence_import as seq_import
 from i18n import _t
 import program_selection
+from caddy.beats import calc as beat_calc, sequence as beat_seq
 from ui_helpers import mark_toggle, widen_combo_popup
 from zoom_wheel import install_ctrl_wheel_zoom
 from perf import perf_start, perf_log, perf_split
@@ -34,6 +36,17 @@ from sequence_mapper import (CallMatcher as _CallMatcher, figure_set_lookups,
                              fuzzy_suggest_cache, optimize_groups, suggestion_differs,
                              suggest_figure_set)
 from sequence_filter import filter_query_args
+from caddy.settings import ini_keys
+
+# intern#164: Etiketten im Sequenz-Detail (INI sequences/detail_labels)
+LABEL_OFF, LABEL_INLINE, LABEL_BELOW = "off", "inline", "below"
+LABEL_MODES = (LABEL_OFF, LABEL_INLINE, LABEL_BELOW)
+
+# intern#164: Ampel der Beat-Summe bei Singern (Kopfzeile Sequenz-Detail):
+# Skin-Schluessel und Ersatzfarbe; gelb hat keinen Skin-Schluessel.
+_LIGHT_COLORS = {beat_calc.GREEN: ("success", "#22c55e"), beat_calc.YELLOW: (None, "#eab308"),
+                 beat_calc.RED: ("warning", "#ef4444"),
+                 beat_calc.NEUTRAL: ("text_dim", "#999999")}
 
 
 class _ComboClickToOpen(QObject):
@@ -75,13 +88,32 @@ class SequenceViewWidget(QWidget):
     Wird von SequencesWidget über on_open_detail gesteuert.
     """
 
-    def __init__(self, db, skin_mgr=None, session=None):
+    def __init__(self, db, skin_mgr=None, session=None, settings=None):
         super().__init__()
         self._db = db
         self._skin_mgr = skin_mgr
+        # intern#164: Etiketten (Programm, Beats) aus / hinter / unter dem Call,
+        # per Rechtsklick umschaltbar, in der INI gemerkt (ohne settings: Standard)
+        self._settings = settings
+        mode = (ini_keys.get(settings, ini_keys.SEQ_DETAIL_LABELS) if settings is not None
+                else ini_keys.default(ini_keys.SEQ_DETAIL_LABELS))
+        self._label_mode = (mode if mode in LABEL_MODES
+                            else ini_keys.default(ini_keys.SEQ_DETAIL_LABELS))
+        self._line_calls = []   # Textzeile -> Index in _calls (Zeile unter dem Call)
         self._seq_ids = []
         self._current_idx = 0
         self._calls = []
+        # intern#263: Calls (mit Teaching-Orders), Typ und Schwierigkeit der
+        # Sequenzen der Liste, beim Setzen der Liste auf einmal gelesen. Der
+        # Wechsel (Weiter, Dynamic Lyrics) liest dann nicht mehr ca. 12-mal aus
+        # der DB; das kostete waehrend der Wiedergabe bis zu einige 100 ms,
+        # weil jede Abfrage den GIL abgibt. Gilt fuer _details_ver.
+        self._details = {}
+        self._details_ver = None
+        self._labels = None   # Band -> Programmname, mit dem Speicher verworfen
+        # intern#268: liest den Speicher im Hintergrund (set_prefetch_worker)
+        self._prefetch = None
+        self._prefetch_token = 0
         # intern#176: Baender der Tanzprogramm-Wahl fuer das Programm-Etikett
         # hinter jedem Call (None = keine Wahl, z. B. im Beispiel-Betrachter).
         self._program_bands = None
@@ -104,6 +136,21 @@ class SequenceViewWidget(QWidget):
         # intern#177: callback(call_texts) → Call-Mapping mit Fokus. Nur im Dock
         # gesetzt; der Beispiel-Betrachter des Call-Mappings bleibt ohne Eintrag.
         self.on_open_call_mapping = None
+        # intern#247: callback(index) -> Square Flow tanzt diese Kartenzeile.
+        # Nur im Dock gesetzt; None = Klick tut nichts (wie bisher).
+        self.on_call_clicked = None
+        self._seq_type = ""
+        # intern#247: Ergebnis von Square Flow fuer die gezeigte Sequenz (Takte,
+        # Warnung) und die gerade getanzte Zeile; None/-1 = nichts anzeigen.
+        self._flow = None
+        self._flow_line = -1
+        # intern#164: Beats nach CALLERLAB je Zeile und Summe (caddy.beats.sequence);
+        # Tabelle einmal aus der DB, Figuren je Sequenz.
+        self._beats = None
+        self._beat_table = None
+        self._beat_figures = ((), {})
+        self._html_font = 14
+        self.on_open_taminations = None   # callback() -> Browser mit Taminations
         # BL-173: Callback, wenn sich die Sequenzliste aendert (fuer das Gating
         # des Dynamic-Lyrics-Buttons im Lyrics-Widget).
         self.on_sequences_changed = None
@@ -120,6 +167,15 @@ class SequenceViewWidget(QWidget):
             return self._skin_mgr.color("text", "#f0f0f0")
         return "#f0f0f0"
 
+    def _skin_color(self, key, fallback):
+        return self._skin_mgr.color(key, fallback) if self._skin_mgr and key else fallback
+
+    def _header_style(self, size=None):
+        """StyleSheet der Kopfzeile. Mit Selektor, damit der Tooltip (ein QLabel) weder
+        die grosse Schrift noch die Textfarbe erbt (Review #194)."""
+        font = f" font-size: {size}px;" if size else ""
+        return f"QLabel#seqHeader {{ color: {self._text_color()};{font} }}"
+
     def _build_ui(self):
         layout = QVBoxLayout(self)
         layout.setSpacing(8)
@@ -129,10 +185,13 @@ class SequenceViewWidget(QWidget):
         # gezeigten Sequenz. Zeigt auf einen Blick, um was fuer eine Sequenz es
         # sich handelt — auch ohne aktiven Filter im Sequenzen-Widget.
         self._lbl_header = QLabel()
+        self._lbl_header.setObjectName("seqHeader")
         self._lbl_header.setAlignment(Qt.AlignCenter)
+        # intern#164: Ampelpunkt farbig -> Rich Text (Text wird escaped)
+        self._lbl_header.setTextFormat(Qt.RichText)
         # Farbe per StyleSheet, Schriftgroesse per QFont (wird in
         # _recalc_header_font dynamisch an die Breite angepasst).
-        self._lbl_header.setStyleSheet(f"color: {self._text_color()};")
+        self._lbl_header.setStyleSheet(self._header_style())
         self._header_text = ""
         layout.addWidget(self._lbl_header)
 
@@ -145,6 +204,8 @@ class SequenceViewWidget(QWidget):
         # intern#177: Rechtsklick auf einen Call-Text -> Call-Mapping
         self._text_edit.setContextMenuPolicy(Qt.CustomContextMenu)
         self._text_edit.customContextMenuRequested.connect(self._on_text_context_menu)
+        # intern#247: Linksklick auf eine Zeile -> Square Flow (on_call_clicked)
+        self._text_edit.viewport().installEventFilter(self)
         layout.addWidget(self._text_edit, 1)
 
         nav_layout = QHBoxLayout()
@@ -198,7 +259,26 @@ class SequenceViewWidget(QWidget):
         nav_layout.addStretch()
         nav_layout.addWidget(self._lbl_pos)
         nav_layout.addStretch()
+        # intern#247: Sequenz in Taminations im Browser ansehen (nur mit Square Flow)
+        self._btn_tam = QPushButton(_t("seq_tam_open_btn"))
+        self._btn_tam.setFixedHeight(_NAV_H)
+        self._btn_tam.setToolTip(_t("seq_tam_open_tooltip"))
+        self._btn_tam.clicked.connect(
+            lambda: self.on_open_taminations() if self.on_open_taminations else None)
+        self._btn_tam.setVisible(False)
+        # intern#247: Warnung aus Square Flow (Abbruch, rot, strittig, Engine-Fehler);
+        # Klick zeigt Ursache und Verbesserungsvorschlag
+        self._btn_flow_warn = QPushButton("⚠")
+        self._btn_flow_warn.setFixedHeight(_NAV_H)
+        self._btn_flow_warn.setToolTip(_t("seq_flow_warn_tooltip"))
+        self._btn_flow_warn.clicked.connect(self._show_flow_warning)
+        self._btn_flow_warn.setVisible(False)
+        self._tam_allowed = False
+        self._tam_online = True
+
         nav_layout.addWidget(self._btn_edit)
+        nav_layout.addWidget(self._btn_flow_warn)
+        nav_layout.addWidget(self._btn_tam)
         nav_layout.addWidget(self._btn_to_notes)
         nav_layout.addWidget(self._btn_delete)
         nav_layout.addWidget(self._btn_random)
@@ -211,16 +291,108 @@ class SequenceViewWidget(QWidget):
         self._db = db
         self._seq_ids = seq_ids
         self._current_idx = current_idx
+        self._reload_details()
         if seq_ids:
-            # Buttons reaktivieren (koennten durch _show_empty deaktiviert sein)
-            self._btn_delete.setEnabled(True)
-            self._btn_edit.setEnabled(True)
-            self._btn_to_notes.setEnabled(True)
+            # Knoepfe wieder an (_clear_content sperrt sie bei leerer Liste)
+            self._set_actions_enabled(True)
         self._update_content()
         perf_split(f"SeqView.set_sequence: update_content (list={len(seq_ids)})", _t0)
         self._notify_sequences_changed()
         self._notify_current_sequence_changed()
         perf_log("SeqView.set_sequence: TOTAL", _t0)
+
+    # ---- Speicher der Sequenz-Daten (intern#263) ----
+
+    _PRELOAD_MAX = 3000   # groessere Listen: Abschnitte ab der gezeigten Sequenz
+    _CHUNK = 200
+    _NO_DETAIL = ((), "", "")   # Sequenz nicht (mehr) in der DB
+
+    def set_prefetch_worker(self, worker):
+        """intern#268: Hintergrund-Worker (caddy.sequences.prefetch_worker) fuer
+        den Speicher. Ohne Worker liest das Detail wie bisher im Hauptthread."""
+        self._prefetch = worker
+        if worker is not None:
+            worker.details_ready.connect(self._on_details_ready)
+
+    def _preload_ids(self, start=None):
+        """Die ganze Liste (bis _PRELOAD_MAX), sonst ein Abschnitt ab start."""
+        if len(self._seq_ids) <= self._PRELOAD_MAX:
+            return list(self._seq_ids)
+        start = self._current_idx if start is None else start
+        return self._seq_ids[start:start + self._CHUNK]
+
+    def _reload_details(self):
+        """Speicher neu fuellen, laeuft mit dem Setzen der Liste. Mit Worker
+        (intern#268) liest der Hauptthread nur die gezeigte Sequenz, den Rest
+        der Worker; ohne Worker alles hier (_preload_ids)."""
+        self._clear_details()
+        if not self._seq_ids or self._db is None:
+            return
+        if self._prefetch is None:
+            self._load_details(self._preload_ids())
+            return
+        # Review #204: Version immer setzen, auch wenn der Index (noch) hinter der
+        # Liste steht; sonst verwirft _on_details_ready jedes Worker-Ergebnis.
+        self._details_ver = self._db.sequence_data_version()
+        if self._current_idx < len(self._seq_ids):
+            self._load_details([self._seq_ids[self._current_idx]])
+        self._request_prefetch()
+
+    def _request_prefetch(self, start=None):
+        self._prefetch_token += 1
+        self._prefetch.request_details(self._prefetch_token, self._preload_ids(start))
+
+    def _on_details_ready(self, token, ver, found):
+        """Ergebnis des Workers: nur zur zuletzt gesetzten Liste und zur Datenversion
+        des Speichers; sonst verwerfen. Schon gelesene Eintraege bleiben."""
+        if token != self._prefetch_token or ver != self._details_ver:
+            return
+        for sid, hit in found.items():
+            self._details.setdefault(sid, hit)
+
+    def _clear_details(self):
+        self._details, self._details_ver, self._labels = {}, None, None
+
+    def _load_details(self, seq_ids):
+        ver = self._db.sequence_data_version()
+        if ver != self._details_ver:
+            self._details, self._details_ver = {}, ver
+        found = self._db.get_sequence_details_many(seq_ids)
+        self._details.update(found)
+        # Nicht gefundene merken, damit _detail nicht jedes Mal neu fragt
+        for sid in seq_ids:
+            self._details.setdefault(sid, self._NO_DETAIL)
+
+    def _detail(self, seq_id):
+        """(calls, seq_type, difficulty) der Sequenz. Aus dem Speicher, solange
+        sequence_data_version gleich bleibt (eine kleine Abfrage); sonst und bei
+        einer Luecke der naechste Abschnitt ab hier. Der Zaehler steigt bei
+        Aenderungen an sequence_calls, call_text_mappings, call_text_figures_extra
+        und call_programs; damit sind auch die Views teaching_order_calls und
+        call_text_figures abgedeckt. calls.canonical_name aendert sich nur
+        zusammen mit call_programs (Programm-Abgleich), ist also ebenfalls
+        abgedeckt (vgl. get_teaching_order_calls). Nicht abgedeckt sind
+        Aenderungen nur an sequences (Typ-Migrationen in song_db_schema): die zeigt
+        erst das naechste Setzen der Liste (Review #196).
+
+        Mit Worker liest der Hauptthread nur diese eine Sequenz. Den Rest liest der
+        Worker nach: bei einer Luecke in langen Listen und, seit Review #204, auch
+        nach einer Datenaenderung (sonst laese der Hauptthread danach jede Sequenz
+        einzeln beim Blaettern)."""
+        changed = self._db.sequence_data_version() != self._details_ver
+        if changed:
+            self._clear_details()
+        hit = self._details.get(seq_id)
+        if hit is None:
+            idx = self._current_idx
+            if self._prefetch is None:
+                self._load_details([seq_id] + self._seq_ids[idx:idx + self._CHUNK])
+            else:                       # intern#268: nur diese hier, Rest im Worker
+                self._load_details([seq_id])
+                if changed or len(self._seq_ids) > self._PRELOAD_MAX:
+                    self._request_prefetch(idx)
+            hit = self._details.get(seq_id, self._NO_DETAIL)
+        return hit
 
     def current_calls(self) -> list:
         """BL-173: Call-Zeilen der AKTUELL gezeigten Sequenz (fuer Dynamic Lyrics).
@@ -271,21 +443,65 @@ class SequenceViewWidget(QWidget):
         # Optionaler Treffer-Highlight: nur gesetzt, wenn das Widget als
         # "Beispiel-Betrachter" (Call-Mapping -> Beispiel zeigen) genutzt wird.
         # Der normale Dock setzt das Attribut nie -> keine Verhaltensaenderung.
+        self._html_font = font_size
         hl = getattr(self, "_highlight_text", None)
+        # intern#164: Beats nach CALLERLAB im grauen Etikett hinter dem Call,
+        # bei dynamischen Calls dazu der Wert aus Square Flow ("SF n"), bei
+        # Abweichung >= 2 Beats ein Warnzeichen. intern#247: getanzte Zeile
+        # hinterlegt, Abbruchzeile rot.
+        flow = self._flow or {}
+        lines = self._beats.lines if self._beats else ()
+        fail = flow.get("fail_card")
+        warn_col = self._skin_color("warning", "#ef4444")
+        badge_style = (f"font-size:{badge_size}px;color:{self._skin_color('text_dim', '#aaaaaa')};"
+                       f"border:1px solid {self._skin_color('border', '#666666')};"
+                       f"padding:1px 3px;border-radius:2px;")
+        line_bg = (self._skin_mgr.color("selection_bg", "#0067c0")
+                   if self._skin_mgr else "#0067c0")
+        line_fg = (self._skin_mgr.color("selection_text", "#ffffff")
+                   if self._skin_mgr else "#ffffff")
+        mode = self._label_mode
         parts = []
+        self._line_calls = []
         for i, (_pos, call_text, entity_id, _to, _canonical, program_label) in enumerate(self._calls):
-            if entity_id and program_label:
-                badge = (f'&nbsp;<span style="font-size:{badge_size}px;color:#aaa;'
-                         f'border:1px solid #666;padding:1px 3px;'
-                         f'border-radius:2px;">{program_label}</span>')
-            elif entity_id is None:
-                badge = '&nbsp;<span style="font-size:10px;color:#ff6666;font-style:italic;">?</span>'
+            li = lines[i] if i < len(lines) else None
+            badges = []
+            if mode != LABEL_OFF:
+                b = (beat_calc.fmt(li.beats)
+                     if li and beat_calc.UNKNOWN not in li.beats.flags else "")
+                tag = " · ".join(x for x in ((program_label if entity_id else ""), b) if x)
+                if tag:
+                    badges.append(f'<span style="{badge_style}">{tag}</span>')
+                if li and li.tam is not None and (li.dynamic or li.warn):
+                    sf = _t("seq_beats_sf").format(beats=f"{li.tam:g}")
+                    if li.warn:
+                        badges.append(f'<span style="font-size:{badge_size + 2}px;'
+                                      f'color:{warn_col};">⚠</span>')
+                    badges.append(f'<span style="{badge_style}font-style:italic;">'
+                                  f'{sf}</span>')
+            # Mapping-Stand, kein Programm/Beat: bleibt in jeder Anzeige hinter dem Call
+            unmapped = ('&nbsp;<span style="font-size:10px;color:#ff6666;'
+                        'font-style:italic;">?</span>') if entity_id is None else ""
+            last = i == len(self._calls) - 1
+            self._line_calls.append(i)
+            if mode == LABEL_BELOW and badges:
+                # Eigene Zeile in kleiner Schrift; der Umbruch steht IN der kleinen
+                # Schrift, sonst bekaeme die Zeile die Hoehe der Call-Schrift.
+                self._line_calls.append(i)
+                badge = (f'{unmapped}<br><span style="font-size:{badge_size + 1}px;">'
+                         + "&nbsp;".join(badges) + ("" if last else "<br>") + "</span>")
+                sep = ""
             else:
-                badge = ""
-            sep = "<br>" if i < len(self._calls) - 1 else ""
+                badge = "".join(f"&nbsp;{x}" for x in badges) + unmapped
+                sep = "" if last else "<br>"
             if hl and call_text == hl:
                 label = (f'<span style="background-color:#ffd54a;color:#212529;">'
                          f'{call_text}</span>')
+            elif i == self._flow_line:
+                label = (f'<span style="background-color:{line_bg};color:{line_fg};">'
+                         f'{call_text}</span>')
+            elif fail is not None and i == fail:
+                label = f'<span style="color:#ff6666;">{call_text}</span>'
             else:
                 label = call_text
             parts.append(f'<b>{label}</b>{badge}{sep}')
@@ -337,17 +553,111 @@ class SequenceViewWidget(QWidget):
 
         Leere Werte werden weggelassen; ist gar nichts gesetzt, bleibt die Zeile
         leer (nimmt dann kaum Platz weg)."""
-        raw = self._db.get_sequence_raw(seq_id) or {}
-        seq_type = (raw.get("seq_type") or "").strip()
-        difficulty = (raw.get("difficulty") or "").strip()
+        _calls, seq_type, difficulty = self._detail(seq_id)
+        seq_type = (seq_type or "").strip()
+        self._seq_type = seq_type
+        difficulty = (difficulty or "").strip()
         parts = []
         if seq_type:
             parts.append(f"{_t('header_type')}: {seq_type}")
         if difficulty:
             parts.append(f"{_t('header_difficulty')}: {difficulty}")
-        self._header_text = "   ·   ".join(parts)
-        self._lbl_header.setText(self._header_text)
+        self._header_base = "   ·   ".join(parts)
+        self._render_header()
+
+    def _render_header(self):
+        """Kopfzeile aus Typ/Schwierigkeit plus (intern#164) Summe der Beats nach
+        CALLERLAB und bei Singern die Ampel; Warnknopf aus Square Flow (intern#247)."""
+        parts = [p for p in (getattr(self, "_header_base", ""),) if p]
+        b = self._beats
+        light = None
+        if b is not None and any(b.lines):
+            parts.append(_t("seq_header_beats").format(beats=beat_calc.fmt(b.total)))
+            light = b.light
+        text = "   ·   ".join(parts)
+        rich = html.escape(text)
+        if light:
+            text += "  ●"
+            rich += (f'&nbsp;&nbsp;<span style="color:{self._skin_color(*_LIGHT_COLORS[light])};">'
+                     '●</span>')
+        self._lbl_header.setToolTip(_t("seq_header_beats_tooltip") if b and any(b.lines)
+                                    else "")
+        self._apply_flow_warn_button()
+        self._header_text = text
+        self._lbl_header.setText(rich)
         self._recalc_header_font()
+
+    def _compute_beats(self):
+        """intern#164: Beats je Zeile und Summe fuer die gezeigten Calls, mit den
+        Square-Flow-Beats, falls vorhanden."""
+        if not self._calls:
+            self._beats = None
+            return
+        if self._beat_table is None:
+            try:
+                self._beat_table = beat_calc.BeatTable(self._db.get_call_timing_rows())
+            except Exception as e:   # Anzeige ohne Beats statt Absturz
+                print(f"[Sequences] Beat-Tabelle nicht lesbar: {e}")
+                self._beat_table = beat_calc.BeatTable([])
+        _t0 = perf_start()
+        texts = tuple(c[1] for c in self._calls)
+        if self._beat_figures[0] != texts:
+            self._beat_figures = (texts, self._db.get_call_figures(texts))
+        self._beats = beat_seq.sequence_info(
+            self._beat_table, texts, self._beat_figures[1], self._seq_type,
+            (self._flow or {}).get("beats"))
+        perf_log(f"SeqView._compute_beats ({len(texts)} Zeilen)", _t0)
+
+    # ---- Square Flow (intern#247) ----
+
+    def set_flow_info(self, calls, info):
+        """Ergebnis von Square Flow fuer die Sequenz mit diesen Calls. Gehoert es
+        nicht (mehr) zur gezeigten Sequenz, wird es verworfen. info = None loescht.
+        info: {"beats": [...], "total", "singer", "fail_card", "warn", "warn_text"}"""
+        if info is not None and tuple(calls) != tuple(self.current_calls()):
+            return
+        if info == self._flow:
+            return
+        self._flow = info
+        self._compute_beats()
+        self._render_header()
+        self._recalc_font_size()
+
+    def set_flow_line(self, index):
+        """Zeile, die Square Flow gerade tanzt, hinterlegen (-1 = keine)."""
+        if index == self._flow_line:
+            return
+        self._flow_line = index
+        if self._calls:
+            self._text_edit.setHtml(self._make_html(self._html_font))
+
+    def _apply_flow_warn_button(self):
+        """Warn-Knopf vor "Taminations": nur mit Square Flow und bei einer Warnung."""
+        flow = self._flow or {}
+        show = bool(self._tam_allowed and flow.get("warn"))
+        self._btn_flow_warn.setVisible(show)
+        if show:
+            warn = self._skin_mgr.color("warning", "#ef4444") if self._skin_mgr else "#ef4444"
+            self._btn_flow_warn.setStyleSheet(f"color: {warn}; font-weight: bold;")
+
+    def _show_flow_warning(self):
+        text = (self._flow or {}).get("warn_text") or ""
+        if text:
+            QMessageBox.information(self, _t("seq_flow_warn_title"), text)
+
+    def set_taminations_enabled(self, visible, online=True):
+        """Knopf "In Taminations oeffnen": sichtbar mit Square Flow, aktiv nur online."""
+        self._tam_allowed = bool(visible)
+        self._tam_online = bool(online)
+        self._apply_flow_warn_button()
+        self._btn_tam.setVisible(visible)
+        self._apply_tam_enabled(bool(self._seq_ids))
+        self._btn_tam.setToolTip(_t("seq_tam_open_tooltip") if online
+                                 else _t("seq_tam_offline_tooltip"))
+
+    def request_edit(self):
+        """Sequenz-Editor fuer die gezeigte Sequenz oeffnen (wie der Knopf)."""
+        self._on_edit()
 
     def _recalc_header_font(self):
         """BL-189: Passt die Schriftgroesse der Header-Zeile so an, dass der Text
@@ -359,7 +669,7 @@ class SequenceViewWidget(QWidget):
         ignoriert — die Groesse MUSS per `font-size` im StyleSheet gesetzt werden.
         Leerer Header → nichts zu tun."""
         if not self._header_text:
-            self._lbl_header.setStyleSheet(f"color: {self._text_color()};")
+            self._lbl_header.setStyleSheet(self._header_style())
             return
         avail = self._lbl_header.width() - 8  # kleiner Sicherheitsrand
         if avail < 20:
@@ -373,19 +683,38 @@ class SequenceViewWidget(QWidget):
                 best = size
             else:
                 break
-        self._lbl_header.setStyleSheet(
-            f"color: {self._text_color()}; font-size: {best}px;")
+        self._lbl_header.setStyleSheet(self._header_style(best))
 
     def _update_content(self):
         if not self._seq_ids:
-            self._text_edit.clear()
-            self._lbl_header.setText("")
-            self._lbl_pos.setText("")
-            self._btn_prev.setEnabled(False)
-            self._btn_next.setEnabled(False)
+            self._clear_content()
             return
+        # Mit gezeigter Sequenz sind die Knoepfe frei, auf jedem Weg aus dem leeren
+        # Detail (z. B. sync_pool + Zufallssprung per Regel, intern#289)
+        self._set_actions_enabled(True)
         seq_id = self._seq_ids[self._current_idx]
+        # intern#247: Square-Flow-Ergebnis gehoert zur vorigen Sequenz
+        self._flow, self._flow_line = None, -1
         self._update_header(seq_id)
+        self._update_nav()
+        # intern#176: 6. Spalte (Teaching-Orders je Figur) wird hier durch das
+        # fertige Programm-Etikett (Text) ersetzt; _make_html liest nur dieses.
+        if self._labels is None:        # intern#263: mit dem Speicher gelesen
+            self._labels = program_selection.label_by_band(
+                self._db.get_all_dance_programs())
+        self._calls = [
+            c[:5] + (program_selection.call_program_label(
+                c[5] or [], self._program_bands, self._labels),)
+            for c in self._detail(seq_id)[0]]
+        self._compute_beats()
+        self._render_header()
+        self._recalc_font_size()
+        # Nochmal nach erstem Layout-Pass, damit height()/width() korrekt ist
+        QTimer.singleShot(0, self._recalc_font_size)
+        QTimer.singleShot(0, self._recalc_header_font)
+
+    def _update_nav(self):
+        """Positionsanzeige "x / y" und Zurueck/Weiter zum aktuellen Index."""
         self._lbl_pos.setText(f"{self._current_idx + 1} / {len(self._seq_ids)}")
         self._btn_prev.setEnabled(self._current_idx > 0)
         # BL-182: Im Würfel-Modus bleibt „Weiter" immer aktiv (solange mehr als
@@ -395,17 +724,6 @@ class SequenceViewWidget(QWidget):
             self._btn_next.setEnabled(len(self._seq_ids) > 1)
         else:
             self._btn_next.setEnabled(self._current_idx < len(self._seq_ids) - 1)
-        # intern#176: 6. Spalte (Teaching-Orders je Figur) wird hier durch das
-        # fertige Programm-Etikett (Text) ersetzt; _make_html liest nur dieses.
-        labels = program_selection.label_by_band(self._db.get_all_dance_programs())
-        self._calls = [
-            c[:5] + (program_selection.call_program_label(
-                c[5] or [], self._program_bands, labels),)
-            for c in self._db.get_sequence_calls(seq_id)]
-        self._recalc_font_size()
-        # Nochmal nach erstem Layout-Pass, damit height()/width() korrekt ist
-        QTimer.singleShot(0, self._recalc_font_size)
-        QTimer.singleShot(0, self._recalc_header_font)
 
     def shown_state(self):
         """Merker fuer restore_shown: (Sequenzliste, Index) der gezeigten
@@ -428,14 +746,16 @@ class SequenceViewWidget(QWidget):
             self._current_idx = self._seq_ids.index(seq_id)
         else:
             self._seq_ids, self._current_idx = ids, idx
+        self._reload_details()
+        self._set_actions_enabled(True)   # war das Detail inzwischen leer (intern#275)
         self._update_content()
         self._notify_current_sequence_changed()
 
     # ---- Rechtsklick: Call-Mapping fuer einen Call-Text (intern#177) ----
 
-    def _call_text_at(self, pos):
-        """Call-Text der Zeile unter pos (Viewport-Koordinaten des Textfelds)
-        oder None. _make_html trennt die Calls mit <br>: die Zahl der
+    def _call_index_at(self, pos):
+        """Index in _calls der Zeile unter pos (Viewport-Koordinaten des
+        Textfelds) oder None. _make_html trennt die Calls mit <br>: die Zahl der
         Zeilenumbrueche vor der Cursor-Position ist der Index in _calls."""
         if not self._calls:
             return None
@@ -443,22 +763,77 @@ class SequenceViewWidget(QWidget):
         rect = self._text_edit.cursorRect(cursor)
         if not rect.top() <= pos.y() <= rect.bottom():
             return None     # unterhalb der letzten Zeile
-        idx = self._text_edit.toPlainText()[:cursor.position()].count("\n")
-        return self._calls[idx][1] if idx < len(self._calls) else None
+        line = self._text_edit.toPlainText()[:cursor.position()].count("\n")
+        # intern#164: Mit Etiketten unter dem Call hat ein Call zwei Textzeilen
+        line_calls = self._line_calls or range(len(self._calls))
+        return line_calls[line] if line < len(line_calls) else None
+
+    def _call_text_at(self, pos):
+        """Call-Text der Zeile unter pos oder None (intern#177)."""
+        idx = self._call_index_at(pos)
+        return self._calls[idx][1] if idx is not None else None
+
+    def current_sequence_id(self):
+        """intern#247: ID der gezeigten Sequenz oder None."""
+        if not self._seq_ids or self._current_idx >= len(self._seq_ids):
+            return None
+        return self._seq_ids[self._current_idx]
+
+    def current_sequence_type(self) -> str:
+        """intern#247: Typ der gezeigten Sequenz (sequences.type), "" ohne."""
+        return self._seq_type if self._seq_ids else ""
+
+    def eventFilter(self, obj, event):
+        """intern#247: Linksklick (ohne Textauswahl) auf eine Zeile meldet ihren
+        Index an on_call_clicked. Das Ereignis laeuft weiter an Qt."""
+        if (self.on_call_clicked is not None
+                and obj is self._text_edit.viewport()
+                and event.type() == QEvent.MouseButtonRelease
+                and event.button() == Qt.LeftButton
+                and not self._text_edit.textCursor().hasSelection()):
+            idx = self._call_index_at(event.position().toPoint())
+            if idx is not None:
+                try:
+                    self.on_call_clicked(idx)
+                except Exception:
+                    pass
+        return super().eventFilter(obj, event)
 
     def _build_text_menu(self, pos):
         """Kontextmenue des Textfelds: der Eintrag zum Call-Mapping, darunter
         die Standard-Eintraege (Kopieren, Alles auswaehlen)."""
         menu = self._text_edit.createStandardContextMenu()
+        first = menu.actions()[0] if menu.actions() else None
         call_text = self._call_text_at(pos) if self.on_open_call_mapping else None
         if call_text:
-            first = menu.actions()[0] if menu.actions() else None
             act = QAction(_t("ctx_open_call_mapping_for_call_text"), menu)
             act.triggered.connect(
                 lambda: self._open_call_mapping_for_call_text(call_text))
             menu.insertAction(first, act)
             menu.insertSeparator(first)
+        # intern#164: Programm und Beats aus / hinter / unter dem Call
+        group = QActionGroup(menu)
+        for mode, key in ((LABEL_OFF, "seq_labels_off"), (LABEL_INLINE, "seq_labels_inline"),
+                          (LABEL_BELOW, "seq_labels_below")):
+            act = QAction(_t(key), menu)
+            act.setCheckable(True)
+            act.setChecked(mode == self._label_mode)
+            act.setData(mode)
+            group.addAction(act)
+            act.triggered.connect(lambda _on=False, m=mode: self.set_label_mode(m))
+            menu.insertAction(first, act)
+        menu.insertSeparator(first)
         return menu
+
+    def set_label_mode(self, mode):
+        """intern#164: Etiketten aus / hinter / unter dem Call; in der INI gemerkt."""
+        if mode not in LABEL_MODES:
+            return
+        self._label_mode = mode
+        if self._settings is not None:
+            self._settings.setValue(ini_keys.SEQ_DETAIL_LABELS, mode)
+        if self._calls:
+            self._recalc_font_size()
 
     def _on_text_context_menu(self, pos):
         menu = self._build_text_menu(pos)
@@ -609,36 +984,87 @@ class SequenceViewWidget(QWidget):
         self.on_delete_sequence(seq_id)
 
     def remove_id_after_delete(self, seq_id: int):
-        """Wird vom Hauptfenster aufgerufen, nachdem eine Sequenz geloescht
-        wurde. Springt zur naechsten (oder vorherigen) Sequenz in der Liste.
+        """Eine geloeschte Sequenz austragen, siehe remove_ids_after_delete."""
+        self.remove_ids_after_delete([seq_id])
+
+    def remove_ids_after_delete(self, seq_ids, list_ids=None):
+        """Wird vom Hauptfenster aufgerufen, nachdem Sequenzen geloescht wurden.
+
+        War die gezeigte dabei, springt das Detail zur naechsten verbliebenen
+        (am Ende zur vorigen) und meldet den Wechsel einmal. Sonst bleibt die
+        gezeigte Sequenz stehen, nur Index und Positionsanzeige ruecken nach;
+        kein Wechsel, also keine Meldung (intern#281).
+
+        list_ids: die Sequenzliste nach dem Loeschen, als Liste oder als
+        Callable, das sie liefert. Bleibt vom Detail nichts uebrig, die Liste
+        hat aber Treffer (z. B. letzte Sequenz eines Typs geloescht, der
+        Typfilter faellt auf "Alle" zurueck), zeigt das Detail die Liste ab der
+        ersten Sequenz (Entscheidung David, Review zu #213). Das Callable wird
+        nur in diesem Leer-Fall gerufen: Die Abfrage kostet auf grossen DBs
+        rund 20 ms im Hauptthread (Review zu #215).
         """
-        if seq_id not in self._seq_ids:
+        deleted = set(seq_ids) & set(self._seq_ids)
+        if not deleted:
             return
-        idx = self._seq_ids.index(seq_id)
-        self._seq_ids.pop(idx)
+        shown = self.current_sequence_id()
+        # Verbliebene vor der gezeigten Position = Index der naechsten verbliebenen
+        kept_before = sum(1 for sid in self._seq_ids[:self._current_idx]
+                          if sid not in deleted)
+        self._seq_ids = [sid for sid in self._seq_ids if sid not in deleted]
         if not self._seq_ids:
+            if callable(list_ids):
+                list_ids = list_ids()
+            fallback = [sid for sid in (list_ids or ()) if sid not in deleted]
+            if fallback:
+                self.set_sequence(self._db, fallback, 0)   # meldet den Wechsel einmal
+                return
             self._current_idx = 0
             self._show_empty()
             return
-        # Nach Loeschen: gleichen Index halten = naechste anzeigen.
-        # Wenn am Ende, eins zurueck.
-        if idx >= len(self._seq_ids):
-            self._current_idx = len(self._seq_ids) - 1
-        else:
-            self._current_idx = idx
+        if shown is not None and shown not in deleted:
+            self._current_idx = self._seq_ids.index(shown)
+            self._update_nav()
+            return
+        self._current_idx = min(kept_before, len(self._seq_ids) - 1)
         self._update_content()
+        # intern#275: Square Flow und Lyric-Feld folgen der neu gezeigten Sequenz
+        self._notify_current_sequence_changed()
 
-    def _show_empty(self):
-        """Leert die Anzeige nach Loeschen der letzten Sequenz."""
+    def _clear_content(self):
+        """Leere Liste (Filter ohne Treffer oder letzte Sequenz geloescht).
+        Auch die Calls leeren: current_calls() meldet sonst noch die vorige
+        Sequenz, und Square Flow rechnet sie ohne ID neu (intern#270)."""
         self._calls = []
-        self._text_edit.setPlainText("")
+        self._flow, self._flow_line = None, -1
+        self._beats = None
+        self._text_edit.clear()
+        # Ueber _render_header leeren: raeumt Text, Tooltip und Square-Flow-
+        # Warnknopf auf einmal auf (sonst bleiben alte Beats/Warnung stehen).
+        self._header_base = ""
+        self._seq_type = ""
+        self._render_header()
         self._lbl_pos.setText("0 / 0")
         self._btn_prev.setEnabled(False)
         self._btn_next.setEnabled(False)
-        self._btn_delete.setEnabled(False)
-        self._btn_edit.setEnabled(False)
-        self._btn_to_notes.setEnabled(False)
+        self._set_actions_enabled(False)
+
+    def _set_actions_enabled(self, enabled: bool):
+        """Loeschen, Bearbeiten und +Notiz gemeinsam schalten, dazu "Taminations"
+        (nur mit Square Flow und online, intern#275)."""
+        for btn in (self._btn_delete, self._btn_edit, self._btn_to_notes):
+            btn.setEnabled(enabled)
+        self._apply_tam_enabled(enabled)
+
+    def _apply_tam_enabled(self, has_sequence: bool):
+        """"Taminations" nur mit Sequenz, mit Square Flow und online (intern#275)."""
+        self._btn_tam.setEnabled(has_sequence and self._tam_allowed and self._tam_online)
+
+    def _show_empty(self):
+        """Leert die Anzeige nach Loeschen der letzten Sequenz."""
+        self._clear_content()
         self._notify_sequences_changed()
+        # intern#275: Square Flow bekommt [] und zeigt "keine Sequenz"
+        self._notify_current_sequence_changed()
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Left:
@@ -683,6 +1109,7 @@ class SequencesWidget(QWidget):
         self.on_add_filter_to_notes = None    # callback() → aktive Filter als Shortcode
         self.on_sequences_deleted = None      # callback(seq_ids) → SequenceView informieren
         self.on_open_call_mapping = None      # callback(call_texts) → Call-Mapping mit Fokus
+        self.on_remap = None                  # intern#277: Remapping (Zahnrad) ueber main
         self._loading = False      # Schutz gegen Endlos-Nachladen
         # intern#119: "Auch ausgeblendete Sequenzen anzeigen" zeigt die Sequenzen ohne
         # Einstufung (rot, intern#156 sonst immer aus) und setzt die Tanzprogramm-Wahl
@@ -1509,7 +1936,7 @@ class SequencesWidget(QWidget):
         if reply != QMessageBox.Yes:
             return
 
-        self._do_remapping()
+        (self.on_remap or self._do_remapping)()   # P29MainWindow: Detail mitziehen
         stats = self.db.get_mapping_stats()
         QMessageBox.information(
             self, _t("remapping_done_title"),
@@ -1524,11 +1951,20 @@ class SequencesWidget(QWidget):
 
     def _do_remapping(self):
         """Baut fehlende Auto-Mappings neu und berechnet max_teaching_order neu."""
-        self.db.backfill_auto_mappings()
+        self.db.backfill_auto_mappings(recompute=False)
         self.db.recompute_sequence_max_to()
         self._populate_dropdowns()
         self.load_sequences()
         print("[Sequenzen] Remapping: Auto-Mappings ergaenzt + max_teaching_order neu berechnet")
+
+    def refresh_after_mapping(self):
+        """intern#278: nach dem Call-Mapping. Die Schreibfunktionen der DB-Schicht
+        haben Ebene und Figuren aller Sequenzen mit geaenderten Texten schon
+        nachgezogen; hier nur Auto-Mappings ergaenzen (zieht ebenfalls nach) und
+        die Anzeige neu laden. Kein globales recompute_sequence_max_to."""
+        self.db.backfill_auto_mappings()
+        self._populate_dropdowns()
+        self.load_sequences()
 
     # ---- Dropdowns ----
 
@@ -2871,6 +3307,7 @@ class CallMappingDialog(QDialog):
         self._pending_texts = []    # noch zu berechnende Vorschlaege (chunked)
         self._pending_pos   = 0
         self._wrote_assignments = False  # intern#97: "Optimieren" hat geschrieben
+        self._split_done = False         # intern#278: Speichern hat Call-Texte geteilt
         self.setWindowTitle(_t("call_mapping_title"))
         self.setMinimumSize(900, 600)
         self._build_ui()
@@ -2885,6 +3322,12 @@ class CallMappingDialog(QDialog):
         """True, sobald "Optimieren" Zuordnungen geschrieben hat -- dann muss
         der Aufrufer die Sequenzen auch bei Abbrechen neu mappen."""
         return self._wrote_assignments
+
+    @property
+    def split_done(self) -> bool:
+        """intern#278: True, wenn Speichern einen Call-Text am Komma geteilt hat.
+        Das aendert die Sequenzen selbst; dann rechnet der Aufrufer alle neu."""
+        return self._split_done
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -3631,9 +4074,10 @@ class CallMappingDialog(QDialog):
         if not written_sets:
             return
         # EINE Transaktion (TIC-0025: kurz genug fuer den Main-Thread)
+        # intern#278: set_call_text_figures_bulk zieht die Ebene der betroffenen
+        # Sequenzen selbst nach (kein globales recompute_sequence_max_to mehr)
         written = self.db.set_call_text_figures_bulk(written_sets.items(),
                                                      mapped_by="inferred")
-        self.db.recompute_sequence_max_to()
         _t_write = time.perf_counter()
         self._wrote_assignments = True
         # KEIN Voll-Requery (wie _on_confirm_selected): nur die geschriebenen
@@ -3654,6 +4098,7 @@ class CallMappingDialog(QDialog):
         deleted = 0
         split_seqs = 0
         split_occ = 0
+        pairs = []      # intern#278: gesammelt schreiben, einmal nachziehen
 
         for row in range(self._table.rowCount()):
             item0 = self._table.item(row, 0)
@@ -3671,15 +4116,19 @@ class CallMappingDialog(QDialog):
                 split_seqs += s
                 split_occ  += o
             elif current:
-                self.db.set_call_text_figures(raw_text, list(current), mapped_by="manual")
+                pairs.append((raw_text, list(current)))
                 saved += 1
             else:
                 # Mapping entfernen (User hat auf "keine Zuordnung" geaendert)
-                self.db.delete_call_text_mapping(raw_text)
+                pairs.append((raw_text, []))
                 deleted += 1
+
+        if pairs:
+            self.db.set_call_text_figures_bulk(pairs, mapped_by="manual")
 
         # intern#177: keine Bestaetigungsmeldung mehr (ein Klick weniger); das
         # Ergebnis ist in Sequenzliste und Sequenz-Detail sofort sichtbar.
         print(f"[Call-Mapping] {saved} gespeichert, {deleted} entfernt, "
               f"{split_occ} Splits in {split_seqs} Sequenzen")
+        self._split_done = split_occ > 0
         self.accept()
