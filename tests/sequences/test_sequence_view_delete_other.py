@@ -101,3 +101,18 @@ def test_unbekannte_ids_aendern_nichts(db, keep):
     assert view.current_sequence_id() == ids[1]
     assert view._lbl_pos.text() == "2 / 3"
     assert meldungen == []
+
+
+def test_gezeigte_bleibt_mit_takten_und_hinterlegter_zeile(db, keep):
+    """Testluecke aus dem Review zu #213: Bleibt die gezeigte stehen, darf das
+    Detail nicht neu aufbauen (_update_content), sonst gehen die Takte von Square
+    Flow und die hinterlegte Zeile verloren."""
+    view, ids, _ = _view(db, keep, 3, 1)
+    info = {"beats": [4, 4], "total": 8, "singer": False, "fail_card": None,
+            "warn": False, "warn_text": ""}
+    view.set_flow_info(view.current_calls(), info)
+    view.set_flow_line(1)
+    _loeschen(db, view, [ids[0]])
+    assert view.current_sequence_id() == ids[1]
+    assert view._flow == info
+    assert view._flow_line == 1

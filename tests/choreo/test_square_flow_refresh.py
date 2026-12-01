@@ -61,6 +61,35 @@ def test_einschalten_mit_neuem_datenstand_zeigt_den_status(keep, monkeypatch):
     assert w._beat == 5.0                            # Animation nicht zurueckgesetzt
 
 
+def test_einschalten_mit_neuem_datenstand_zeigt_die_call_zeile(keep, monkeypatch):
+    """Review #209 (ohne Muss): Im selben Fall blieb die Call-Zeile unter dem
+    Square leer, bis der naechste Call drankam."""
+    w, settings, result = _widget(keep, monkeypatch)
+    w._seek(5.0)
+    vorher = w._call_label.text()
+    assert vorher
+    settings.vals["square_flow/enabled"] = False
+    w.reload_settings()
+    settings.vals["square_flow/enabled"] = True
+    w.reload_settings()
+    w.set_sequence(CALLS, KIND, seq_id=7, data_version=6)
+    w._on_ready(w._token, result)
+    assert w._call_label.text() == vorher
+
+
+def test_aus_und_ein_bei_beat_0_zeigt_die_call_zeile(keep, monkeypatch):
+    """Auf develop blieb die Zeile schon bei Beat 0 nach blossem Aus und Ein leer."""
+    w, settings, result = _widget(keep, monkeypatch)
+    vorher = w._call_label.text()
+    assert vorher
+    settings.vals["square_flow/enabled"] = False
+    w.reload_settings()
+    settings.vals["square_flow/enabled"] = True
+    w.reload_settings()
+    w._on_ready(w._token, result)
+    assert w._call_label.text() == vorher
+
+
 def test_textgleiche_andere_sequenz_rechnet_unter_ihrer_id(keep, monkeypatch):
     w, _, _ = _widget(keep, monkeypatch)
     w.set_sequence(CALLS, KIND, seq_id=8, data_version=6)
@@ -156,9 +185,7 @@ def test_editor_ohne_aenderung_zeigt_nichts_neu(monkeypatch):
     assert _editor(monkeypatch, [5, 5]) == []
 
 
-def test_zahnrad_geht_ueber_main(keep, monkeypatch):
-    import inspect
-
+def test_zahnrad_geht_ueber_main(keep, monkeypatch, quelltext):
     import main
     import sequences_widget as sw
     monkeypatch.setattr(sw.QMessageBox, "question", lambda *a, **k: sw.QMessageBox.Yes)
@@ -172,5 +199,21 @@ def test_zahnrad_geht_ueber_main(keep, monkeypatch):
     sw.SequencesWidget._on_remapping(fake)
     assert log == ["main"]
     # Die Verdrahtung selbst: ohne diese Zeile bliebe das Zahnrad beim alten Weg
-    source = inspect.getsource(main.P29MainWindow)
-    assert "self.sequences_widget.on_remap = self._remap_keeping_shown" in source
+    assert (quelltext.code("self.sequences_widget.on_remap = self._remap_keeping_shown")
+            in quelltext(main.P29MainWindow))
+
+
+def test_ohne_animation_bleibt_die_call_zeile_beim_refresh_leer(keep, monkeypatch):
+    """Review #215 (ohne Muss): Ohne Animation setzt das erste Ergebnis keine
+    Call-Zeile. Nach neuem Datenstand mit demselben Ergebnis darf sie nicht
+    ploetzlich einen Call zeigen."""
+    monkeypatch.setattr(flow_worker, "SquareFlowWorker", _FakeWorker)
+    w = keep(SquareFlowWidget(settings=_Settings(enabled=True)))
+    w.set_sequence(CALLS, KIND, seq_id=7, data_version=5)
+    result = _result()
+    result["animation"] = None
+    w._on_ready(w._token, result)
+    vorher = w._call_label.text()
+    w.set_sequence(CALLS, KIND, seq_id=7, data_version=6)
+    w._on_ready(w._token, result)
+    assert w._call_label.text() == vorher

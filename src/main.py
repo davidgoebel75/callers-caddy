@@ -6600,7 +6600,9 @@ class P29MainWindow(QMainWindow):
         print(f"[Sequenzen] {deleted} via SequenceView geloescht: {seq_id}")
         self.sequences_widget._populate_dropdowns()
         self.sequences_widget.load_sequences()
-        self.sequence_view_widget.remove_id_after_delete(seq_id)
+        # Callable: die Liste wird nur gelesen, wenn das Detail leer wird
+        self.sequence_view_widget.remove_ids_after_delete(
+            [seq_id], self.sequences_widget.get_filtered_seq_ids)
 
     def _on_sequences_deleted(self, seq_ids: list):
         """SequencesWidget hat geloescht — SequenceView informieren, damit
@@ -6608,7 +6610,8 @@ class P29MainWindow(QMainWindow):
         Alle IDs auf einmal: hoechstens ein Wechsel, keine Zwischenspruenge
         (intern#281).
         """
-        self.sequence_view_widget.remove_ids_after_delete(seq_ids)
+        self.sequence_view_widget.remove_ids_after_delete(
+            seq_ids, self.sequences_widget.get_filtered_seq_ids)
 
     def _on_sequence_editor(self, seq_id: int = None):
         """Menue/Button: Sequenz-Editor oeffnen (Neuanlage oder Bearbeiten)."""
@@ -6650,7 +6653,13 @@ class P29MainWindow(QMainWindow):
         dlg = DeduplicationDialog(self.db, self)
         dlg.exec()
         if dlg.deleted_count() > 0:
+            # Wie beim Loeschen: War das Duplikat das letzte seines gefilterten
+            # Typs, faellt der Typfilter auf "Alle" zurueck (Review zu #215).
+            self.sequences_widget._populate_dropdowns()
             self.sequences_widget.load_sequences()
+            # intern#288: wie beim Loeschen in der Liste das Detail informieren,
+            # sonst zeigt es weiter eine geloeschte Sequenz
+            self._on_sequences_deleted(dlg.deleted_ids())
 
     def _on_call_mapping(self):
         """Menue: Call-Mapping-Dialog oeffnen."""

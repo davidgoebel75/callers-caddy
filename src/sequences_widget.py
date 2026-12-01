@@ -689,6 +689,9 @@ class SequenceViewWidget(QWidget):
         if not self._seq_ids:
             self._clear_content()
             return
+        # Mit gezeigter Sequenz sind die Knoepfe frei, auf jedem Weg aus dem leeren
+        # Detail (z. B. sync_pool + Zufallssprung per Regel, intern#289)
+        self._set_actions_enabled(True)
         seq_id = self._seq_ids[self._current_idx]
         # intern#247: Square-Flow-Ergebnis gehoert zur vorigen Sequenz
         self._flow, self._flow_line = None, -1
@@ -984,31 +987,45 @@ class SequenceViewWidget(QWidget):
         """Eine geloeschte Sequenz austragen, siehe remove_ids_after_delete."""
         self.remove_ids_after_delete([seq_id])
 
-    def remove_ids_after_delete(self, seq_ids):
+    def remove_ids_after_delete(self, seq_ids, list_ids=None):
         """Wird vom Hauptfenster aufgerufen, nachdem Sequenzen geloescht wurden.
 
         War die gezeigte dabei, springt das Detail zur naechsten verbliebenen
         (am Ende zur vorigen) und meldet den Wechsel einmal. Sonst bleibt die
         gezeigte Sequenz stehen, nur Index und Positionsanzeige ruecken nach;
         kein Wechsel, also keine Meldung (intern#281).
+
+        list_ids: die Sequenzliste nach dem Loeschen, als Liste oder als
+        Callable, das sie liefert. Bleibt vom Detail nichts uebrig, die Liste
+        hat aber Treffer (z. B. letzte Sequenz eines Typs geloescht, der
+        Typfilter faellt auf "Alle" zurueck), zeigt das Detail die Liste ab der
+        ersten Sequenz (Entscheidung David, Review zu #213). Das Callable wird
+        nur in diesem Leer-Fall gerufen: Die Abfrage kostet auf grossen DBs
+        rund 20 ms im Hauptthread (Review zu #215).
         """
-        geloescht = set(seq_ids) & set(self._seq_ids)
-        if not geloescht:
+        deleted = set(seq_ids) & set(self._seq_ids)
+        if not deleted:
             return
-        gezeigt = self.current_sequence_id()
+        shown = self.current_sequence_id()
         # Verbliebene vor der gezeigten Position = Index der naechsten verbliebenen
-        davor = sum(1 for sid in self._seq_ids[:self._current_idx]
-                    if sid not in geloescht)
-        self._seq_ids = [sid for sid in self._seq_ids if sid not in geloescht]
+        kept_before = sum(1 for sid in self._seq_ids[:self._current_idx]
+                          if sid not in deleted)
+        self._seq_ids = [sid for sid in self._seq_ids if sid not in deleted]
         if not self._seq_ids:
+            if callable(list_ids):
+                list_ids = list_ids()
+            fallback = [sid for sid in (list_ids or ()) if sid not in deleted]
+            if fallback:
+                self.set_sequence(self._db, fallback, 0)   # meldet den Wechsel einmal
+                return
             self._current_idx = 0
             self._show_empty()
             return
-        if gezeigt is not None and gezeigt not in geloescht:
-            self._current_idx = self._seq_ids.index(gezeigt)
+        if shown is not None and shown not in deleted:
+            self._current_idx = self._seq_ids.index(shown)
             self._update_nav()
             return
-        self._current_idx = min(davor, len(self._seq_ids) - 1)
+        self._current_idx = min(kept_before, len(self._seq_ids) - 1)
         self._update_content()
         # intern#275: Square Flow und Lyric-Feld folgen der neu gezeigten Sequenz
         self._notify_current_sequence_changed()
