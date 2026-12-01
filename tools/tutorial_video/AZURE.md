@@ -20,7 +20,7 @@ Der Schlüssel gehört nie ins Repo, in einen Chat oder in ein Issue. Ist er doc
 python tools/tutorial_video/make_video.py clock --lang de --tts azure --size 1600x900 --app-dir <Ordner>
 ```
 
-`<Ordner>` braucht nur `skins/` (aus `src/skins`); fehlen INI und Datenbank, legt die App sie an, und das Werkzeug löscht sie danach wieder. Während der Aufnahme gehören Maus und Bildschirmbereich dem Skript. Ohne `--tts azure` bleibt alles wie bisher (Edge-TTS).
+`<Ordner>` braucht nur `skins/` (aus `src/skins`); fehlen INI und Datenbank, legt die App sie an, und das Werkzeug löscht sie danach wieder (leere Unterordner und eine Sicherungskopie der Datenbank bleiben liegen, am besten einen Wegwerf-Ordner nehmen). Während der Aufnahme gehören Maus und Bildschirmbereich dem Skript. Ohne `--tts azure` bleibt alles wie bisher (Edge-TTS).
 
 Spricht die Stimme einen weiteren Begriff falsch: in `EN_TERMS` ergänzen. Nur die betroffenen Sätze werden neu geholt.
 
