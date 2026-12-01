@@ -1477,19 +1477,17 @@ class SequencesMixin:
                 SELECT MIN(id) FROM sequences GROUP BY calls_json
             )
         """)]
-        # Index-Kinder der zu loeschenden Sequenzen zuerst entfernen (FK).
-        self._conn.execute("""
-            DELETE FROM sequence_calls
-            WHERE sequence_id NOT IN (
-                SELECT MIN(id) FROM sequences GROUP BY calls_json
-            )
-        """)
-        self._conn.execute("""
-            DELETE FROM sequences
-            WHERE id NOT IN (
-                SELECT MIN(id) FROM sequences GROUP BY calls_json
-            )
-        """)
+        # Mit den gelesenen IDs loeschen statt die Unterabfrage zweimal neu zu
+        # rechnen (gut 100 ms je Lauf auf grossen DBs, Review zu #215).
+        # Bloecke unter SQLites Platzhalter-Grenze, eine Transaktion.
+        for start in range(0, len(deleted_ids), 500):
+            chunk = deleted_ids[start:start + 500]
+            placeholders = ",".join("?" * len(chunk))
+            # Index-Kinder zuerst (FK)
+            self._conn.execute(
+                f"DELETE FROM sequence_calls WHERE sequence_id IN ({placeholders})", chunk)
+            self._conn.execute(
+                f"DELETE FROM sequences WHERE id IN ({placeholders})", chunk)
         self._conn.commit()
         self._conn.execute("VACUUM")
         return deleted_ids

@@ -54,19 +54,37 @@ def check_range(rev_range, since=SINCE, cwd=None):
     return found
 
 
+REUSED_MARKER = "CC_REUSED_MESSAGE"
+
+
 def merge_head_lines(cwd=None):
-    """Zeilen der Message von HEAD, wenn HEAD ein Merge-Commit ist, sonst leer.
+    """Zeilen der Message von HEAD, wenn dieser Commit sie uebernimmt und HEAD
+    ein Merge-Commit ist, sonst leer.
 
     Fuer --amend eines Merge-Commits: Dann gibt es kein MERGE_HEAD mehr, die
-    uebernommenen Zeilen des Merges bleiben aber ausgenommen (intern#289). Neue
-    Zeilen werden weiter geprueft, auch bei einem Commit auf einen Merge."""
+    uebernommenen Zeilen des Merges bleiben aber ausgenommen (intern#289). Ob
+    der Commit die Message von HEAD uebernimmt, merkt sich der Hook
+    prepare-commit-msg in der Datei REUSED_MARKER (mit der ID von HEAD). Ohne
+    sie, also bei einem normalen Commit auf einen Merge, wird jede Zeile
+    geprueft, auch eine wortgleich uebernommene (Review zu #215)."""
     def git(*args):
         proc = subprocess.run(["git", *args], cwd=cwd, capture_output=True)
         return proc.stdout.decode("utf-8", "replace") if proc.returncode == 0 else ""
 
-    if len(git("rev-list", "--parents", "-n", "1", "HEAD").split()) < 3:
+    marker = git("rev-parse", "--git-path", REUSED_MARKER).strip()
+    if not marker:
         return set()
-    return {line.rstrip("\r") for line in git("log", "-1", "--format=%B", "HEAD").split("\n")}
+    marker = Path(cwd or ".") / marker
+    try:
+        reused = marker.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeDecodeError):
+        return set()
+    parents = git("rev-list", "--parents", "-n", "1", "HEAD").split()
+    if len(parents) < 3 or parents[0] != reused:
+        return set()
+    # --encoding: gits Ausgabe-Kodierung haengt sonst an i18n.logOutputEncoding
+    message = git("log", "-1", "--encoding=UTF-8", "--format=%B", "HEAD")
+    return {line.rstrip("\r") for line in message.split("\n")}
 
 
 def _ascii(text):
@@ -82,8 +100,8 @@ def main(argv):
             return 2
     elif len(argv) == 1:
         message = Path(argv[0]).read_text(encoding="utf-8", errors="replace")
-        aus_merge = merge_head_lines()
-        found = [("neu", line) for line in bad_lines(message) if line not in aus_merge]
+        from_merge = merge_head_lines()
+        found = [("neu", line) for line in bad_lines(message) if line not in from_merge]
     else:
         print(__doc__)
         return 2

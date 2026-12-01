@@ -322,7 +322,8 @@ def test_letzte_des_typs_geloescht_detail_zeigt_die_liste(db, keep):
     view = keep(SequenceViewWidget(db=db))
     view.set_sequence(db, [singer], 0)                        # Filter "Singer"
     meldungen = []
-    view.on_current_sequence_changed =         lambda: meldungen.append(view.current_sequence_id())
+    view.on_current_sequence_changed = (
+        lambda: meldungen.append(view.current_sequence_id()))
     db.delete_sequences([singer])
     view.remove_ids_after_delete([singer], [a, b])            # Liste jetzt "Alle"
     assert view.current_sequence_id() == a
@@ -369,3 +370,96 @@ def test_alles_geloescht_bleibt_leer(db, keep):
     main.P29MainWindow._on_sequences_deleted(win, [a])
     assert view.current_sequence_id() is None
     assert lyrics == [None] and flow == [None]
+
+
+# --- Review zu #215 -------------------------------------------------------------
+
+def test_liste_wird_nur_im_leer_fall_gelesen(db, keep):
+    """get_filtered_seq_ids kostet auf grossen DBs rund 20 ms im Hauptthread:
+    main uebergibt es als Callable, das Detail ruft es nur, wenn es leer wird."""
+    import main
+
+    a, b, singer = _typ_geloescht(db)
+    view = keep(SequenceViewWidget(db=db))
+    view.set_sequence(db, [a, b], 0)
+    win, _lyrics, _flow = _fenster(db, view, liste=[b, singer])
+    reads = []
+    win.sequences_widget.get_filtered_seq_ids = lambda: reads.append(1) or [b, singer]
+    db.delete_sequences([a])
+    main.P29MainWindow._on_sequence_view_delete(win, a)
+    main.P29MainWindow._on_sequences_deleted(win, [a])        # nicht mehr gezeigt
+    assert reads == []
+    db.delete_sequences([b])
+    main.P29MainWindow._on_sequences_deleted(win, [b])        # Detail wird leer
+    assert reads == [1]
+    assert view.current_sequence_id() == singer
+
+
+def _dedup_fenster(db, view, monkeypatch, liste):
+    """_on_deduplication mit dem echten Duplikate-Dialog; protokolliert die
+    Reihenfolge von Dropdowns und Liste."""
+    import main
+    import dialogs_location_program as dlp
+
+    win, lyrics, flow = _fenster(db, view, liste=liste)
+    order = []
+    win.sequences_widget._populate_dropdowns = lambda: order.append("dropdowns")
+    win.sequences_widget.load_sequences = lambda: order.append("liste")
+    win._on_sequences_deleted = lambda ids: main.P29MainWindow._on_sequences_deleted(win, ids)
+    monkeypatch.setattr(dlp.QMessageBox, "warning", lambda *a, **k: dlp.QMessageBox.Ok)
+    monkeypatch.setattr(dlp.QMessageBox, "information", lambda *a, **k: None)
+    # Das Fenster ist ein Stellvertreter, als Qt-Elternteil taugt es nicht
+    monkeypatch.setattr(main, "DeduplicationDialog",
+                        lambda db_, parent=None: dlp.DeduplicationDialog(db_))
+    return win, lyrics, flow, order
+
+
+def test_echter_duplikate_dialog_sammelt_ueber_mehrere_durchgaenge(db, keep, monkeypatch):
+    """deleted_ids() des echten DeduplicationDialog: zwei Bereinigungen in einem
+    Dialog, beide Ergebnisse kommen beim Detail an."""
+    import main
+    import dialogs_location_program as dlp
+
+    a, b, c = _drei(db)
+    dup_a = db.insert_sequence(["Heads Square Thru 4", "Allemande Left"], seq_type="Hoedown")
+    view = keep(SequenceViewWidget(db=db))
+    view.set_sequence(db, [a, b, c, dup_a], 3)
+    win, lyrics, flow, order = _dedup_fenster(db, view, monkeypatch, liste=[a, b, c])
+    seen = {}
+
+    def exec_(dlg):
+        dlg._on_clean()                                       # erster Durchgang
+        seen["dup_c"] = db.insert_sequence(["Heads Lead Right", "Allemande Left"],
+                                           seq_type="Hoedown")
+        dlg._refresh_stats()
+        dlg._on_clean()                                       # zweiter Durchgang
+        seen["ids"] = dlg.deleted_ids()
+        return 1
+
+    monkeypatch.setattr(dlp.DeduplicationDialog, "exec", exec_)
+    main.P29MainWindow._on_deduplication(win)
+    assert sorted(seen["ids"]) == sorted([dup_a, seen["dup_c"]])
+    assert view.current_sequence_id() == c
+    assert lyrics == [c] and flow == [c]
+    assert order == ["dropdowns", "liste"]
+
+
+def test_duplikat_war_letztes_seines_typs_detail_zeigt_die_liste(db, keep, monkeypatch):
+    """Duplikate zaehlen nur nach calls_json, der Typ darf abweichen. War das
+    entfernte das letzte seines gefilterten Typs, muessen die Dropdowns vor der
+    Liste neu gefuellt werden (Typfilter -> "Alle"), dann greift der Rueckfall."""
+    import main
+    import dialogs_location_program as dlp
+
+    a, b, _c = _drei(db)
+    singer_dup = db.insert_sequence(["Heads Square Thru 4", "Allemande Left"],
+                                    seq_type="Singer")
+    view = keep(SequenceViewWidget(db=db))
+    view.set_sequence(db, [singer_dup], 0)                    # Filter "Singer"
+    win, lyrics, flow, order = _dedup_fenster(db, view, monkeypatch, liste=[a, b])
+    monkeypatch.setattr(dlp.DeduplicationDialog, "exec",
+                        lambda dlg: dlg._on_clean() or 1)
+    main.P29MainWindow._on_deduplication(win)
+    assert order == ["dropdowns", "liste"]
+    assert view.current_sequence_id() == a
+    assert lyrics == [a] and flow == [a]

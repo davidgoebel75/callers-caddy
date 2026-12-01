@@ -583,7 +583,10 @@ class SquareFlowWidget(QWidget):
             # trotzdem zeigen, er kann noch "ausgeschaltet" sein (Review #209).
             if self._enabled:
                 self._show_result_status()
-                self._set_card(self._card_at(self._beat))   # Call-Zeile (Review #209)
+                # Call-Zeile (Review #209). Ohne Animation bleibt sie leer wie beim
+                # ersten Ergebnis, dort setzt _do_seek sie nicht (Review #215).
+                if self._tl is not None and not self._tl.empty():
+                    self._set_card(self._card_at(self._beat))
             return
         t0 = perf.perf_start()
         self._result = result
