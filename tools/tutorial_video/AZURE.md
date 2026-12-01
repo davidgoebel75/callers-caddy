@@ -26,7 +26,7 @@ Spricht die Stimme einen weiteren Begriff falsch: in `EN_TERMS` ergänzen. Nur d
 
 ## Kosten
 
-Ein deutsches Video hat etwa 600 bis 1400 Zeichen (`clock` 614, `player` 1351). Auszeichnungen im SSML zählen teilweise mit. S0 kostet laut Preisliste für West Europe 13,47 € je 1 Mio. Zeichen (Stand 2026-12-01), ein Video also rund 1 bis 2 Cent. F0 ist bis 0,5 Mio. Zeichen im Monat kostenlos und auf wenige Anfragen pro Minute begrenzt, das Werkzeug wartet dann.
+Ein deutsches Video hat etwa 600 bis 1400 Zeichen (`clock` 614, `player` 1351). Abgerechnet wird das SSML; welcher Teil der Auszeichnungen zählt, haben wir nicht geprüft. S0 kostet laut Preisliste für West Europe 13,47 € je 1 Mio. Zeichen (Stand 2026-12-01). Selbst wenn das ganze SSML zählt (`clock` 2352, `player` 4625 Zeichen), sind das höchstens etwa 3 bis 6 Cent je Video. F0 ist bis 0,5 Mio. Zeichen im Monat kostenlos und auf wenige Anfragen pro Minute begrenzt, das Werkzeug wartet dann.
 
 ## Lizenzfragen (Stand 2026-12-01, keine Rechtsberatung)
 
