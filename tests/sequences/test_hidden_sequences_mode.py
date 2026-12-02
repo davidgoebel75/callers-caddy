@@ -56,7 +56,7 @@ def _names(db, ids):
 
 def _query(db, **kw):
     return _names(db, db.get_filtered_sequence_ids(
-        **filter_query_args(keep_unmapped=True, **kw)))
+        **filter_query_args(include_hidden=True, **kw)))
 
 
 # ------------------------------------------------------------- Abfrage --
@@ -102,7 +102,7 @@ def test_aussetzen_geht_vor_stufe_3(db):
     """Temporaeres Einblenden (Rechtsklick in Stufe 1/2) setzt die
     Programmwahl wie bisher ganz aus."""
     args = filter_query_args(bands={20}, seq_type=SINGER, show_hidden=True,
-                             keep_unmapped=True)
+                             include_hidden=True)
     assert _names(db, db.get_filtered_sequence_ids(**args)) == (
         {"ms", "plus"} | ROTE_SINGER)
 
@@ -116,7 +116,7 @@ def widget(qapp, db, keep):
     w = keep(SequencesWidget(db))
     w.set_type_filter(SINGER)
     w.set_program_bands({20})
-    w.set_keep_unmapped(True)
+    w.set_including_hidden(True)
     return w
 
 
@@ -200,3 +200,16 @@ def test_halten_beendet_das_aussetzen_nicht(qapp, db, keep):
     assert _ids(w) == {"ms", "plus"} | ROTE_SINGER
     w.set_type_filter(PATTER)
     assert not w.showing_hidden
+
+
+def test_rechtsklick_nach_voruebergehendem_einblenden_in_stufe_3(
+        widget, monkeypatch):
+    """Review: Der Sequenz-Editor blendet nach dem Speichern einer neuen
+    Sequenz voruebergehend ein. Auch dann schaltet der Rechtsklick in
+    Stufe 3 die roten wirklich aus."""
+    widget.show_hidden_sequences()
+    ausblenden = _t("ctx_hide_unmapped_sequences")
+    gesehen = _rechtsklick_leer(widget, monkeypatch, waehle=ausblenden)
+    assert ausblenden in gesehen
+    assert _ids(widget) == {"ms"}
+    assert not widget.including_hidden and not widget.showing_hidden

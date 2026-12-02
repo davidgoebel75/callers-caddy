@@ -331,7 +331,8 @@ _EN_: Only Filter
 **Ausgeblendete Sequenz**:
 Sequenz, die nur wegen fehlender Zuordnungen ihrer Call-Texte nicht in der Liste
 erscheint, typischerweise frisch importiert. "Auch ausgeblendete Sequenzen anzeigen"
-holt sie zurueck, ohne Typ, Schwierigkeit oder Tags anzutasten.
+holt sie zurueck, ohne Typ, Schwierigkeit oder Tags anzutasten. Eine Einstellung
+zeigt sie beim Start oder immer mit an.
 _EN_: Hidden Sequence
 _Avoid_: Neueste Sequenz, versteckte Sequenz
 

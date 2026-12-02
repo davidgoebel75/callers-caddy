@@ -6548,13 +6548,14 @@ class P29MainWindow(QMainWindow):
         """Initialisiert Sequenzen-Widget beim Startup."""
         _ts0 = perf_start()
         count = self.db.get_sequence_count()
+        mode = self._hidden_sequences_mode()   # intern#205/#258
+        if mode == "always":
+            # auch bei leerer Sammlung: ein spaeterer Import zeigt die roten
+            self.sequences_widget.set_including_hidden(True)
         if count > 0:
-            mode = self._hidden_sequences_mode()   # intern#205/#258
             if mode == "on_start":
                 self.sequences_widget.show_hidden_sequences()
-            elif mode == "always":
-                self.sequences_widget.set_keep_unmapped(True)
-            else:
+            elif mode != "always":
                 self.sequences_widget.load_sequences()
             _ts1 = perf_split(f"    _init_sequences.load_sequences ({count})", _ts0)
             print(f"[P28] {count} Sequenzen geladen")

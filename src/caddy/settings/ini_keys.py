@@ -33,6 +33,7 @@ CLOCK_SHOW_DATE = "clock/show_date"
 SEQ_DETAIL_LABELS = "sequences/detail_labels"
 # intern#258: Ausgeblendete Sequenzen: off | on_start | always
 SEQ_HIDDEN_MODE = "sequences/hidden_sequences_mode"
+SEQ_HIDDEN_MODES = ("off", "on_start", "always")
 # intern#247: Square Flow (Choreo-Engine)
 SQUARE_FLOW_ENABLED = "square_flow/enabled"
 SQUARE_FLOW_FRAME_RATE = "square_flow/frame_rate"

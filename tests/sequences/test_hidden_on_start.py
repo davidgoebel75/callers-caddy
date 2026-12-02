@@ -147,7 +147,7 @@ def test_stufe_immer_zeigt_rote_mit_programmwahl(db, keep, tmp_path):
     """intern#258 Stufe 3: rote dabei, Programmwahl filtert weiter."""
     w, _, _ = _start(db, keep, tmp_path, value="always")
     assert {db.ids["ok"], db.ids["rot"]} <= _ids(w)
-    assert w.including_unmapped and not w.showing_hidden
+    assert w.including_hidden and not w.showing_hidden
     w.set_program_bands({10, 20})
     assert db.ids["rot"] in _ids(w)
 
@@ -201,3 +201,13 @@ def test_neue_stufe_wird_nicht_ueberschrieben(tmp_path):
     main.P29MainWindow._write_ini_defaults(win)
 
     assert settings.value(KEY) == "always"
+
+
+def test_stufe_immer_auch_bei_leerer_sammlung(keep, tmp_path):
+    """Review: Erstinstallation, danach Import - die roten muessen ohne
+    Neustart in der Liste stehen."""
+    from song_db import SongDatabase
+
+    leer = keep(SongDatabase(str(tmp_path / "leer.db")))
+    w, _, _ = _start(leer, keep, tmp_path, value="always")
+    assert w.including_hidden

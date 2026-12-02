@@ -1120,10 +1120,10 @@ class SequencesWidget(QWidget):
         self._show_hidden = False
         # intern#258: Stufe "immer anzeigen". Rote Sequenzen bleiben in der Liste,
         # die Tanzprogramm-Wahl filtert weiter; Filter- und Programmwechsel
-        # aendern nichts. _keep_toggles: Stufe 3 ist eingestellt, der Rechtsklick
-        # schaltet dann _keep_unmapped bis zum naechsten Start hin und her.
-        self._keep_unmapped = False
-        self._keep_toggles = False
+        # aendern nichts. _include_toggles: Stufe 3 ist eingestellt, der Rechtsklick
+        # schaltet dann _include_hidden bis zum naechsten Start hin und her.
+        self._include_hidden = False
+        self._include_toggles = False
         # intern#258: Waehrend holding_hidden() beendet ein Wechsel das Aussetzen nicht.
         self._hold_hidden = False
         # BL-190: Teaching-Order-Grenze des aktuell gewaehlten Tanzprogramms.
@@ -1560,18 +1560,18 @@ class SequencesWidget(QWidget):
         return self._show_hidden
 
     @property
-    def including_unmapped(self) -> bool:
+    def including_hidden(self) -> bool:
         """intern#258: Stufe "immer anzeigen" gerade wirksam?"""
-        return self._keep_unmapped
+        return self._include_hidden
 
-    def set_keep_unmapped(self, on: bool):
+    def set_including_hidden(self, on: bool):
         """intern#258: Rote Sequenzen dauerhaft in der Liste (Stufe 3) an/aus.
 
         Einmal eingeschaltet, schaltet der Rechtsklick diesen Zustand hin und
         her statt des voruebergehenden Aussetzens."""
-        self._keep_unmapped = bool(on)
+        self._include_hidden = bool(on)
         if on:
-            self._keep_toggles = True
+            self._include_toggles = True
         self._on_filter_changed()
 
     @contextlib.contextmanager
@@ -1666,7 +1666,7 @@ class SequencesWidget(QWidget):
             tags=self._get_tags_filter(),
             bands=self._program_bands,
             show_hidden=self._show_hidden,
-            keep_unmapped=self._keep_unmapped,
+            include_hidden=self._include_hidden,
         )
 
     # ---- Daten laden ----
@@ -1777,7 +1777,7 @@ class SequencesWidget(QWidget):
             text = _t("sequences_filtered", filtered=self._total_count, total=total_db)
         if self._show_hidden and self._program_bands:
             text += " · " + _t("sequences_program_selection_suspended")
-        elif self._keep_unmapped and not self._show_hidden:
+        elif self._include_hidden and not self._show_hidden:
             text += " · " + _t("sequences_including_hidden")
         self._label_status.setText(text)
 
@@ -1828,15 +1828,16 @@ class SequencesWidget(QWidget):
         # intern#119: auch ohne Zeile unter der Maus (leere Liste = genau der Fall,
         # in dem man seine frisch importierten Sequenzen sucht).
         # intern#156: im Zustand "alle anzeigen" stattdessen der Rueckweg.
-        # intern#258: in Stufe 3 schaltet der Rechtsklick sie hin und her.
-        if self._show_hidden:
+        # intern#258: in Stufe 3 schaltet der Rechtsklick sie hin und her, auch
+        # nach voruebergehendem Einblenden (Sequenz-Editor nach dem Speichern).
+        if self._include_toggles:
+            shown = self._include_hidden or self._show_hidden
+            act_hidden = menu.addAction(_t(
+                "ctx_hide_unmapped_sequences" if shown else "ctx_show_hidden_sequences"))
+            act_hidden.triggered.connect(lambda *_: self.set_including_hidden(not shown))
+        elif self._show_hidden:
             act_hidden = menu.addAction(_t("ctx_hide_unmapped_sequences"))
             act_hidden.triggered.connect(self.hide_unmapped_sequences)
-        elif self._keep_toggles:
-            keep = self._keep_unmapped
-            act_hidden = menu.addAction(_t(
-                "ctx_hide_unmapped_sequences" if keep else "ctx_show_hidden_sequences"))
-            act_hidden.triggered.connect(lambda *_: self.set_keep_unmapped(not keep))
         else:
             act_hidden = menu.addAction(_t("ctx_show_hidden_sequences"))
             act_hidden.triggered.connect(self.show_hidden_sequences)

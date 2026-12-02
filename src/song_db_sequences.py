@@ -734,7 +734,7 @@ class SequencesMixin:
         where_clauses = []
         params = []
 
-        def red_or(cond):
+        def or_unmapped(cond):
             return f"(max_teaching_order IS NULL OR {cond})" if unmapped_pass else cond
 
         # MS50-Perf: Der teure "welche Sequenz ist mit diesen Baendern tanzbar"-Join
@@ -745,7 +745,7 @@ class SequencesMixin:
         # Datenaenderung (Trigger-Version). Siehe _cover_ids / _ensure_band_scope.
         if bands_filter:
             self._ensure_band_scope(bands_filter, bands_below_filter, cover_max_to)
-            where_clauses.append(red_or("id IN (SELECT id FROM seq_scope)"))
+            where_clauses.append(or_unmapped("id IN (SELECT id FROM seq_scope)"))
 
         if entity_id_filter:
             # enthält-Filter ueber den indizierten sequence_calls-Index: von der
@@ -768,14 +768,14 @@ class SequencesMixin:
             where_clauses.append("max_teaching_order IS NOT NULL")
 
         if max_to_filter is not None:
-            where_clauses.append(red_or(
+            where_clauses.append(or_unmapped(
                 "(max_teaching_order IS NOT NULL AND max_teaching_order <= ?)"))
             params.append(max_to_filter)
 
         # "Nur"-Filter: hoechster Call muss im Ziel-Programm liegen
         # (Untergrenze = Programm-Start, z.B. 50.0 fuer A1)
         if min_to_filter is not None:
-            where_clauses.append(red_or(
+            where_clauses.append(or_unmapped(
                 "(max_teaching_order IS NOT NULL AND max_teaching_order >= ?)"))
             params.append(min_to_filter)
 
