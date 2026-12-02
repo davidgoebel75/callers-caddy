@@ -9,7 +9,7 @@ get_filtered_sequence_ids.
 
 def filter_query_args(*, contains=None, limit=None, only=False, seq_type=None,
                       difficulty=None, tags=None, bands=None,
-                      show_hidden=False) -> dict:
+                      show_hidden=False, keep_unmapped=False) -> dict:
     """Zentrale Ableitung ALLER Filter-Parameter fuer die Sequenz-Abfragen.
 
     contains   = entity_id des Enthaelt-Filters (oder None)
@@ -17,6 +17,10 @@ def filter_query_args(*, contains=None, limit=None, only=False, seq_type=None,
     only       = Nur-Filter angehakt
     bands      = Band-Menge der Tanzprogramm-Wahl (oder None/leer)
     show_hidden = "Auch ausgeblendete Sequenzen anzeigen" (intern#119) aktiv
+    keep_unmapped = Stufe "immer anzeigen" (intern#258): rote Sequenzen kommen
+                 dazu, die Tanzprogramm-Wahl filtert die uebrigen weiter. Limit
+                 und "Nur" lassen rote durch, Enthaelt/Typ/Tags nicht.
+                 show_hidden geht vor (setzt die Wahl ganz aus).
 
     intern#156: Sequenzen ohne Einstufung (mind. ein Call-Text ohne tanzbare
     Zuordnung) haben unbekannten Inhalt und sind standardmaessig aus — auch ohne
@@ -39,7 +43,8 @@ def filter_query_args(*, contains=None, limit=None, only=False, seq_type=None,
         type_filter=seq_type,
         difficulty_filter=difficulty,
         tags_filter=tags,
-        hide_unmapped=not show_hidden,
+        hide_unmapped=not (show_hidden or keep_unmapped),
+        unmapped_pass=keep_unmapped and not show_hidden,
     )
     if show_hidden:
         bands = None

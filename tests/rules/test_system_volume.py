@@ -1,4 +1,5 @@
 """Rule-Aktion "Set System Volume" und Zeitpunkt von "App Started" (intern#222)."""
+import contextlib
 import types
 
 import pytest
@@ -94,7 +95,9 @@ def _start_win(detect, broken=None):
     win = types.SimpleNamespace(
         _auto_detect_location_on_startup=detect,
         rule_engine=types.SimpleNamespace(fire_trigger=fired.append,
-                                          broken_user_rules_path=broken))
+                                          broken_user_rules_path=broken),
+        # intern#258: app_started feuert mit gehaltenem Einblenden
+        sequences_widget=types.SimpleNamespace(holding_hidden=contextlib.nullcontext))
     return main, win, fired
 
 

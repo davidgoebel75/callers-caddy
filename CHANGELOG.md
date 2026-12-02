@@ -6,6 +6,14 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 
 ---
 
+## (Unreleased — seit 2.1.0)
+
+### Verbesserungen
+- **Ausgeblendete Sequenzen: drei Stufen statt Schalter.** Die Einstellung unter Sequenzen heißt jetzt „Ausgeblendete Sequenzen“ und bietet „Nicht anzeigen“, „Beim Start anzeigen“ und „Immer anzeigen“. Bei „Immer anzeigen“ bleiben die roten Sequenzen (mit nicht zugeordneten Call-Texten) dauerhaft in der Liste, auch nach einem Filter-, Tag- oder Programmwechsel. Die Tanzprogramm-Wahl filtert dabei die übrigen Sequenzen weiter, Limit und „Nur“ lassen die roten stehen, „Enthält“, Typ und Tags gelten auch für sie. Die Statuszeile zeigt dann „inkl. ausgeblendeter“. Per Rechtsklick lassen sich die roten bis zum nächsten Start aus- und wieder einblenden. Ein bisher eingeschalteter Schalter wird als „Beim Start anzeigen“ übernommen.
+
+### Fehlerbehebungen
+- **„Ausgeblendete Sequenzen beim Start anzeigen“ wirkt wieder.** Setzte eine Regel mit „App Started“ den Sequenz-Typ oder einen anderen Filter, waren die ausgeblendeten Sequenzen gleich nach dem Start wieder verschwunden. Jetzt beendet erst der erste Filter- oder Programmwechsel danach das Einblenden.
+
 ## 2.1.0 — Square Flow & Beats nach CALLERLAB (2026-12-01)
 
 ### Fehlerbehebungen

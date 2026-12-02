@@ -4,6 +4,7 @@ Enthaelt Sequenz-Ansicht/-Verwaltung, Import- und Editor-Dialoge sowie den
 Call-Mapping-Dialog. Zirkelfrei: keine Rueckbezuege auf main.py.
 """
 
+import contextlib
 import html
 import os
 import random
@@ -1117,6 +1118,14 @@ class SequencesWidget(QWidget):
         # Filter- oder Programmwechsel oder "Nicht zugeordnete Sequenzen ausblenden"
         # hebt das wieder auf.
         self._show_hidden = False
+        # intern#258: Stufe "immer anzeigen". Rote Sequenzen bleiben in der Liste,
+        # die Tanzprogramm-Wahl filtert weiter; Filter- und Programmwechsel
+        # aendern nichts. _keep_toggles: Stufe 3 ist eingestellt, der Rechtsklick
+        # schaltet dann _keep_unmapped bis zum naechsten Start hin und her.
+        self._keep_unmapped = False
+        self._keep_toggles = False
+        # intern#258: Waehrend holding_hidden() beendet ein Wechsel das Aussetzen nicht.
+        self._hold_hidden = False
         # BL-190: Teaching-Order-Grenze des aktuell gewaehlten Tanzprogramms.
         # Steuert nur die Sortierung der Contains-Vorschlaege (Programm-Calls
         # zuerst), kein harter Filter. None = keine Programm-Sortierung.
@@ -1507,7 +1516,8 @@ class SequencesWidget(QWidget):
             return
         _t0 = perf_start()
         self._program_bands = new
-        self._show_hidden = False   # neue Tanzprogramm-Wahl greift wieder
+        if not self._hold_hidden:
+            self._show_hidden = False   # neue Tanzprogramm-Wahl greift wieder
         # MS50: Contains- und Limit-Liste an die neuen Baender knuepfen
         self._rebuild_contains_items()
         self._rebuild_limit_items()
@@ -1518,7 +1528,8 @@ class SequencesWidget(QWidget):
     def _on_filter_changed(self, _idx=None):
         """Filter geaendert: Tabelle neu laden und SequenceView zuruecksetzen."""
         _t0 = perf_start()
-        self._show_hidden = False   # intern#119: Filterwechsel beendet das Aussetzen
+        if not self._hold_hidden:
+            self._show_hidden = False   # intern#119: Filterwechsel beendet das Aussetzen
         self._loaded_count = 0
         self._load_sequences(reset=True)
         _pt = perf_split("SeqFilter._on_filter_changed: load_sequences", _t0)
@@ -1547,6 +1558,31 @@ class SequencesWidget(QWidget):
     def showing_hidden(self) -> bool:
         """intern#205: Ist "Auch ausgeblendete Sequenzen anzeigen" gerade aktiv?"""
         return self._show_hidden
+
+    @property
+    def including_unmapped(self) -> bool:
+        """intern#258: Stufe "immer anzeigen" gerade wirksam?"""
+        return self._keep_unmapped
+
+    def set_keep_unmapped(self, on: bool):
+        """intern#258: Rote Sequenzen dauerhaft in der Liste (Stufe 3) an/aus.
+
+        Einmal eingeschaltet, schaltet der Rechtsklick diesen Zustand hin und
+        her statt des voruebergehenden Aussetzens."""
+        self._keep_unmapped = bool(on)
+        if on:
+            self._keep_toggles = True
+        self._on_filter_changed()
+
+    @contextlib.contextmanager
+    def holding_hidden(self):
+        """intern#258: Filter- und Programmwechsel in diesem Block beenden das
+        Aussetzen nicht (Regeln mit "App Started" gehoeren noch zum Start)."""
+        self._hold_hidden = True
+        try:
+            yield
+        finally:
+            self._hold_hidden = False
 
     def show_hidden_sequences(self):
         """intern#119: Frisch importierte Sequenzen finden.
@@ -1630,6 +1666,7 @@ class SequencesWidget(QWidget):
             tags=self._get_tags_filter(),
             bands=self._program_bands,
             show_hidden=self._show_hidden,
+            keep_unmapped=self._keep_unmapped,
         )
 
     # ---- Daten laden ----
@@ -1740,6 +1777,8 @@ class SequencesWidget(QWidget):
             text = _t("sequences_filtered", filtered=self._total_count, total=total_db)
         if self._show_hidden and self._program_bands:
             text += " · " + _t("sequences_program_selection_suspended")
+        elif self._keep_unmapped and not self._show_hidden:
+            text += " · " + _t("sequences_including_hidden")
         self._label_status.setText(text)
 
     # ---- Lazy Loading ----
@@ -1789,9 +1828,15 @@ class SequencesWidget(QWidget):
         # intern#119: auch ohne Zeile unter der Maus (leere Liste = genau der Fall,
         # in dem man seine frisch importierten Sequenzen sucht).
         # intern#156: im Zustand "alle anzeigen" stattdessen der Rueckweg.
+        # intern#258: in Stufe 3 schaltet der Rechtsklick sie hin und her.
         if self._show_hidden:
             act_hidden = menu.addAction(_t("ctx_hide_unmapped_sequences"))
             act_hidden.triggered.connect(self.hide_unmapped_sequences)
+        elif self._keep_toggles:
+            keep = self._keep_unmapped
+            act_hidden = menu.addAction(_t(
+                "ctx_hide_unmapped_sequences" if keep else "ctx_show_hidden_sequences"))
+            act_hidden.triggered.connect(lambda *_: self.set_keep_unmapped(not keep))
         else:
             act_hidden = menu.addAction(_t("ctx_show_hidden_sequences"))
             act_hidden.triggered.connect(self.show_hidden_sequences)
