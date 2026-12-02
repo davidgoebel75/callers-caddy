@@ -2807,7 +2807,10 @@ class P29MainWindow(QMainWindow):
                     _t("rule.broken_file_msg").replace("{path}", broken))
             self._auto_detect_location_on_startup()
         finally:
-            self.rule_engine.fire_trigger("app_started")
+            # intern#258: Regeln mit "App Started" gehoeren noch zum Start und
+            # beenden das Einblenden nicht, erst der erste Wechsel danach.
+            with self.sequences_widget.holding_hidden():
+                self.rule_engine.fire_trigger("app_started")
 
     def _auto_detect_location_on_startup(self):
         """BL-178: Schlaegt beim Start anhand Wochentag/Uhrzeit eine passende
@@ -2865,13 +2868,14 @@ class P29MainWindow(QMainWindow):
         zweites Mal, und zu diesem Zeitpunkt kann schon Audio laufen.
         """
         self._set_current_location(loc)
-        if self._show_hidden_on_start() and not self.sequences_widget.showing_hidden:
+        if (self._hidden_sequences_mode() == "on_start"
+                and not self.sequences_widget.showing_hidden):
             self.sequences_widget.show_hidden_sequences()
 
-    def _show_hidden_on_start(self) -> bool:
-        """intern#205: Startwert fuer "Auch ausgeblendete Sequenzen anzeigen".
-        Umschalten in der Sitzung aendert ihn nicht."""
-        return self._settings.value("sequences/show_hidden_on_start", False, type=bool)
+    def _hidden_sequences_mode(self) -> str:
+        """intern#258: off | on_start | always. Umschalten in der Sitzung
+        (Rechtsklick) aendert die Einstellung nicht."""
+        return str(ini_keys.get(self._settings, ini_keys.SEQ_HIDDEN_MODE))
 
     def _update_title(self):
         """Aktualisiert die Titelzeile mit Lokation-Info."""
@@ -6544,10 +6548,14 @@ class P29MainWindow(QMainWindow):
         """Initialisiert Sequenzen-Widget beim Startup."""
         _ts0 = perf_start()
         count = self.db.get_sequence_count()
+        mode = self._hidden_sequences_mode()   # intern#205/#258
+        if mode == "always":
+            # auch bei leerer Sammlung: ein spaeterer Import zeigt die roten
+            self.sequences_widget.set_including_hidden(True)
         if count > 0:
-            if self._show_hidden_on_start():   # intern#205
+            if mode == "on_start":
                 self.sequences_widget.show_hidden_sequences()
-            else:
+            elif mode != "always":
                 self.sequences_widget.load_sequences()
             _ts1 = perf_split(f"    _init_sequences.load_sequences ({count})", _ts0)
             print(f"[P28] {count} Sequenzen geladen")
@@ -7328,6 +7336,15 @@ class P29MainWindow(QMainWindow):
         # Tote Einstellung ohne Wirkung (las kein Code): aus Bestands-INIs
         # entfernen, sonst zeigt der Dialog sie als rohes Textfeld.
         self._settings.remove("sequences/auto_sync_program")
+
+        # intern#258: Bool show_hidden_on_start -> drei Stufen (einmalig)
+        old_hidden = self._settings.value("sequences/show_hidden_on_start")
+        if old_hidden is not None:
+            if self._settings.value(ini_keys.SEQ_HIDDEN_MODE) is None:
+                self._settings.setValue(
+                    ini_keys.SEQ_HIDDEN_MODE,
+                    "on_start" if str(old_hidden).lower() == "true" else "off")
+            self._settings.remove("sequences/show_hidden_on_start")
 
         defaults = ini_keys.seed_items()
         for key, value in defaults.items():
