@@ -33,7 +33,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QIcon, QKeySequence, QShortcut, QTextDocument, QPainter, QColor,
-    QBrush, QFont, QTextCharFormat, QTextBlockFormat, QTextCursor,
+    QBrush, QFont, QFontMetricsF, QTextCharFormat, QTextBlockFormat, QTextCursor,
 )
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox,
@@ -146,8 +146,7 @@ class _ReadingBandOverlay(QWidget):
         if (o._band_doc_y is None or not o._reading_band_enabled
                 or not o._lyrics_loaded or o._sync_mode or o._edit_mode):
             return None
-        h = self.height()
-        band_h = max(2, int(h * o._reading_band_height_pct / 100.0))
+        band_h = o._reading_band_px(self.height())
         y = int(o._band_doc_y) - o._browser.verticalScrollBar().value()
         return QRect(0, y - band_h // 2, self.width(), band_h)
 
@@ -4739,6 +4738,7 @@ class LyricsWidget(QWidget):
         if not (self._reading_band_enabled or self._auto_scroll_enabled):
             return
         geom = self._reading_geometry() if self._active_anchors() else None
+        sung_y = None
         # intern#76: Lesebalken folgt dem gesungenen Text (ohne Textsprung-
         # Verschiebung), auch waehrend manuellen Scrollens; gemalt wird relativ
         # zum Scroll-Wert.
@@ -4747,7 +4747,8 @@ class LyricsWidget(QWidget):
             if self._band_countdown_enabled and geom:
                 beats = reading_band_path.beats_until_change(
                     pos, geom["changes"], bpm, self._band_countdown_beats)
-            self._update_reading_band(self._sung_doc_y(pos, dur, geom), beats)
+            sung_y = self._sung_doc_y(pos, dur, geom)
+            self._update_reading_band(sung_y, beats)
 
         if not self._auto_scroll_enabled:
             return
@@ -4766,6 +4767,19 @@ class LyricsWidget(QWidget):
         if geom:
             target = self._sync_scroll_target(pos, dur, max_val, geom)
             snapping = self._interp_snapping
+            if not self._sync_mode:
+                # intern#295: Der vorgezogene Scroll ("Textsprung timen") geht nur
+                # so weit, dass der gesungene Text samt Lesebalken eine Zeile unter
+                # der Oberkante bleibt; den Rest holt er mit dem Abschnittswechsel
+                # nach. Wo der Rest des Abschnitts passt, greift das nicht.
+                if sung_y is None:
+                    sung_y = self._sung_doc_y(pos, dur, geom)
+                limit = int(sung_y - self._top_keep_px())
+                if limit < target:
+                    # Gleitet der Balken zurueck (Wiederholung), zieht der Scroll
+                    # mit; nur Zittern von wenigen Pixeln bremst der Schutz unten.
+                    snapping = snapping or self._scroll_last_val - limit > self._CLAMP_JITTER_PX
+                    target = limit
         else:
             # Ohne Anker proportional, der gesungene Text steht dabei auf der
             # Leseposition (intern#76; vorher lief er oben am Fenster).
@@ -5017,6 +5031,25 @@ class LyricsWidget(QWidget):
     def _read_offset(self) -> int:
         """Leseposition in Pixeln von der Viewport-Oberkante (intern#76)."""
         return int(self._browser.viewport().height() * self._SYNC_ANCHOR_VIEWPORT_FRAC)
+
+    def _reading_band_px(self, viewport_h: int) -> int:
+        """Hoehe des Lesebalkens in Pixeln bei dieser Viewport-Hoehe (intern#76)."""
+        return max(2, int(viewport_h * self._reading_band_height_pct / 100.0))
+
+    # intern#295: Rueckwaertsschritte der Begrenzung bis zu dieser Groesse gelten
+    # als Zittern der Audio-Position und werden wie bisher unterdrueckt.
+    _CLAMP_JITTER_PX = 4
+
+    def _top_keep_px(self) -> float:
+        """intern#295: Mindestabstand von der Viewport-Oberkante bis zum gesungenen
+        Text: eine Textzeile (waechst mit dem Zoom) plus die obere Haelfte des
+        Lesebalkens, ohne Lesebalken die obere Haelfte der gesungenen Zeile."""
+        line = QFontMetricsF(self._browser.font()).lineSpacing()
+        if self._reading_band_enabled:
+            half = self._reading_band_px(self._browser.viewport().height()) // 2
+        else:
+            half = line / 2
+        return line + half
 
     def _sync_scroll_target(self, pos: float, dur: float, max_val: int,
                             geom=None) -> int:
