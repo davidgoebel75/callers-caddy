@@ -6,10 +6,26 @@
 # Merge-Commits sind ausgenommen.
 [ -f "$(git rev-parse --git-path MERGE_HEAD)" ] && exit 0
 
-# Python aus der Projekt-venv, sonst das aus dem PATH
+# Zweige von vor der Pruefung (z. B. alte Worktrees bei absolutem core.hooksPath):
+# ohne Skript gibt es nichts zu pruefen.
+[ -f tools/check_commit_msg.py ] || exit 0
+
+# Python aus der Projekt-venv, sonst das erste aus dem PATH, das wirklich laeuft:
+# Unter Windows liegt ohne Python oft der Store-Alias "python" im PATH, der nur
+# eine Meldung ausgibt und scheitert (Review zu #215). Dann "py" probieren.
+PY=
 if [ -x .venv/Scripts/python.exe ]; then PY=.venv/Scripts/python.exe
 elif [ -x .venv/bin/python ]; then PY=.venv/bin/python
-else PY=python
+else
+    for c in python python3 py; do
+        if command -v "$c" >/dev/null 2>&1 && "$c" -c "" >/dev/null 2>&1; then
+            PY=$c; break
+        fi
+    done
+fi
+if [ -z "$PY" ]; then
+    echo "commit-msg: kein Python gefunden, Message nicht geprueft (die CI prueft sie im PR)." >&2
+    exit 0
 fi
 
 exec "$PY" tools/check_commit_msg.py "$1"

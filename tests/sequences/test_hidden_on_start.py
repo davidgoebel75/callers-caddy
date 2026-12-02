@@ -1,8 +1,8 @@
-"""Startwert fuer "Auch ausgeblendete Sequenzen anzeigen" (intern#205).
+"""Ausgeblendete Sequenzen beim Start (intern#205, drei Stufen seit intern#258).
 
-Die Funktion selbst bleibt wie in intern#119/#156. Neu ist nur der Schluessel
-sequences/show_hidden_on_start: an -> die App startet mit eingeblendeten roten
-Sequenzen. Umschalten in der Sitzung aendert den Startwert nicht.
+sequences/hidden_sequences_mode: off | on_start | always. on_start startet mit
+eingeblendeten roten Sequenzen (wie Rechtsklick), always haelt sie dauerhaft
+in der Liste. Umschalten in der Sitzung aendert die Einstellung nicht.
 """
 import types
 
@@ -12,7 +12,7 @@ from PySide6.QtCore import QSettings, Qt
 SWING_THRU = "call_swing_thru"
 MAPPED = "Swing Thru"
 UNMAPPED = "Heads Frobnicate"           # bewusst ohne Zuordnung
-KEY = "sequences/show_hidden_on_start"
+KEY = "sequences/hidden_sequences_mode"
 
 
 @pytest.fixture
@@ -44,7 +44,7 @@ def _start(db, keep, tmp_path, value=None):
         pull_starts=[])
     win._figures_pull_timer = types.SimpleNamespace(
         start=lambda: win.pull_starts.append(True))
-    win._show_hidden_on_start = lambda: main.P29MainWindow._show_hidden_on_start(win)
+    win._hidden_sequences_mode = lambda: main.P29MainWindow._hidden_sequences_mode(win)
     main.P29MainWindow._init_sequences(win)
     return w, settings, win
 
@@ -76,25 +76,25 @@ def test_standard_aus_rote_sequenz_bleibt_ausgeblendet(db, keep, tmp_path):
 
 
 def test_startwert_an_zeigt_rote_sequenz(db, keep, tmp_path):
-    w, _, _ = _start(db, keep, tmp_path, value=True)
+    w, _, _ = _start(db, keep, tmp_path, value="on_start")
     assert {db.ids["ok"], db.ids["rot"]} <= _ids(w)
 
 
 def test_umschalten_in_der_sitzung_aendert_den_startwert_nicht(db, keep, tmp_path):
-    w, settings, _ = _start(db, keep, tmp_path, value=True)
+    w, settings, _ = _start(db, keep, tmp_path, value="on_start")
     w.hide_unmapped_sequences()
     assert db.ids["rot"] not in _ids(w)
-    assert settings.value(KEY, type=bool) is True
+    assert settings.value(KEY) == "on_start"
 
 
 def test_einstellung_im_dialog_standard_aus(qapp, tmp_path):
     from settings_dialog import SETTINGS_META, _RESTART_KEYS
 
-    assert SETTINGS_META[KEY]["default"] is False
+    assert SETTINGS_META[KEY]["default"] == "off"
     assert KEY in _RESTART_KEYS
 
 
-@pytest.mark.parametrize("value, sichtbar", [(True, True), (False, False)])
+@pytest.mark.parametrize("value, sichtbar", [("on_start", True), ("off", False)])
 def test_bestaetigte_lokation_beim_start_behaelt_den_startwert(
         db, keep, tmp_path, monkeypatch, value, sichtbar):
     """Die Lokation bringt eine andere Tanzprogramm-Wahl mit. Das beendet das
@@ -125,7 +125,7 @@ def test_gleiche_programmwahl_laedt_nicht_ein_zweites_mal(db, keep, tmp_path, mo
     import main
     from PySide6.QtWidgets import QMessageBox
 
-    w, _, win = _start(db, keep, tmp_path, value=True)
+    w, _, win = _start(db, keep, tmp_path, value="on_start")
     calls = []
     real = w.show_hidden_sequences
     monkeypatch.setattr(w, "show_hidden_sequences", lambda: (calls.append(1), real()))
@@ -141,3 +141,73 @@ def test_gleiche_programmwahl_laedt_nicht_ein_zweites_mal(db, keep, tmp_path, mo
 
     assert calls == []
     assert w.showing_hidden and db.ids["rot"] in _ids(w)
+
+
+def test_stufe_immer_zeigt_rote_mit_programmwahl(db, keep, tmp_path):
+    """intern#258 Stufe 3: rote dabei, Programmwahl filtert weiter."""
+    w, _, _ = _start(db, keep, tmp_path, value="always")
+    assert {db.ids["ok"], db.ids["rot"]} <= _ids(w)
+    assert w.including_hidden and not w.showing_hidden
+    w.set_program_bands({10, 20})
+    assert db.ids["rot"] in _ids(w)
+
+
+@pytest.mark.parametrize("value, sichtbar", [("on_start", True), ("off", False),
+                                             ("always", True)])
+def test_app_started_regel_beendet_das_einblenden_nicht(
+        db, keep, tmp_path, value, sichtbar):
+    """intern#258 Punkt 4: Eine Regel mit "App Started" setzt den Typfilter
+    (wie "Sequence set type"); das Einblenden vom Start bleibt. Der erste
+    Wechsel danach beendet es bei Stufe 2."""
+    import main
+
+    w, _, win = _start(db, keep, tmp_path, value=value)
+    win.rule_engine = types.SimpleNamespace(
+        broken_user_rules_path=None,
+        fire_trigger=lambda _t: w.set_type_filter(""))
+    win._auto_detect_location_on_startup = lambda: None
+
+    main.P29MainWindow._finish_startup(win)
+
+    assert (db.ids["rot"] in _ids(w)) is sichtbar
+    w.set_program_bands({10, 20})
+    assert (db.ids["rot"] in _ids(w)) is (value == "always")
+
+
+@pytest.mark.parametrize("alt, neu", [("true", "on_start"), ("false", "off"),
+                                      (None, "off")])
+def test_alter_schalter_wird_einmal_uebernommen(tmp_path, alt, neu):
+    import main
+
+    settings = QSettings(str(tmp_path / "t.ini"), QSettings.IniFormat)
+    if alt is not None:
+        settings.setValue("sequences/show_hidden_on_start", alt)
+    win = types.SimpleNamespace(_settings=settings)
+
+    main.P29MainWindow._write_ini_defaults(win)
+
+    assert settings.value(KEY) == neu
+    assert settings.value("sequences/show_hidden_on_start") is None
+
+
+def test_neue_stufe_wird_nicht_ueberschrieben(tmp_path):
+    import main
+
+    settings = QSettings(str(tmp_path / "t.ini"), QSettings.IniFormat)
+    settings.setValue(KEY, "always")
+    settings.setValue("sequences/show_hidden_on_start", "false")
+    win = types.SimpleNamespace(_settings=settings)
+
+    main.P29MainWindow._write_ini_defaults(win)
+
+    assert settings.value(KEY) == "always"
+
+
+def test_stufe_immer_auch_bei_leerer_sammlung(keep, tmp_path):
+    """Review: Erstinstallation, danach Import - die roten muessen ohne
+    Neustart in der Liste stehen."""
+    from song_db import SongDatabase
+
+    leer = keep(SongDatabase(str(tmp_path / "leer.db")))
+    w, _, _ = _start(leer, keep, tmp_path, value="always")
+    assert w.including_hidden

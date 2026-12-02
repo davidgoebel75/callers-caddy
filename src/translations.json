@@ -9653,15 +9653,30 @@
     "en": "Default state of the \"Only\" checkbox in the sequences window: only sequences whose highest call is within the selected program.",
     "ja": "シーケンス画面の「限定」チェックボックスの初期状態：最上位コールが選択プログラム内にあるシーケンスのみ。"
   },
-  "setting_label_sequences_show_hidden_on_start": {
-    "de": "Ausgeblendete Sequenzen beim Start anzeigen",
-    "en": "Show hidden sequences at startup",
-    "ja": "起動時に非表示のシーケンスも表示"
+  "setting_label_sequences_hidden_sequences_mode": {
+    "de": "Ausgeblendete Sequenzen",
+    "en": "Hidden sequences",
+    "ja": "非表示のシーケンス"
   },
-  "setting_tip_sequences_show_hidden_on_start": {
-    "de": "Startet das Sequenzen-Fenster wie „Auch ausgeblendete Sequenzen anzeigen“: Auch Sequenzen mit nicht zugeordneten Call-Texten (rot) erscheinen, die Tanzprogramm-Wahl ist für die Liste ausgesetzt. Achtung: Darunter können Calls aus anderen Programmen sein, und bei einer Programm-Änderung werden diese Sequenzen nicht automatisch neu eingestuft. Ein Umschalten per Rechtsklick gilt nur bis zum nächsten Start.",
-    "en": "Starts the sequences window as with “Also show hidden sequences”: sequences with unassigned call texts (red) appear too, and the dance program selection is suspended for the list. Note: they may contain calls from other programs, and they are not reclassified automatically when a program changes. Switching via right-click only lasts until the next start.",
-    "ja": "シーケンス画面を「非表示のシーケンスも表示」の状態で起動します。割り当てのないコールテキストを含むシーケンス（赤）も表示され、リストではダンスプログラムの選択が一時停止されます。注意：他のプログラムのコールが含まれる場合があり、プログラムが変更されても自動的に再分類されません。右クリックでの切り替えは次回起動までのみ有効です。"
+  "setting_tip_sequences_hidden_sequences_mode": {
+    "de": "Ausgeblendet sind Sequenzen mit nicht zugeordneten Call-Texten (rot). „Beim Start anzeigen“ startet wie „Auch ausgeblendete Sequenzen anzeigen“: Die Tanzprogramm-Wahl ist für die Liste ausgesetzt, bis zum ersten Filter- oder Programmwechsel. „Immer anzeigen“ nimmt sie dauerhaft in die Liste auf, die Tanzprogramm-Wahl filtert die übrigen weiter. Achtung: Rote Sequenzen können Calls aus anderen Programmen enthalten. Ein Umschalten per Rechtsklick gilt nur bis zum nächsten Start.",
+    "en": "Hidden sequences are those with unassigned call texts (red). “Show at startup” starts as with “Also show hidden sequences”: the dance program selection is suspended for the list until the first filter or program change. “Always show” keeps them in the list permanently, while the dance program selection still filters the others. Note: red sequences may contain calls from other programs. Switching via right-click only lasts until the next start.",
+    "ja": "非表示のシーケンスとは、割り当てのないコールテキストを含むシーケンス（赤）です。「起動時に表示」は「非表示のシーケンスも表示」の状態で起動し、最初のフィルターまたはプログラムの変更までリストのダンスプログラム選択を一時停止します。「常に表示」は赤いシーケンスを常にリストに含め、その他はダンスプログラム選択で引き続き絞り込みます。注意：赤いシーケンスには他のプログラムのコールが含まれる場合があります。右クリックでの切り替えは次回起動までのみ有効です。"
+  },
+  "hidden_sequences_mode_off": {
+    "de": "Nicht anzeigen",
+    "en": "Don't show",
+    "ja": "表示しない"
+  },
+  "hidden_sequences_mode_on_start": {
+    "de": "Beim Start anzeigen",
+    "en": "Show at startup",
+    "ja": "起動時に表示"
+  },
+  "hidden_sequences_mode_always": {
+    "de": "Immer anzeigen",
+    "en": "Always show",
+    "ja": "常に表示"
   },
   "setting_tip_sequences_universal_import_dir": {
     "de": "Wird beim Sequenz-Import als Startordner verwendet.",
@@ -10432,6 +10447,11 @@
     "de": "Tanzprogramm-Wahl hier ausgesetzt",
     "en": "Dance program selection suspended here",
     "ja": "ここではダンスプログラムの選択を一時停止中"
+  },
+  "sequences_including_hidden": {
+    "de": "inkl. ausgeblendeter",
+    "en": "incl. hidden",
+    "ja": "非表示を含む"
   },
   "call_mapping_f_focus": {
     "de": "Call-Texte der Sequenz ({count})",

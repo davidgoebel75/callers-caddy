@@ -44,7 +44,7 @@ _SAAT_VORHER = {
     "lyrics/reading_band_opacity": "30",
     "lyrics/reading_band_countdown": "true",
     "lyrics/reading_band_countdown_beats": "8",
-    "sequences/show_hidden_on_start": "false",
+    "sequences/hidden_sequences_mode": "off",   # intern#258, vorher show_hidden_on_start
     "clock/show_seconds": "false",
     "clock/twelve_hour": "false",
     "clock/show_date": "true",

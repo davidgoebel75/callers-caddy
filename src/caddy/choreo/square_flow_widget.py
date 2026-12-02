@@ -532,7 +532,11 @@ class SquareFlowWidget(QWidget):
         if not self._enabled:
             self._show_message(_t("sf_disabled"))
             return
-        if not self._dirty or self._seq is None:
+        if self._seq is None:
+            # Auch nach dem Wiedereinschalten bei leerer Liste (intern#289)
+            self._show_message(_t("sf_no_sequence"))
+            return
+        if not self._dirty:
             return
         if self._worker is None:
             from caddy.choreo.flow_worker import SquareFlowWorker
@@ -579,6 +583,10 @@ class SquareFlowWidget(QWidget):
             # trotzdem zeigen, er kann noch "ausgeschaltet" sein (Review #209).
             if self._enabled:
                 self._show_result_status()
+                # Call-Zeile (Review #209). Ohne Animation bleibt sie leer wie beim
+                # ersten Ergebnis, dort setzt _do_seek sie nicht (Review #215).
+                if self._tl is not None and not self._tl.empty():
+                    self._set_card(self._card_at(self._beat))
             return
         t0 = perf.perf_start()
         self._result = result
@@ -603,6 +611,7 @@ class SquareFlowWidget(QWidget):
     def _show_message(self, text):
         self._status.setText(text)
         self._call_label.setText("")
+        self._card = None                    # Zeile ist leer: _set_card muss sie neu setzen
         enabled = self._tl is not None and not self._tl.empty()
         for b in (self._btn_restart, self._btn_prev, self._btn_play, self._btn_next):
             b.setEnabled(enabled)

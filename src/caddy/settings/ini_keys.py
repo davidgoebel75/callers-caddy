@@ -31,6 +31,9 @@ CLOCK_TWELVE_HOUR = "clock/twelve_hour"
 CLOCK_SHOW_DATE = "clock/show_date"
 # intern#164: Programm und Beats im Sequenz-Detail: off | inline | below
 SEQ_DETAIL_LABELS = "sequences/detail_labels"
+# intern#258: Ausgeblendete Sequenzen: off | on_start | always
+SEQ_HIDDEN_MODE = "sequences/hidden_sequences_mode"
+SEQ_HIDDEN_MODES = ("off", "on_start", "always")
 # intern#247: Square Flow (Choreo-Engine)
 SQUARE_FLOW_ENABLED = "square_flow/enabled"
 SQUARE_FLOW_FRAME_RATE = "square_flow/frame_rate"
@@ -84,8 +87,9 @@ _ENTRIES = (
     # intern#148: In-Lesebalken Countdown (Beats bis zum Abschnittswechsel)
     _k("lyrics/reading_band_countdown", bool, True, True),
     _k("lyrics/reading_band_countdown_beats", int, 8, True),
-    # intern#205: Startwert "Auch ausgeblendete Sequenzen anzeigen"
-    _k("sequences/show_hidden_on_start", bool, False, True),
+    # intern#258 (vorher #205 als Bool show_hidden_on_start): Ausgeblendete
+    # Sequenzen off | on_start | always
+    _k(SEQ_HIDDEN_MODE, str, "off", True),
     # intern#164: Etiketten im Sequenz-Detail (nur Rechtsklick, nicht im Dialog;
     # erst beim Umschalten geschrieben): off | inline | below
     _k(SEQ_DETAIL_LABELS, str, "inline"),

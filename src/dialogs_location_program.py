@@ -388,7 +388,7 @@ class DeduplicationDialog(QDialog):
     def __init__(self, db, parent=None):
         super().__init__(parent)
         self.db = db
-        self._deleted = 0
+        self._deleted_ids = []
         self.setWindowTitle(_t("dedup_title"))
         self.setMinimumWidth(420)
         self.setModal(True)
@@ -454,15 +454,20 @@ class DeduplicationDialog(QDialog):
         if reply != QMessageBox.Ok:
             return
 
-        self._deleted = self.db.remove_duplicate_sequences()
+        deleted_ids = self.db.remove_duplicate_sequences()
+        self._deleted_ids.extend(deleted_ids)
         QMessageBox.information(
             self, _t("dedup_title"),
-            _t("dedup_done", deleted=self._deleted)
+            _t("dedup_done", deleted=len(deleted_ids))
         )
         self._refresh_stats()
 
     def deleted_count(self) -> int:
-        return self._deleted
+        return len(self._deleted_ids)
+
+    def deleted_ids(self) -> list[int]:
+        """IDs aller in diesem Dialog geloeschten Sequenzen."""
+        return list(self._deleted_ids)
 
 
 class _ImportGenreDialog(QDialog):

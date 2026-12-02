@@ -4,6 +4,7 @@ Enthaelt Sequenz-Ansicht/-Verwaltung, Import- und Editor-Dialoge sowie den
 Call-Mapping-Dialog. Zirkelfrei: keine Rueckbezuege auf main.py.
 """
 
+import contextlib
 import html
 import os
 import random
@@ -689,6 +690,9 @@ class SequenceViewWidget(QWidget):
         if not self._seq_ids:
             self._clear_content()
             return
+        # Mit gezeigter Sequenz sind die Knoepfe frei, auf jedem Weg aus dem leeren
+        # Detail (z. B. sync_pool + Zufallssprung per Regel, intern#289)
+        self._set_actions_enabled(True)
         seq_id = self._seq_ids[self._current_idx]
         # intern#247: Square-Flow-Ergebnis gehoert zur vorigen Sequenz
         self._flow, self._flow_line = None, -1
@@ -984,31 +988,45 @@ class SequenceViewWidget(QWidget):
         """Eine geloeschte Sequenz austragen, siehe remove_ids_after_delete."""
         self.remove_ids_after_delete([seq_id])
 
-    def remove_ids_after_delete(self, seq_ids):
+    def remove_ids_after_delete(self, seq_ids, list_ids=None):
         """Wird vom Hauptfenster aufgerufen, nachdem Sequenzen geloescht wurden.
 
         War die gezeigte dabei, springt das Detail zur naechsten verbliebenen
         (am Ende zur vorigen) und meldet den Wechsel einmal. Sonst bleibt die
         gezeigte Sequenz stehen, nur Index und Positionsanzeige ruecken nach;
         kein Wechsel, also keine Meldung (intern#281).
+
+        list_ids: die Sequenzliste nach dem Loeschen, als Liste oder als
+        Callable, das sie liefert. Bleibt vom Detail nichts uebrig, die Liste
+        hat aber Treffer (z. B. letzte Sequenz eines Typs geloescht, der
+        Typfilter faellt auf "Alle" zurueck), zeigt das Detail die Liste ab der
+        ersten Sequenz (Entscheidung David, Review zu #213). Das Callable wird
+        nur in diesem Leer-Fall gerufen: Die Abfrage kostet auf grossen DBs
+        rund 20 ms im Hauptthread (Review zu #215).
         """
-        geloescht = set(seq_ids) & set(self._seq_ids)
-        if not geloescht:
+        deleted = set(seq_ids) & set(self._seq_ids)
+        if not deleted:
             return
-        gezeigt = self.current_sequence_id()
+        shown = self.current_sequence_id()
         # Verbliebene vor der gezeigten Position = Index der naechsten verbliebenen
-        davor = sum(1 for sid in self._seq_ids[:self._current_idx]
-                    if sid not in geloescht)
-        self._seq_ids = [sid for sid in self._seq_ids if sid not in geloescht]
+        kept_before = sum(1 for sid in self._seq_ids[:self._current_idx]
+                          if sid not in deleted)
+        self._seq_ids = [sid for sid in self._seq_ids if sid not in deleted]
         if not self._seq_ids:
+            if callable(list_ids):
+                list_ids = list_ids()
+            fallback = [sid for sid in (list_ids or ()) if sid not in deleted]
+            if fallback:
+                self.set_sequence(self._db, fallback, 0)   # meldet den Wechsel einmal
+                return
             self._current_idx = 0
             self._show_empty()
             return
-        if gezeigt is not None and gezeigt not in geloescht:
-            self._current_idx = self._seq_ids.index(gezeigt)
+        if shown is not None and shown not in deleted:
+            self._current_idx = self._seq_ids.index(shown)
             self._update_nav()
             return
-        self._current_idx = min(davor, len(self._seq_ids) - 1)
+        self._current_idx = min(kept_before, len(self._seq_ids) - 1)
         self._update_content()
         # intern#275: Square Flow und Lyric-Feld folgen der neu gezeigten Sequenz
         self._notify_current_sequence_changed()
@@ -1100,6 +1118,14 @@ class SequencesWidget(QWidget):
         # Filter- oder Programmwechsel oder "Nicht zugeordnete Sequenzen ausblenden"
         # hebt das wieder auf.
         self._show_hidden = False
+        # intern#258: Stufe "immer anzeigen". Rote Sequenzen bleiben in der Liste,
+        # die Tanzprogramm-Wahl filtert weiter; Filter- und Programmwechsel
+        # aendern nichts. _include_toggles: Stufe 3 ist eingestellt, der Rechtsklick
+        # schaltet dann _include_hidden bis zum naechsten Start hin und her.
+        self._include_hidden = False
+        self._include_toggles = False
+        # intern#258: Waehrend holding_hidden() beendet ein Wechsel das Aussetzen nicht.
+        self._hold_hidden = False
         # BL-190: Teaching-Order-Grenze des aktuell gewaehlten Tanzprogramms.
         # Steuert nur die Sortierung der Contains-Vorschlaege (Programm-Calls
         # zuerst), kein harter Filter. None = keine Programm-Sortierung.
@@ -1490,7 +1516,8 @@ class SequencesWidget(QWidget):
             return
         _t0 = perf_start()
         self._program_bands = new
-        self._show_hidden = False   # neue Tanzprogramm-Wahl greift wieder
+        if not self._hold_hidden:
+            self._show_hidden = False   # neue Tanzprogramm-Wahl greift wieder
         # MS50: Contains- und Limit-Liste an die neuen Baender knuepfen
         self._rebuild_contains_items()
         self._rebuild_limit_items()
@@ -1501,7 +1528,8 @@ class SequencesWidget(QWidget):
     def _on_filter_changed(self, _idx=None):
         """Filter geaendert: Tabelle neu laden und SequenceView zuruecksetzen."""
         _t0 = perf_start()
-        self._show_hidden = False   # intern#119: Filterwechsel beendet das Aussetzen
+        if not self._hold_hidden:
+            self._show_hidden = False   # intern#119: Filterwechsel beendet das Aussetzen
         self._loaded_count = 0
         self._load_sequences(reset=True)
         _pt = perf_split("SeqFilter._on_filter_changed: load_sequences", _t0)
@@ -1530,6 +1558,31 @@ class SequencesWidget(QWidget):
     def showing_hidden(self) -> bool:
         """intern#205: Ist "Auch ausgeblendete Sequenzen anzeigen" gerade aktiv?"""
         return self._show_hidden
+
+    @property
+    def including_hidden(self) -> bool:
+        """intern#258: Stufe "immer anzeigen" gerade wirksam?"""
+        return self._include_hidden
+
+    def set_including_hidden(self, on: bool):
+        """intern#258: Rote Sequenzen dauerhaft in der Liste (Stufe 3) an/aus.
+
+        Einmal eingeschaltet, schaltet der Rechtsklick diesen Zustand hin und
+        her statt des voruebergehenden Aussetzens."""
+        self._include_hidden = bool(on)
+        if on:
+            self._include_toggles = True
+        self._on_filter_changed()
+
+    @contextlib.contextmanager
+    def holding_hidden(self):
+        """intern#258: Filter- und Programmwechsel in diesem Block beenden das
+        Aussetzen nicht (Regeln mit "App Started" gehoeren noch zum Start)."""
+        self._hold_hidden = True
+        try:
+            yield
+        finally:
+            self._hold_hidden = False
 
     def show_hidden_sequences(self):
         """intern#119: Frisch importierte Sequenzen finden.
@@ -1613,6 +1666,7 @@ class SequencesWidget(QWidget):
             tags=self._get_tags_filter(),
             bands=self._program_bands,
             show_hidden=self._show_hidden,
+            include_hidden=self._include_hidden,
         )
 
     # ---- Daten laden ----
@@ -1723,6 +1777,8 @@ class SequencesWidget(QWidget):
             text = _t("sequences_filtered", filtered=self._total_count, total=total_db)
         if self._show_hidden and self._program_bands:
             text += " · " + _t("sequences_program_selection_suspended")
+        elif self._include_hidden and not self._show_hidden:
+            text += " · " + _t("sequences_including_hidden")
         self._label_status.setText(text)
 
     # ---- Lazy Loading ----
@@ -1772,7 +1828,14 @@ class SequencesWidget(QWidget):
         # intern#119: auch ohne Zeile unter der Maus (leere Liste = genau der Fall,
         # in dem man seine frisch importierten Sequenzen sucht).
         # intern#156: im Zustand "alle anzeigen" stattdessen der Rueckweg.
-        if self._show_hidden:
+        # intern#258: in Stufe 3 schaltet der Rechtsklick sie hin und her, auch
+        # nach voruebergehendem Einblenden (Sequenz-Editor nach dem Speichern).
+        if self._include_toggles:
+            shown = self._include_hidden or self._show_hidden
+            act_hidden = menu.addAction(_t(
+                "ctx_hide_unmapped_sequences" if shown else "ctx_show_hidden_sequences"))
+            act_hidden.triggered.connect(lambda *_: self.set_including_hidden(not shown))
+        elif self._show_hidden:
             act_hidden = menu.addAction(_t("ctx_hide_unmapped_sequences"))
             act_hidden.triggered.connect(self.hide_unmapped_sequences)
         else:

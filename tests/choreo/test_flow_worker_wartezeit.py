@@ -200,3 +200,31 @@ def test_ausschalten_in_der_wartezeit_rechnet_nicht(qapp, monkeypatch, keep):
     _spin(qapp, lambda: got)
     widget.shutdown()
     assert [c for c, _ in runs] == [CALLS_A]
+
+
+# --- intern#289: cancel() verwirft den wartenden Auftrag und weckt den Worker ---
+
+def test_abbrechen_verwirft_den_eingereihten_auftrag(monkeypatch):
+    """Ohne `_job = None` holte der Worker den Auftrag noch ab und lieferte einen
+    Speicher-Treffer trotz Abbruch."""
+    w, _runs, _got = _worker(monkeypatch, 5.0)
+    with w._cond:                        # Auftrag einreihen, ohne den Thread zu starten
+        w._job = (1, CALLS_A, TYPE, None, True)
+    w.cancel()
+    assert w._job is None
+
+
+def test_abbrechen_weckt_den_wartenden_worker(monkeypatch):
+    """Ohne notify() wartete der Worker die ganze Wartezeit ab."""
+    import threading
+
+    w, _runs, _got = _worker(monkeypatch, 5.0)
+    ergebnis = []
+    t = threading.Thread(target=lambda: ergebnis.append(w._superseded(5.0)))
+    t.start()
+    time.sleep(0.05)                     # Worker steht in der Wartezeit
+    t0 = time.perf_counter()
+    w.cancel()
+    t.join(2.0)
+    assert ergebnis == [True]
+    assert time.perf_counter() - t0 < 1.0

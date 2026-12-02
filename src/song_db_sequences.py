@@ -715,7 +715,8 @@ class SequencesMixin:
                               bands_filter=None,
                               bands_below_filter=None,
                               cover_max_to: float = None,
-                              hide_unmapped: bool = False) -> tuple:
+                              hide_unmapped: bool = False,
+                              unmapped_pass: bool = False) -> tuple:
         """Hilfsmethode: baut WHERE-Clause + params fuer Sequenz-Abfragen.
 
         bands_filter: iterable von Programm-Baendern (Ganzzahlen). Wenn gesetzt,
@@ -723,11 +724,18 @@ class SequencesMixin:
         Sequenzen, deren gemappte Figuren ALLE in einem der Baender liegen und die
         mind. eine erkannte Figur haben. Aggregiert pro Figur (Mehrfachnennung).
 
+        unmapped_pass (intern#258, Stufe "immer anzeigen"): Sequenzen ohne
+        Einstufung (max_teaching_order NULL) kommen an Band-, Limit- und
+        Nur-Filter vorbei. Enthaelt, Typ, Schwierigkeit und Tags gelten weiter.
+
         Returns:
             (where_sql, params)
         """
         where_clauses = []
         params = []
+
+        def or_unmapped(cond):
+            return f"(max_teaching_order IS NULL OR {cond})" if unmapped_pass else cond
 
         # MS50-Perf: Der teure "welche Sequenz ist mit diesen Baendern tanzbar"-Join
         # wird NICHT mehr je Query neu gerechnet. Stattdessen materialisiert
@@ -737,7 +745,7 @@ class SequencesMixin:
         # Datenaenderung (Trigger-Version). Siehe _cover_ids / _ensure_band_scope.
         if bands_filter:
             self._ensure_band_scope(bands_filter, bands_below_filter, cover_max_to)
-            where_clauses.append("id IN (SELECT id FROM seq_scope)")
+            where_clauses.append(or_unmapped("id IN (SELECT id FROM seq_scope)"))
 
         if entity_id_filter:
             # enthält-Filter ueber den indizierten sequence_calls-Index: von der
@@ -760,17 +768,15 @@ class SequencesMixin:
             where_clauses.append("max_teaching_order IS NOT NULL")
 
         if max_to_filter is not None:
-            where_clauses.append(
-                "max_teaching_order IS NOT NULL AND max_teaching_order <= ?"
-            )
+            where_clauses.append(or_unmapped(
+                "(max_teaching_order IS NOT NULL AND max_teaching_order <= ?)"))
             params.append(max_to_filter)
 
         # "Nur"-Filter: hoechster Call muss im Ziel-Programm liegen
         # (Untergrenze = Programm-Start, z.B. 50.0 fuer A1)
         if min_to_filter is not None:
-            where_clauses.append(
-                "max_teaching_order IS NOT NULL AND max_teaching_order >= ?"
-            )
+            where_clauses.append(or_unmapped(
+                "(max_teaching_order IS NOT NULL AND max_teaching_order >= ?)"))
             params.append(min_to_filter)
 
         if type_filter:
@@ -799,7 +805,8 @@ class SequencesMixin:
                                bands_filter=None,
                                bands_below_filter=None,
                                cover_max_to: float = None,
-                               hide_unmapped: bool = False) -> list[tuple]:
+                               hide_unmapped: bool = False,
+                               unmapped_pass: bool = False) -> list[tuple]:
         """Gibt gefilterte Sequenzen zurueck (Lazy Loading).
 
         Returns:
@@ -809,7 +816,8 @@ class SequencesMixin:
         where_sql, params = self._build_sequence_where(
             entity_id_filter, max_to_filter, type_filter, difficulty_filter,
             min_to_filter, tags_filter, bands_filter, bands_below_filter,
-            cover_max_to=cover_max_to, hide_unmapped=hide_unmapped)
+            cover_max_to=cover_max_to, hide_unmapped=hide_unmapped,
+            unmapped_pass=unmapped_pass)
 
         sql = f"""SELECT id, field_1, field_2, field_3, field_4, field_5,
                          field_6, field_7, field_8, field_9, field_10,
@@ -831,12 +839,14 @@ class SequencesMixin:
                            bands_filter=None,
                            bands_below_filter=None,
                            cover_max_to: float = None,
-                           hide_unmapped: bool = False) -> int:
+                           hide_unmapped: bool = False,
+                           unmapped_pass: bool = False) -> int:
         """Gibt die Anzahl gefilterter Sequenzen zurueck."""
         where_sql, params = self._build_sequence_where(
             entity_id_filter, max_to_filter, type_filter, difficulty_filter,
             min_to_filter, tags_filter, bands_filter, bands_below_filter,
-            cover_max_to=cover_max_to, hide_unmapped=hide_unmapped)
+            cover_max_to=cover_max_to, hide_unmapped=hide_unmapped,
+            unmapped_pass=unmapped_pass)
         sql = f"SELECT COUNT(*) FROM sequences {where_sql}"
         cur = self._conn.execute(sql, params)
         return cur.fetchone()[0]
@@ -850,12 +860,14 @@ class SequencesMixin:
                                    bands_filter=None,
                                    bands_below_filter=None,
                                    cover_max_to: float = None,
-                                   hide_unmapped: bool = False) -> list:
+                                   hide_unmapped: bool = False,
+                                   unmapped_pass: bool = False) -> list:
         """Gibt alle IDs gefilterter Sequenzen zurueck (fuer Navigation im Detail-Dialog)."""
         where_sql, params = self._build_sequence_where(
             entity_id_filter, max_to_filter, type_filter, difficulty_filter,
             min_to_filter, tags_filter, bands_filter, bands_below_filter,
-            cover_max_to=cover_max_to, hide_unmapped=hide_unmapped)
+            cover_max_to=cover_max_to, hide_unmapped=hide_unmapped,
+            unmapped_pass=unmapped_pass)
         sql = f"SELECT id FROM sequences {where_sql} ORDER BY id"
         cur = self._conn.execute(sql, params)
         return [row[0] for row in cur.fetchall()]
@@ -1462,31 +1474,35 @@ class SequencesMixin:
         self._conn.commit()
         return deleted
 
-    def remove_duplicate_sequences(self) -> int:
+    def remove_duplicate_sequences(self) -> list[int]:
         """Loescht exakte Sequenz-Duplikate, behaelt den aeltesten Eintrag (MIN id).
 
         Fuehrt anschliessend VACUUM aus um den Speicherplatz freizugeben.
 
         Returns:
-            Anzahl geloeschter Zeilen
+            IDs der geloeschten Sequenzen (das Sequenz-Detail braucht sie,
+            Review zu PR #213 / intern#288)
         """
-        # Index-Kinder der zu loeschenden Sequenzen zuerst entfernen (FK).
-        self._conn.execute("""
-            DELETE FROM sequence_calls
-            WHERE sequence_id NOT IN (
-                SELECT MIN(id) FROM sequences GROUP BY calls_json
-            )
-        """)
-        cur = self._conn.execute("""
-            DELETE FROM sequences
+        deleted_ids = [row[0] for row in self._conn.execute("""
+            SELECT id FROM sequences
             WHERE id NOT IN (
                 SELECT MIN(id) FROM sequences GROUP BY calls_json
             )
-        """)
-        deleted = cur.rowcount
+        """)]
+        # Mit den gelesenen IDs loeschen statt die Unterabfrage zweimal neu zu
+        # rechnen (gut 100 ms je Lauf auf grossen DBs, Review zu #215).
+        # Bloecke unter SQLites Platzhalter-Grenze, eine Transaktion.
+        for start in range(0, len(deleted_ids), 500):
+            chunk = deleted_ids[start:start + 500]
+            placeholders = ",".join("?" * len(chunk))
+            # Index-Kinder zuerst (FK)
+            self._conn.execute(
+                f"DELETE FROM sequence_calls WHERE sequence_id IN ({placeholders})", chunk)
+            self._conn.execute(
+                f"DELETE FROM sequences WHERE id IN ({placeholders})", chunk)
         self._conn.commit()
         self._conn.execute("VACUUM")
-        return deleted
+        return deleted_ids
 
     def get_all_call_texts_with_mapping(self) -> list[tuple]:
         """Gibt alle Call-Texte aus Sequenzen mit Haeufigkeit und aktuellem Mapping.

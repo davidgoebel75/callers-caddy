@@ -4,7 +4,6 @@
 - Beim Beenden: Pull-Takt aus, Prefetch-Worker vor db.close() beenden.
 - Figuren aus dem Worker landen ausdruecklich in der Warteschlange des Hauptthreads.
 """
-import inspect
 from types import SimpleNamespace
 
 import main
@@ -37,19 +36,18 @@ def test_ohne_musik_wird_gezogen():
     assert f.pulls == 1
 
 
-def test_beenden_in_der_richtigen_reihenfolge():
-    src = inspect.getsource(W.closeEvent)
+def test_beenden_in_der_richtigen_reihenfolge(quelltext):
+    src = quelltext(W.closeEvent)
     i_timer = src.index("_figures_pull_timer.stop()")
     i_prefetch = src.index("_seq_prefetch.shutdown()")
     i_close = src.index("self.db.close()")
     assert i_timer < i_prefetch < i_close
 
 
-def test_figuren_signal_ausdruecklich_in_die_warteschlange():
-    src = inspect.getsource(W)
-    assert "figures_ready.connect(self._on_seq_figures_ready" in src
-    i = src.index("figures_ready.connect(self._on_seq_figures_ready")
-    assert "Qt.QueuedConnection" in src[i:i + 160]
+def test_figuren_signal_ausdruecklich_in_die_warteschlange(quelltext):
+    src = quelltext(W)
+    assert quelltext.code("self._seq_prefetch.figures_ready.connect("
+                          "self._on_seq_figures_ready, Qt.QueuedConnection)") in src
 
 
 def test_figuren_uebernahme_ruft_die_db():
@@ -60,12 +58,11 @@ def test_figuren_uebernahme_ruft_die_db():
     assert got == [(7, {"x": 1})]
 
 
-def test_takt_ist_mit_dem_pull_verbunden():
-    src = inspect.getsource(W)
-    assert "self._figures_pull_timer.timeout.connect(self._pull_figures)" in src
+def test_takt_ist_mit_dem_pull_verbunden(quelltext):
+    src = quelltext(W)
+    assert quelltext.code("self._figures_pull_timer.timeout.connect(self._pull_figures)") in src
 
 
-def test_worker_fragt_vor_dem_aufbau_nach_der_wiedergabe():
-    src = " ".join(inspect.getsource(W).split())
-    assert ("self.db.open_worker_connection, parent=self, "
-            "may_build=lambda: not self.engine.is_playing())") in src
+def test_worker_fragt_vor_dem_aufbau_nach_der_wiedergabe(quelltext):
+    src = quelltext(W)
+    assert "self.db.open_worker_connection, parent=self, "            "may_build=lambda: not self.engine.is_playing())" in src

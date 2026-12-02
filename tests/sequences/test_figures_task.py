@@ -249,3 +249,38 @@ def test_nach_shutdown_kein_detail_signal(db, qapp, monkeypatch):
     worker.shutdown(wait=2.0)
     _wait(qapp, lambda: False, timeout=0.3)
     assert got == []
+
+
+# --- intern#289: Nacharbeiten aus dem Review zu #207 --------------------------
+
+def test_nach_shutdown_startet_kein_thread_mehr(db, qapp):
+    """Spaeter Auftrag nach shutdown() bei gescheiterter Verbindung: kein Thread."""
+    versuche = []
+
+    def oeffnen():
+        versuche.append(1)
+        raise OSError("gesperrt")
+
+    worker = SequencePrefetchWorker(oeffnen)
+    worker.request_figures()
+    assert _wait(qapp, lambda: not worker.figures_pending() and worker._thread is None)
+    worker.shutdown()
+    worker.request_details(1, db.ids)
+    worker.request_figures()
+    assert worker._thread is None
+    assert len(versuche) == 1
+
+
+def test_dauerhaft_kaputte_verbindung_meldet_nur_einmal(db, qapp, capsys):
+    def oeffnen():
+        raise OSError("gesperrt")
+
+    worker = SequencePrefetchWorker(oeffnen)
+    try:
+        for _ in range(3):                             # drei Pulls hintereinander
+            worker.request_figures()
+            assert _wait(qapp, lambda: not worker.figures_pending()
+                         and worker._thread is None)
+    finally:
+        worker.shutdown()
+    assert capsys.readouterr().out.count("Verbindung fehlgeschlagen") == 1

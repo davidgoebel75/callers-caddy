@@ -111,3 +111,23 @@ def _no_modal_dialog(monkeypatch):
     for name in ("exec", "information", "warning", "question", "critical"):
         monkeypatch.setattr(QMessageBox, name, _blocked(f"QMessageBox.{name}"))
     monkeypatch.setattr(QDialog, "exec", _blocked("QDialog.exec"))
+
+
+@pytest.fixture
+def quelltext():
+    """Verdrahtungswachen (intern#289): Quelltext ueber den AST normiert, damit
+    Umbrueche, Zeilenfortsetzungen, Leerraum und Anfuehrungszeichen keine Rolle
+    spielen. quelltext(obj) -> normierter Quelltext; quelltext.code(text) normiert
+    einen erwarteten Ausschnitt (Anweisung oder Ausdruck) auf dieselbe Form."""
+    import ast
+    import inspect
+    import textwrap
+
+    def normiert(obj):
+        return ast.unparse(ast.parse(textwrap.dedent(inspect.getsource(obj))))
+
+    def code(text):
+        return ast.unparse(ast.parse(textwrap.dedent(text)))
+
+    normiert.code = code
+    return normiert

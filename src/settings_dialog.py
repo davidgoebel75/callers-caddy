@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QSettings
 
 import program_selection
+from caddy.settings import ini_keys
 from i18n import _t
 from ui_helpers import tinted_icon
 
@@ -76,10 +77,10 @@ _RESTART_KEYS = {
     "audio/mmcss_priority",
     "audio/wasapi_exclusive",
     "audio/log_underflows",
-    # Beide werden nur beim Aufbau des jeweiligen Widgets gelesen:
+    # Werden nur beim Aufbau des jeweiligen Widgets gelesen:
     "sort/default_mode",
     "sequences/only_program_default",
-    "sequences/show_hidden_on_start",
+    "sequences/hidden_sequences_mode",
 }
 
 # ---------------------------------------------------------------------------
@@ -314,15 +315,18 @@ SETTINGS_META: dict[str, dict] = {
         "tooltip": "Voreinstellung der \"Nur\"-Checkbox im Sequenzen-Fenster: nur Sequenzen, deren höchster Call im gewählten Programm liegt.",
         "requires_restart": True,
     },
-    "sequences/show_hidden_on_start": {
-        "label": "Ausgeblendete Sequenzen beim Start anzeigen",
-        "widget": "checkbox",
-        "default": False,
-        "tooltip": ("Startet das Sequenzen-Fenster wie „Auch ausgeblendete Sequenzen anzeigen“: "
-                    "Auch Sequenzen mit nicht zugeordneten Call-Texten (rot) erscheinen, die "
-                    "Tanzprogramm-Wahl ist für die Liste ausgesetzt. Achtung: Darunter können Calls "
-                    "aus anderen Programmen sein, und bei einer Programm-Änderung werden diese "
-                    "Sequenzen nicht automatisch neu eingestuft. Ein Umschalten per Rechtsklick "
+    # intern#258: drei Stufen statt Checkbox (Texte: translations.json)
+    "sequences/hidden_sequences_mode": {
+        "label": "Ausgeblendete Sequenzen",
+        "widget": "combobox",
+        "choices": [],          # zur Laufzeit (i18n) befuellt
+        "default": "off",
+        "tooltip": ("Ausgeblendet sind Sequenzen mit nicht zugeordneten Call-Texten (rot). "
+                    "„Beim Start anzeigen“ startet wie „Auch ausgeblendete Sequenzen anzeigen“: "
+                    "Die Tanzprogramm-Wahl ist für die Liste ausgesetzt, bis zum ersten Filter- "
+                    "oder Programmwechsel. „Immer anzeigen“ nimmt sie dauerhaft in die Liste auf, "
+                    "die Tanzprogramm-Wahl filtert die übrigen weiter. Achtung: Rote Sequenzen "
+                    "können Calls aus anderen Programmen enthalten. Ein Umschalten per Rechtsklick "
                     "gilt nur bis zum nächsten Start."),
         "requires_restart": True,
     },
@@ -863,6 +867,9 @@ class _SettingRow:
             elif self.full_key == "lyrics/dynamic_invert_mode":
                 choices = [(m, _t(f"dynamic_invert_opt_{m.lower()}"))
                            for m in ("HHSS", "HSSH", "HSHS")]
+            elif self.full_key == "sequences/hidden_sequences_mode":
+                choices = [(m, _t(f"hidden_sequences_mode_{m}"))
+                           for m in ini_keys.SEQ_HIDDEN_MODES]
             elif self.full_key == "notes/insert_position":
                 choices = [
                     ("top",    _t("note.btn_pos_top")),
