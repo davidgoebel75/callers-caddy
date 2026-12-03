@@ -1144,7 +1144,7 @@ class SequencesWidget(QWidget):
 
     # intern#186: Unter dieser Breite legt sich die ausgeklappte Filterspalte
     # ueber die Liste statt daneben (11-Zoll-Convertible, Dock schmal).
-    _PANEL_WIDTH = 230
+    _PANEL_WIDTH = 270
     _OVERLAY_BELOW = 560
 
     def _build_ui(self):
@@ -1180,6 +1180,14 @@ class SequencesWidget(QWidget):
         self._label_filter_title.setStyleSheet("font-weight: bold;")
         top.addWidget(self._label_filter_title)
         top.addStretch()
+        self._link_color = (self._skin_mgr.color("focus_border", "#8f8cc9")
+                            if self._skin_mgr else "#8f8cc9")
+        self._reset_all = QLabel(
+            f'<a href="#" style="color: {self._link_color};">{_t("seq_filter_reset_all")}</a>')
+        self._reset_all.setToolTip(_t("seq_filter_reset_all_tooltip"))
+        self._reset_all.linkActivated.connect(lambda _href: self.reset_filters())
+        self._reset_all.setVisible(False)
+        top.addWidget(self._reset_all)
         self._btn_panel_collapse = QToolButton()
         self._btn_panel_collapse.setAutoRaise(True)
         self._btn_panel_collapse.setToolTip(_t("seq_filter_collapse_tooltip"))
@@ -1214,6 +1222,7 @@ class SequencesWidget(QWidget):
         self._combo_limit.currentIndexChanged.connect(self._on_limit_changed)
         install_combo_click_to_open(self._combo_limit)
         self._setup_search_combo(self._combo_limit)
+        self._fit_combo_to_panel(self._combo_limit)
         panel.addWidget(self._combo_limit)
 
         # "Nur"-Checkbox: hoechster Call muss im Programm des Limits liegen
@@ -1242,10 +1251,13 @@ class SequencesWidget(QWidget):
         install_combo_click_to_open(self._combo_contains)
         # BL-190: Substring-Suche (nicht nur Wortanfang) + Clear-Button (x).
         self._setup_search_combo(self._combo_contains)
+        self._fit_combo_to_panel(self._combo_contains)
         self._combo_contains.lineEdit().setPlaceholderText(_t("seq_contains_add_placeholder"))
         panel.addWidget(self._combo_contains)
+        self._chip_bg = (self._skin_mgr.color("muted_bg", "#424242")
+                         if self._skin_mgr else "#424242")
         self._contains_rows = QVBoxLayout()
-        self._contains_rows.setSpacing(0)
+        self._contains_rows.setSpacing(3)
         panel.addLayout(self._contains_rows)
         self._contains_mode = QWidget()
         self._contains_mode.setToolTip(_t("seq_contains_mode_tooltip"))
@@ -1273,7 +1285,7 @@ class SequencesWidget(QWidget):
         self._list_tags = ValueList()
         self._tags_header = self._add_value_section(
             panel, _t("label_tags"), self._list_tags)
-        self._list_type = ValueList()
+        self._list_type = ValueList(single=True)
         self._add_value_section(panel, _t("label_type"), self._list_type)
         panel.addStretch(1)
 
@@ -1302,6 +1314,9 @@ class SequencesWidget(QWidget):
         header.sectionClicked.connect(self._on_header_clicked)
         # BL-166: STRG + Mausrad zoomt (intern#186: einziger Zoom-Weg)
         install_ctrl_wheel_zoom(self._table, self._on_zoom_in, self._on_zoom_out)
+        zoom_reset = QShortcut(QKeySequence("Ctrl+0"), self._table)
+        zoom_reset.setContext(Qt.WidgetWithChildrenShortcut)
+        zoom_reset.activated.connect(lambda: self.set_zoom(100))
         self._table.setColumnHidden(1, True)   # Level: nur intern
         self._table.verticalHeader().setVisible(False)
         self._table.verticalScrollBar().valueChanged.connect(self._on_scroll)
@@ -1352,6 +1367,14 @@ class SequencesWidget(QWidget):
         self._label_status.setStyleSheet(f"font-size: 11px; color: {dim};")
         bar.addWidget(self._label_status, 1)
 
+        # Zoom (Strg+Mausrad): nur sichtbar, wenn nicht 100 %; Klick = 100 %
+        self._btn_zoom_reset = QToolButton()
+        self._btn_zoom_reset.setAutoRaise(True)
+        self._btn_zoom_reset.setToolTip(_t("seq_zoom_reset_tooltip"))
+        self._btn_zoom_reset.clicked.connect(lambda: self.set_zoom(100))
+        self._btn_zoom_reset.setVisible(False)
+        bar.addWidget(self._btn_zoom_reset)
+
         # intern#186: Aktionen an einem Ort; +Notiz und Loeschen wirken auf die
         # markierten Sequenzen und sind nur mit Markierung aktiv.
         self._label_selected = QLabel("")
@@ -1400,6 +1423,13 @@ class SequencesWidget(QWidget):
         self._show_contains()
         self._populate_dropdowns()
 
+    @staticmethod
+    def _fit_combo_to_panel(combo):
+        """Sonst meldet die Combo ihren laengsten Eintrag als Mindestbreite, und
+        der Inhalt der Filterspalte laeuft rechts aus dem Bild."""
+        combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(8)
+
     def _add_value_section(self, panel, title, value_list):
         """intern#186: Ueberschrift mit "zuruecksetzen" (nur bei Wahl sichtbar)
         und Werte-Liste in voller Hoehe (die Spalte scrollt als Ganzes). Gibt
@@ -1409,9 +1439,8 @@ class SequencesWidget(QWidget):
         row.setContentsMargins(0, 6, 0, 0)
         row.addWidget(QLabel(title))
         row.addStretch()
-        link = (self._skin_mgr.color("focus_border", "#8f8cc9") if self._skin_mgr
-                else "#8f8cc9")
-        reset = QLabel(f'<a href="#" style="color: {link};">{_t("seq_filter_reset")}</a>')
+        reset = QLabel(
+            f'<a href="#" style="color: {self._link_color};">{_t("seq_filter_reset")}</a>')
         reset.setToolTip(_t("seq_filter_clear_tooltip"))
         reset.linkActivated.connect(lambda _href: self._clear_value_list(value_list))
         reset.setVisible(False)
@@ -1470,6 +1499,7 @@ class SequencesWidget(QWidget):
         title = _t("seq_filter_panel")
         self._label_filter_title.setText(f"{title} ({n})" if n else title)
         self._rail_count.setText(str(n) if n else "")
+        self._reset_all.setVisible(bool(n))
         for value_list, reset in self._value_resets:
             reset.setVisible(bool(value_list.selected()))
 
@@ -1485,16 +1515,16 @@ class SequencesWidget(QWidget):
         self._apply_zoom()
 
     def _on_zoom_out(self):
-        self._zoom_pct = max(self._ZOOM_MIN, self._zoom_pct - self._ZOOM_STEP)
-        self._apply_zoom()
+        self.set_zoom(self._zoom_pct - self._ZOOM_STEP)
 
     def _on_zoom_in(self):
-        self._zoom_pct = min(self._ZOOM_MAX, self._zoom_pct + self._ZOOM_STEP)
-        self._apply_zoom()
+        self.set_zoom(self._zoom_pct + self._ZOOM_STEP)
 
     def _apply_zoom(self):
         font_size = max(8, int(12 * self._zoom_pct / 100))
         self._table.setStyleSheet(f"QTableWidget {{ font-size: {font_size}px; }}")
+        self._btn_zoom_reset.setText(f"{self._zoom_pct} %")
+        self._btn_zoom_reset.setVisible(self._zoom_pct != 100)
 
     # ---- Filter ----
 
@@ -1651,10 +1681,15 @@ class SequencesWidget(QWidget):
             row.hide()               # sonst bis zum Loeschen sichtbar
             row.deleteLater()
         for entity_id, name in self._contains.items():
-            row = QWidget()
+            row = QFrame()
+            row.setObjectName("seqContainsChip")
+            row.setStyleSheet(
+                f"#seqContainsChip {{ background: {self._chip_bg};"
+                f" border-left: 3px solid {self._link_color}; border-radius: 3px; }}")
             h = QHBoxLayout(row)
-            h.setContentsMargins(4, 0, 0, 0)
+            h.setContentsMargins(6, 1, 1, 1)
             label = QLabel(name)
+            label.setStyleSheet("background: transparent; font-weight: bold;")
             label.setWordWrap(True)
             h.addWidget(label, 1)
             x = QToolButton()

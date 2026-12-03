@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtWidgets import QTableWidget, QToolButton
+from PySide6.QtWidgets import QScrollArea, QTableWidget, QToolButton
 
 from i18n import _t
 
@@ -66,10 +66,17 @@ def _pick(w, name):
 
 # ---- Filter ----
 
-def test_typ_mehrfach_und_anzahl(widget, db):
-    widget._list_type.set_selected([SINGER, PATTER])
-    widget._list_type.changed.emit()
-    assert set(_ids(widget)) == set(db.ids.values())
+def _click(lst, value):
+    """Klick mitten in die Zeile (auf den Text, nicht den Haken)."""
+    from PySide6.QtTest import QTest
+    row = lst.values().index(value)
+    rect = lst.visualItemRect(lst.item(row))
+    QTest.mouseClick(lst.viewport(), Qt.LeftButton, pos=rect.center())
+
+
+def test_typ_anzahl_unter_uebrigen_filtern(widget, db):
+    _click(widget._list_type, PATTER)
+    assert set(_ids(widget)) == {db.ids["beide"], db.ids["lang"]}
     widget.rule_set_difficulty("Hard")
     # Typ-Liste zaehlt unter den uebrigen Filtern: nur Singer hat "Hard"
     texte = [widget._list_type.item(i).text() for i in range(widget._list_type.count())]
@@ -201,9 +208,50 @@ def test_anzahl_aktiver_filter_in_kopf_und_leiste(widget):
     assert widget._rail_count.text() == "1"
 
 
-def test_typ_mit_haken(widget):
-    widget._list_type.item(0).setCheckState(Qt.Checked)
-    assert widget.current_filter().types == {widget._list_type.item(0).data(Qt.UserRole)}
+def test_typ_nur_einer(widget):
+    _click(widget._list_type, SINGER)
+    _click(widget._list_type, PATTER)
+    assert widget.current_filter().types == {PATTER}
+    _click(widget._list_type, PATTER)                    # nochmal = alle
+    assert widget.current_filter().types == frozenset()
+
+
+def test_schwierigkeit_ganze_zeile_mehrfach(widget):
+    _click(widget._list_difficulty, "Easy")
+    _click(widget._list_difficulty, "Hard")
+    assert widget.current_filter().difficulties == {"Easy", "Hard"}
+    item = widget._list_difficulty.item(widget._list_difficulty.values().index("Easy"))
+    assert item.checkState() == Qt.Checked
+    _click(widget._list_difficulty, "Easy")
+    assert widget.current_filter().difficulties == {"Hard"}
+
+
+def test_alle_zuruecksetzen(widget):
+    assert not widget._reset_all.isVisibleTo(widget)
+    widget.rule_set_difficulty("Easy")
+    _pick(widget, "Swing Thru")
+    assert widget._reset_all.isVisibleTo(widget)
+    widget._reset_all.linkActivated.emit("#")
+    flt = widget.current_filter()
+    assert not flt.contains and not flt.difficulties
+    assert not widget._reset_all.isVisibleTo(widget)
+
+
+def test_zoomstufe_sichtbar_und_zuruecksetzbar(widget):
+    assert not widget._btn_zoom_reset.isVisibleTo(widget)
+    widget._on_zoom_in()
+    widget._on_zoom_in()
+    assert widget._btn_zoom_reset.isVisibleTo(widget)
+    assert widget._btn_zoom_reset.text() == "120 %"
+    widget._btn_zoom_reset.click()
+    assert widget._zoom_pct == 100
+    assert not widget._btn_zoom_reset.isVisibleTo(widget)
+
+
+def test_spalteninhalt_passt_in_die_breite(widget):
+    """Lange Figurennamen im Limit duerfen die Spalte nicht verbreitern."""
+    inner = widget._filter_panel.findChild(QScrollArea).widget()
+    assert inner.minimumSizeHint().width() <= widget._PANEL_WIDTH
 
 
 def test_schmal_liegt_die_spalte_ueber_der_liste(widget):

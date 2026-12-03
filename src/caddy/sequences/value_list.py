@@ -1,7 +1,8 @@
 """Werte-Liste der Filterspalte im Sequenzen-Widget (intern#186).
 
 Zeigt Werte mit Anzahl ("Easy (412)") und einem Haken je Wert und meldet die
-gewaehlte Menge (Typ, Schwierigkeit, Tags). Leere Wahl = kein Filter. Werte mit Anzahl 0 erscheinen nur, solange sie gewaehlt
+gewaehlte Menge (Typ, Schwierigkeit, Tags). Ein Klick irgendwo in die Zeile
+setzt oder nimmt den Haken; single=True laesst nur einen Wert zu (Typ). Leere Wahl = kein Filter. Werte mit Anzahl 0 erscheinen nur, solange sie gewaehlt
 sind: Man sieht, was es unter den uebrigen Filtern gibt, und kommt trotzdem aus
 einer Wahl wieder heraus.
 """
@@ -14,17 +15,20 @@ class ValueList(QListWidget):
 
     changed = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, single=False, parent=None):
         super().__init__(parent)
+        self._single = single
         self._selected = []          # Wahl-Reihenfolge
-        self._filling = False
         self.setSelectionMode(QAbstractItemView.NoSelection)
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         # lange Typnamen: abkuerzen statt waagerecht scrollen (Tooltip zeigt alles)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setTextElideMode(Qt.ElideRight)
         self.fit_rows = 0             # >0: Hoehe passt sich bis zu so vielen Zeilen an
-        self.itemChanged.connect(self._on_item_changed)
+        # Ohne ItemIsUserCheckable schaltet die Liste nicht selbst um: Der Haken
+        # wird gezeichnet (CheckStateRole), umgeschaltet wird nur hier, auch beim
+        # Klick auf den Text.
+        self.itemClicked.connect(self._on_item_clicked)
 
     # ---- Wahl ----
 
@@ -38,24 +42,22 @@ class ValueList(QListWidget):
         self._sync_marks()
 
     def _sync_marks(self):
-        self._filling = True
         self.blockSignals(True)
         for i in range(self.count()):
             item = self.item(i)
             on = item.data(Qt.UserRole) in self._selected
             item.setCheckState(Qt.Checked if on else Qt.Unchecked)
         self.blockSignals(False)
-        self._filling = False
 
-    def _on_item_changed(self, item):
-        if self._filling:
-            return
+    def _on_item_clicked(self, item):
         value = item.data(Qt.UserRole)
-        if item.checkState() == Qt.Checked:
-            if value not in self._selected:
-                self._selected.append(value)
-        elif value in self._selected:
+        if value in self._selected:
             self._selected.remove(value)
+        elif self._single:
+            self._selected = [value]
+        else:
+            self._selected.append(value)
+        self._sync_marks()
         self.changed.emit()
 
     # ---- Inhalt ----
@@ -68,7 +70,6 @@ class ValueList(QListWidget):
         shown = [v for v in values
                  if counts is None or counts.get(v, 0) > 0 or v in self._selected]
         shown += [v for v in self._selected if v not in shown]
-        self._filling = True
         self.blockSignals(True)
         self.clear()
         for v in shown:
@@ -78,10 +79,8 @@ class ValueList(QListWidget):
             item = QListWidgetItem(text)
             item.setToolTip(text)
             item.setData(Qt.UserRole, v)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
             self.addItem(item)
         self.blockSignals(False)
-        self._filling = False
         self._sync_marks()
         self.verticalScrollBar().setValue(scroll)
         if self.fit_rows:

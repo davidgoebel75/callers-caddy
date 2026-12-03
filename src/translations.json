@@ -1225,6 +1225,21 @@
     "en": "Expand the filter column",
     "ja": "フィルター列を開く"
   },
+  "seq_filter_reset_all": {
+    "de": "alle zurücksetzen",
+    "en": "reset all",
+    "ja": "すべてリセット"
+  },
+  "seq_filter_reset_all_tooltip": {
+    "de": "Alle Filter leeren: Limit, Nur, Enthält, Schwierigkeit, Tags und Typ",
+    "en": "Clear all filters: limit, only, contains, difficulty, tags and type",
+    "ja": "すべてのフィルターをクリア: 制限、のみ、含む、難易度、タグ、タイプ"
+  },
+  "seq_zoom_reset_tooltip": {
+    "de": "Schriftgröße der Liste (Strg+Mausrad). Klick oder Strg+0: zurück auf 100 %",
+    "en": "Font size of the list (Ctrl+mouse wheel). Click or Ctrl+0: back to 100 %",
+    "ja": "リストの文字サイズ (Ctrl+マウスホイール)。クリックまたは Ctrl+0 で 100 % に戻す"
+  },
   "seq_filter_reset": {
     "de": "zurücksetzen",
     "en": "reset",
