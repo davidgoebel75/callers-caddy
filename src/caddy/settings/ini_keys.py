@@ -79,6 +79,8 @@ _ENTRIES = (
     # intern#115: Timing-Parameter (Sekunden, negativ = frueher)
     _k("lyrics/text_jump_offset", int, -4, True),
     _k("lyrics/dynamic_swap_offset", int, -4, True),
+    # intern#298: Lesebalken zeitlich verschieben (0 = auf dem gesungenen Text)
+    _k("lyrics/reading_band_offset", int, 0, True),
     # intern#76: Leseposition (% von oben) und Lesebalken
     _k("lyrics/reading_position_pct", int, 30, True),
     _k("lyrics/reading_band_enabled", bool, True, True),

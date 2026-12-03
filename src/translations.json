@@ -1470,6 +1470,16 @@
     "en": "Shifts the sequence change and the heads/sides swap of Dynamic Lyrics, in seconds. Negative = earlier, -4 recommended (then it matches the text jump).",
     "ja": "Dynamic Lyrics のシーケンス切り替えと Heads/Sides の入れ替えを秒単位でずらします。マイナス = 早く、推奨は -4（テキストジャンプと揃います）。"
   },
+  "setting_label_lyrics_reading_band_offset": {
+    "de": "Lesebalken timen",
+    "en": "Reading band timing",
+    "ja": "リーディングバンドのタイミング"
+  },
+  "setting_tip_lyrics_reading_band_offset": {
+    "de": "Verschiebt den Lesebalken zeitlich, in Sekunden. Negativ = früher, 0 = der Balken liegt auf dem gerade gesungenen Text. Mit dem gleichen Wert wie bei „Textsprung timen“ steht der Balken immer auf der Leseposition. Der Countdown zählt weiter bis zum echten Abschnittswechsel. Im SyncPoint-Modus ohne Wirkung.",
+    "en": "Shifts the reading band in time, in seconds. Negative = earlier, 0 = the band covers the text being sung. With the same value as \"Text jump timing\" the band always stays at the reading position. The countdown still counts to the real section change. No effect in SyncPoint mode.",
+    "ja": "リーディングバンドを秒単位で時間的にずらします。マイナス = 早く、0 = 今歌われているテキストの上。「テキストジャンプのタイミング」と同じ値にすると、バンドは常に読み取り位置に留まります。カウントダウンは実際のセクション切り替えまで数えます。SyncPoint モードでは効果はありません。"
+  },
   "setting_label_lyrics_reading_position_pct": {
     "de": "Leseposition",
     "en": "Reading position",
@@ -1486,9 +1496,9 @@
     "ja": "リーディングバンドを表示"
   },
   "setting_tip_lyrics_reading_band_enabled": {
-    "de": "Hinterlegt den gerade gesungenen Text farbig, damit man ihn nach einem Blick weg sofort wiederfindet. Der Balken folgt dem gesungenen Text, auch wenn „Textsprung timen“ früher scrollt. Er richtet sich nach den Sync-Punkten: Je mehr Punkte gesetzt sind (etwa auf der ersten gesungenen Zeile und der letzten Zeile jeder Figure), desto genauer läuft er.",
-    "en": "Highlights the text currently being sung with a colored band, so you find it again right away after looking away. The band follows the sung text, even when \"Text jump timing\" scrolls earlier. It is guided by the sync points: the more points you set (for example on the first sung line and the last line of each figure), the more precisely it runs.",
-    "ja": "現在歌われているテキストを色付きの帯で強調し、目を離した後もすぐに見つけられるようにします。「テキストジャンプのタイミング」で早くスクロールしても、帯は歌われているテキストに追従します。帯はシンクポイントに従って動きます。ポイントを多く設定するほど（例：最初に歌う行や各フィギュアの最終行）、より正確に動きます。"
+    "de": "Hinterlegt den gerade gesungenen Text farbig, damit man ihn nach einem Blick weg sofort wiederfindet. Der Balken folgt dem gesungenen Text, auch wenn „Textsprung timen“ früher scrollt; verschieben lässt er sich mit „Lesebalken timen“. Er richtet sich nach den Sync-Punkten: Je mehr Punkte gesetzt sind (etwa auf der ersten gesungenen Zeile und der letzten Zeile jeder Figure), desto genauer läuft er.",
+    "en": "Highlights the text currently being sung with a colored band, so you find it again right away after looking away. The band follows the sung text, even when \"Text jump timing\" scrolls earlier; \"Reading band timing\" shifts it. It is guided by the sync points: the more points you set (for example on the first sung line and the last line of each figure), the more precisely it runs.",
+    "ja": "現在歌われているテキストを色付きの帯で強調し、目を離した後もすぐに見つけられるようにします。「テキストジャンプのタイミング」で早くスクロールしても、帯は歌われているテキストに追従します。「リーディングバンドのタイミング」でずらせます。帯はシンクポイントに従って動きます。ポイントを多く設定するほど（例：最初に歌う行や各フィギュアの最終行）、より正確に動きます。"
   },
   "setting_label_lyrics_reading_band_height": {
     "de": "Lesebalken-Höhe",
