@@ -25,6 +25,10 @@ gehen an den Vorlese-Dienst von Microsoft. Die App darf nicht schon laufen, Maus
 Bildschirmbereich gehoeren waehrend der Aufnahme dem Skript. INI und DB werden
 gesichert und danach zurueckgespielt. Ausnahme: Ohne eigenes Layout im Szenario
 bleibt gespeichert, was dessen SETUP am Arbeitslayout aendert (Dock schliessen).
+
+Jeder Dreh faerbt den Icon-Cache der App (%TEMP%/callers_caddy_icons, siehe
+src/skin_manager.py) im Farbtheme des Szenarios neu ein. Das ist harmlos, solange
+nicht gleichzeitig eine zweite Instanz (Dev-Start) mit anderem Theme startet.
 """
 import argparse
 import hashlib
@@ -70,6 +74,7 @@ MENU_OPEN_MS = 900    # Rechtsklick -> Zeiger faehrt zum Eintrag
 MENU_SHOW_MS = 1400   # Eintrag hervorgehoben, dann Klick
 ZOOM_SECONDS = 0.8    # Dauer der Zoom-Fahrt
 MUSIC_VOLUME = 0.4  # Musik der App im Video, unter der Stimme zusaetzlich leiser
+POINTER_PX = 32       # Hoehe des Mauszeigers, beim Zeigen neben dem Element
 GLIDE_STEPS = 20      # Zeigerfahrt: Zwischenschritte ...
 GLIDE_STEP_MS = 25    # ... und ihr Abstand
 
@@ -238,6 +243,14 @@ def fit_rect(x, y, w, h, full_w, full_h, pad=40):
     x = min(max(cx - w / 2, 0), full_w - w)
     y = min(max(cy - h / 2, 0), full_h - h)
     return [round(x), round(y), round(w)]
+
+
+def beside_point(x, y, w, h, win_h, pointer=POINTER_PX):
+    """Wohin der Mauszeiger beim Zeigen faehrt: mittig an den unteren Rand des
+    Elements (Fensterkoordinaten). Der Pfeil haengt unter seiner Spitze, der
+    Inhalt bleibt also frei; am Fensterboden rueckt er so weit hoch, dass er
+    noch ganz im Bild ist."""
+    return x + w // 2, max(y, min(y + h - 1, win_h - pointer))
 
 
 def zoom_filter(events, full_w, full_h):
@@ -662,18 +675,32 @@ def stage(name, app_dir, lang, probe=False):
                 raise LookupError(f"Element nicht sichtbar: {path}")
             return w
 
+        def _box(self, path, row=None):
+            """(Widget, Rechteck des Elements darin), mit row das der Tabellenzeile."""
+            w = self.widget(path)
+            if row is None:
+                return w, w.rect()
+            return w.viewport(), w.visualRect(w.model().index(row, 0))
+
         def _spot(self, path, row=None, at=None):
             """(Widget fuer Maus-Ereignisse, Punkt darin). at = fester Punkt im
             Element (QPoint), z. B. ein Taenzer auf einer Zeichenflaeche."""
-            w = self.widget(path)
             if at is not None:
-                return w, at
-            if row is None:
-                return w, w.rect().center()
-            return w.viewport(), w.visualRect(w.model().index(row, 0)).center()
+                return self.widget(path), at
+            w, box = self._box(path, row)
+            return w, box.center()
+
+        def _beside(self, path, row=None):
+            """Bildschirmpunkt neben dem Inhalt des Elements, siehe beside_point."""
+            w, box = self._box(path, row)
+            corner = self.win.mapFromGlobal(w.mapToGlobal(box.topLeft()))
+            x, y = beside_point(corner.x(), corner.y(), box.width(), box.height(),
+                                self.win.height())
+            return self.win.mapToGlobal(QPoint(x, y))
 
         def point(self, path=None, row=None):
-            """Rahmen um das Element, Mauszeiger gleitet hin. Ohne path: Rahmen weg."""
+            """Rahmen um das Element, Mauszeiger gleitet an seinen unteren Rand (beim
+            Klicken in die Mitte). Ohne path: Rahmen weg."""
             if self._frame:
                 self._frame.close()
                 self._frame = None
@@ -681,8 +708,7 @@ def stage(name, app_dir, lang, probe=False):
                 return
             self._frame = _HighlightFrame([self.widget(path)], self.win.skin_mgr,
                                           owner=self.win)
-            w, p = self._spot(path, row)
-            glide(QCursor.pos(), w.mapToGlobal(p), steps=30, step_ms=20)
+            glide(QCursor.pos(), self._beside(path, row), steps=30, step_ms=20)
 
         def hide_dock(self, name):
             """Schliesst ein Dock, z. B. hide_dock("dock_notes")."""
@@ -1131,6 +1157,10 @@ def demo():
     assert fit_rect(0, 0, 400, 500, 1920, 1080, pad=20) == [0, 0, 960]
     assert fit_rect(1800, 1000, 100, 60, 1920, 1080, pad=10) == [1778, 990, 142]
     assert fit_rect(0, 0, 1920, 1080, 1920, 1080) == [0, 0, 1920]
+    # Zeiger beim Zeigen: unterer Rand, am Fensterboden ganz im Bild, nie darueber.
+    assert beside_point(100, 50, 60, 20, 1080) == (130, 69)
+    assert beside_point(0, 0, 1920, 1080, 1080) == (960, 1048)
+    assert beside_point(0, 1060, 100, 20, 1080) == (50, 1060)
     # --size: nur BxH mit Zahlen > 0.
     assert parse_size("1600x900") == (1600, 900) and parse_size(" 800X600 ") == (800, 600)
     for bad in ("1600", "1600x900x1", "abc", "0x900", "1600x"):
