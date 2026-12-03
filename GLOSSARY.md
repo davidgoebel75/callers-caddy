@@ -329,14 +329,14 @@ Tanzprogramm-Wahl gilt das Programm des Limits.
 _EN_: Only Filter
 
 **Enthält-Filter**:
-Zeigt nur Sequenzen, die gewählte Figuren enthalten. Mehrere Figuren sind mit
-ODER verknüpft (eine reicht) oder mit UND (alle müssen vorkommen).
+Zeigt nur Sequenzen, die gewählte Figuren enthalten. Bei mehreren Figuren reicht
+wahlweise eine davon, oder alle müssen vorkommen.
 _EN_: Contains Filter
 _Avoid_: Call-Filter
 
 **Filterspalte**:
 Spalte links im Sequenzen-Fenster mit allen Filtern der Sequenzliste. Lässt sich
-einklappen; bei schmalem Fenster liegt sie über der Liste.
+zu einer schmalen Leiste einklappen; bei schmalem Fenster liegt sie über der Liste.
 _EN_: Filter Column
 _Avoid_: Seitenleiste, Filterleiste
 

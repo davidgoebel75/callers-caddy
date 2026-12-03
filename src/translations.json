@@ -1196,29 +1196,49 @@
     "ja": "フィギュアを追加 …"
   },
   "seq_contains_or": {
-    "de": "ODER",
-    "en": "OR",
-    "ja": "OR"
+    "de": "eine davon",
+    "en": "any of them",
+    "ja": "いずれか"
   },
   "seq_contains_and": {
-    "de": "UND",
-    "en": "AND",
-    "ja": "AND"
+    "de": "alle",
+    "en": "all of them",
+    "ja": "すべて"
   },
   "seq_contains_mode_tooltip": {
-    "de": "ODER: Sequenzen mit mindestens einer der Figuren. UND: Sequenzen mit allen Figuren.",
-    "en": "OR: sequences containing at least one of the figures. AND: sequences containing all of them.",
-    "ja": "OR: いずれかのフィギュアを含むシーケンス。AND: すべてのフィギュアを含むシーケンス。"
+    "de": "Eine davon: Sequenzen mit mindestens einer der Figuren. Alle: Sequenzen mit allen Figuren.",
+    "en": "Any of them: sequences containing at least one of the figures. All of them: sequences containing every figure.",
+    "ja": "いずれか: いずれかのフィギュアを含むシーケンス。すべて: すべてのフィギュアを含むシーケンス。"
   },
   "seq_filter_panel": {
     "de": "Filter",
     "en": "Filters",
     "ja": "フィルター"
   },
-  "seq_filter_panel_tooltip": {
-    "de": "Filterspalte ein- oder ausklappen",
-    "en": "Show or hide the filter column",
-    "ja": "フィルター列の表示/非表示"
+  "seq_filter_collapse_tooltip": {
+    "de": "Filterspalte einklappen",
+    "en": "Collapse the filter column",
+    "ja": "フィルター列を閉じる"
+  },
+  "seq_filter_expand_tooltip": {
+    "de": "Filterspalte aufklappen",
+    "en": "Expand the filter column",
+    "ja": "フィルター列を開く"
+  },
+  "seq_filter_reset": {
+    "de": "zurücksetzen",
+    "en": "reset",
+    "ja": "リセット"
+  },
+  "seq_contains_mode_label": {
+    "de": "Sequenz enthält:",
+    "en": "Sequence contains:",
+    "ja": "シーケンスに含む:"
+  },
+  "seq_contains_remove_tooltip": {
+    "de": "Figur aus dem Filter entfernen",
+    "en": "Remove figure from the filter",
+    "ja": "フィギュアをフィルターから外す"
   },
   "seq_filter_clear_tooltip": {
     "de": "Filter leeren",
@@ -6954,9 +6974,9 @@
     "ja": "含む フィルター"
   },
   "tutorial.sequences.step2.text": {
-    "de": "Wähle eine oder mehrere Figuren: Die Liste zeigt nur Sequenzen, die sie enthalten. ODER/UND legt fest, ob eine davon oder alle vorkommen müssen.",
-    "en": "Pick one or more figures: the list shows only sequences containing them. OR/AND decides whether one of them or all must occur.",
-    "ja": "フィギュアを1つ以上選択: それを含むシーケンスのみ表示します。OR/AND で、いずれか1つかすべてが必要かを決めます。"
+    "de": "Wähle eine oder mehrere Figuren: Die Liste zeigt nur Sequenzen, die sie enthalten. Darunter legst du fest, ob eine davon oder alle vorkommen müssen.",
+    "en": "Pick one or more figures: the list shows only sequences containing them. Below, choose whether any of them or all of them must occur.",
+    "ja": "フィギュアを1つ以上選択: それを含むシーケンスのみ表示します。その下で、いずれか1つかすべてが必要かを決めます。"
   },
   "tutorial.sequences.menu.title": {
     "de": "Ansicht-Menu",

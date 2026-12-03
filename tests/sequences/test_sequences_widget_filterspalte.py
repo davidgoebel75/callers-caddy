@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtWidgets import QTableWidget
+from PySide6.QtWidgets import QTableWidget, QToolButton
 
 from i18n import _t
 
@@ -89,17 +89,25 @@ def test_enthaelt_oder_und(widget, db):
     _pick(widget, "Square Thru")
     assert widget.get_contains_filter_text() == "Swing Thru; Square Thru"
     assert set(_ids(widget)) == set(db.ids.values())     # ODER
-    widget._btn_contains_mode.setChecked(True)            # UND
+    assert widget._contains_mode.isVisibleTo(widget)     # ab zwei Figuren
+    widget._radio_all.click()                            # alle
     assert _ids(widget) == [db.ids["beide"]]
-    assert widget._btn_contains_mode.text() == _t("seq_contains_and")
+    widget._radio_any.click()
+    assert len(_ids(widget)) == len(db.ids)
 
 
-def test_enthaelt_haken_weg_entfernt_figur(widget, db):
+def _remove_buttons(w):
+    rows = [w._contains_rows.itemAt(i).widget() for i in range(w._contains_rows.count())]
+    return [r.findChild(QToolButton) for r in rows]
+
+
+def test_enthaelt_x_entfernt_figur(widget, db):
     _pick(widget, "Swing Thru")
+    assert not widget._contains_mode.isVisibleTo(widget)  # eine Figur: kein Umschalter
     _pick(widget, "Square Thru")
-    item = widget._list_contains.item(0)
-    item.setCheckState(Qt.Unchecked)
+    _remove_buttons(widget)[0].click()
     assert widget.get_contains_filter_text() == "Square Thru"
+    assert len(_remove_buttons(widget)) == 1
     assert set(_ids(widget)) == {db.ids["square"], db.ids["beide"]}
 
 
@@ -168,12 +176,34 @@ def test_filterspalte_zuklappen_bleibt_gemerkt(widget, keep, db, settings):
     from sequences_widget import SequencesWidget
 
     assert widget._filter_panel.isVisible()
-    widget._btn_filter_panel.click()
+    assert not widget._filter_rail.isVisible()
+    widget._btn_panel_collapse.click()
     assert not widget._filter_panel.isVisible()
+    assert widget._filter_rail.isVisible()               # schmale Leiste bleibt
     w2 = keep(SequencesWidget(db, settings=settings))
     w2.show()
-    assert not w2._btn_filter_panel.isChecked()
+    assert not w2.filter_panel_open()
     assert not w2._filter_panel.isVisible()
+    w2._btn_panel_expand.click()
+    assert w2._filter_panel.isVisible()
+
+
+def test_anzahl_aktiver_filter_in_kopf_und_leiste(widget):
+    widget.rule_set_difficulty("Easy")
+    _pick(widget, "Swing Thru")
+    assert widget._label_filter_title.text() == _t("seq_filter_panel") + " (2)"
+    assert widget._rail_count.text() == "2"
+    reset = dict((id(lst), link) for lst, link in widget._value_resets)
+    assert reset[id(widget._list_difficulty)].isVisibleTo(widget)
+    assert not reset[id(widget._list_type)].isVisibleTo(widget)
+    reset[id(widget._list_difficulty)].linkActivated.emit("#")
+    assert widget._list_difficulty.selected() == []
+    assert widget._rail_count.text() == "1"
+
+
+def test_typ_mit_haken(widget):
+    widget._list_type.item(0).setCheckState(Qt.Checked)
+    assert widget.current_filter().types == {widget._list_type.item(0).data(Qt.UserRole)}
 
 
 def test_schmal_liegt_die_spalte_ueber_der_liste(widget):
@@ -253,7 +283,7 @@ def test_limit_wirft_figuren_dahinter_aus_enthaelt(widget):
     _pick(widget, "Square Thru")
     widget.set_limit_filter(frueh)
     assert widget.get_contains_filter_text() == frueh
-    assert widget._list_contains.values() == [widget.current_filter().contains[0]]
+    assert len(_remove_buttons(widget)) == 1
     assert spaet not in widget.get_contains_filter_text()
 
 

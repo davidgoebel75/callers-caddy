@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QHeaderView, QComboBox,
     QMessageBox, QDialog, QMenu, QAbstractItemView,
     QTextBrowser, QTextEdit, QPlainTextEdit, QListWidget, QListWidgetItem,
-    QDialogButtonBox, QToolButton,
+    QDialogButtonBox, QToolButton, QScrollArea, QRadioButton, QButtonGroup,
 )
 from PySide6.QtCore import Qt, QTimer, QEvent, QObject
 from PySide6.QtGui import (
@@ -37,7 +37,7 @@ from sequence_mapper import (CallMatcher as _CallMatcher, figure_set_lookups,
                              fuzzy_suggest_cache, optimize_groups, suggestion_differs,
                              suggest_figure_set)
 from caddy.sequences.sequence_filter import SequenceFilter, value_counts
-from caddy.sequences.value_list import CHECK, SELECT, ValueList
+from caddy.sequences.value_list import ValueList
 from caddy.settings import ini_keys
 
 # intern#164: Etiketten im Sequenz-Detail (INI sequences/detail_labels)
@@ -1170,9 +1170,39 @@ class SequencesWidget(QWidget):
         self._filter_panel.setFrameShape(QFrame.StyledPanel)
         self._filter_panel.setFixedWidth(self._PANEL_WIDTH)
         self._filter_panel.setAutoFillBackground(True)   # deckt im Overlay die Liste ab
-        panel = QVBoxLayout(self._filter_panel)
-        panel.setContentsMargins(6, 6, 6, 6)
+        outer = QVBoxLayout(self._filter_panel)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        # Kopf: "Filter (n)" + Einklappen (Design-Durchgang: oben statt unten)
+        top = QHBoxLayout()
+        top.setContentsMargins(8, 4, 2, 2)
+        self._label_filter_title = QLabel(_t("seq_filter_panel"))
+        self._label_filter_title.setStyleSheet("font-weight: bold;")
+        top.addWidget(self._label_filter_title)
+        top.addStretch()
+        self._btn_panel_collapse = QToolButton()
+        self._btn_panel_collapse.setAutoRaise(True)
+        self._btn_panel_collapse.setToolTip(_t("seq_filter_collapse_tooltip"))
+        if skin_dir:
+            self._btn_panel_collapse.setIcon(QIcon(f"{skin_dir}/arrow-w.svg"))
+        else:
+            self._btn_panel_collapse.setText("\u00ab")
+        self._btn_panel_collapse.clicked.connect(lambda: self.set_filter_panel_open(False))
+        top.addWidget(self._btn_panel_collapse)
+        outer.addLayout(top)
+        # Inhalt scrollt als Ganzes: Listen zeigen alle Zeilen, nichts wird
+        # gequetscht oder ueberlappt (niedriges Dock).
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        inner = QWidget()
+        panel = QVBoxLayout(inner)
+        panel.setContentsMargins(6, 0, 6, 6)
         panel.setSpacing(4)
+        scroll.setWidget(inner)
+        outer.addWidget(scroll, 1)
+        self._value_resets = []        # (Werte-Liste, "zuruecksetzen"-Link)
 
         # Limit + Nur
         panel.addWidget(QLabel(_t("label_limit")))
@@ -1198,18 +1228,10 @@ class SequencesWidget(QWidget):
         self._check_only_program.toggled.connect(self._on_filter_changed)
         panel.addWidget(self._check_only_program)
 
-        # Enthaelt: Suchfeld fuegt Figuren hinzu, darunter die gewaehlten (Haken
-        # weg = entfernt), Umschalter ODER/UND.
-        head = QHBoxLayout()
-        head.addWidget(QLabel(_t("label_contains")))
-        head.addStretch()
-        self._btn_contains_mode = QToolButton()
-        self._btn_contains_mode.setCheckable(True)
-        self._btn_contains_mode.setText(_t("seq_contains_or"))
-        self._btn_contains_mode.setToolTip(_t("seq_contains_mode_tooltip"))
-        self._btn_contains_mode.toggled.connect(self._on_contains_mode)
-        head.addWidget(self._btn_contains_mode)
-        panel.addLayout(head)
+        # Enthaelt: Suchfeld fuegt Figuren hinzu, darunter die gewaehlten (je
+        # mit x zum Entfernen), ab zwei Figuren "eine davon / alle".
+        panel.addSpacing(6)
+        panel.addWidget(QLabel(_t("label_contains")))
         self._combo_contains = QComboBox()
         self._combo_contains.setEditable(True)
         self._combo_contains.setInsertPolicy(QComboBox.NoInsert)
@@ -1222,19 +1244,38 @@ class SequencesWidget(QWidget):
         self._setup_search_combo(self._combo_contains)
         self._combo_contains.lineEdit().setPlaceholderText(_t("seq_contains_add_placeholder"))
         panel.addWidget(self._combo_contains)
-        self._list_contains = ValueList(CHECK)
-        self._list_contains.fit_rows = 6
-        self._list_contains.changed.connect(self._on_contains_list_changed)
-        panel.addWidget(self._list_contains)
+        self._contains_rows = QVBoxLayout()
+        self._contains_rows.setSpacing(0)
+        panel.addLayout(self._contains_rows)
+        self._contains_mode = QWidget()
+        self._contains_mode.setToolTip(_t("seq_contains_mode_tooltip"))
+        mode = QVBoxLayout(self._contains_mode)
+        mode.setContentsMargins(0, 2, 0, 0)
+        mode.setSpacing(0)
+        mode.addWidget(QLabel(_t("seq_contains_mode_label")))
+        radios = QHBoxLayout()
+        radios.setSpacing(14)
+        self._radio_any = QRadioButton(_t("seq_contains_or"))
+        self._radio_all = QRadioButton(_t("seq_contains_and"))
+        self._radio_any.setChecked(True)
+        group = QButtonGroup(self._contains_mode)
+        for r in (self._radio_any, self._radio_all):
+            group.addButton(r)
+            radios.addWidget(r)
+        radios.addStretch()
+        mode.addLayout(radios)
+        self._radio_all.toggled.connect(self._on_contains_mode)
+        panel.addWidget(self._contains_mode)
 
-        # Schwierigkeit, Tags (Haken), Typ (Auswahl) — je mit Anzahl
-        self._list_difficulty = ValueList(CHECK)
+        # Schwierigkeit, Tags, Typ: Haken, je mit Anzahl
+        self._list_difficulty = ValueList()
         self._add_value_section(panel, _t("label_difficulty"), self._list_difficulty)
-        self._list_tags = ValueList(CHECK)
+        self._list_tags = ValueList()
         self._tags_header = self._add_value_section(
             panel, _t("label_tags"), self._list_tags)
-        self._list_type = ValueList(SELECT)
-        self._add_value_section(panel, _t("label_type"), self._list_type, stretch=1)
+        self._list_type = ValueList()
+        self._add_value_section(panel, _t("label_type"), self._list_type)
+        panel.addStretch(1)
 
         # --- Tabelle ---
         self._table = QTableWidget()
@@ -1272,19 +1313,37 @@ class SequencesWidget(QWidget):
         # Mindestbreite und ein schmales Dock koennte nie ueberlagern. Daneben =
         # linker Rand der Liste in Spaltenbreite (_place_filter_panel).
         self._filter_panel.setParent(self)
+        # Eingeklappt bleibt eine schmale Leiste mit Trichter und Anzahl der
+        # aktiven Filter: man sieht, dass gefiltert wird, und klappt hier auf.
+        self._filter_rail = QFrame()
+        self._filter_rail.setObjectName("seqFilterRail")
+        self._filter_rail.setFrameShape(QFrame.StyledPanel)
+        self._filter_rail.setFixedWidth(30)
+        rail = QVBoxLayout(self._filter_rail)
+        rail.setContentsMargins(1, 4, 1, 4)
+        rail.setSpacing(2)
+        self._btn_panel_expand = QToolButton()
+        self._btn_panel_expand.setAutoRaise(True)
+        self._btn_panel_expand.setToolTip(_t("seq_filter_expand_tooltip"))
+        if skin_dir:
+            self._btn_panel_expand.setIcon(QIcon(f"{skin_dir}/filter.svg"))
+        else:
+            self._btn_panel_expand.setText("\u22bd")
+        self._btn_panel_expand.clicked.connect(lambda: self.set_filter_panel_open(True))
+        rail.addWidget(self._btn_panel_expand, 0, Qt.AlignHCenter)
+        self._rail_count = QLabel("")
+        self._rail_count.setAlignment(Qt.AlignHCenter)
+        rail.addWidget(self._rail_count)
+        rail.addStretch()
         self._body = QHBoxLayout()
-        self._body.setSpacing(0)
+        self._body.setSpacing(4)
+        self._body.addWidget(self._filter_rail)
         self._body.addWidget(self._table, 1)
         layout.addLayout(self._body, 1)
 
-        # --- Leiste unten: Filter ein/aus, Status, Aktionen (Variante B) ---
+        # --- Leiste unten: Status, Aktionen (Variante B) ---
         bar = QHBoxLayout()
         bar.setSpacing(6)
-        self._btn_filter_panel = QToolButton()
-        self._btn_filter_panel.setCheckable(True)
-        self._btn_filter_panel.setText(_t("seq_filter_panel"))
-        self._btn_filter_panel.setToolTip(_t("seq_filter_panel_tooltip"))
-        bar.addWidget(self._btn_filter_panel)
 
         self._label_status = QLabel(_t("no_sequences_loaded"))
         # darf schrumpfen, sonst bestimmt der Statustext die Mindestbreite
@@ -1331,39 +1390,38 @@ class SequencesWidget(QWidget):
 
         # Filterspalte: Zustand aus der INI (intern#186, Live-Nutzung neben den
         # Lyrics: einmal zuklappen, bleibt zu).
-        panel_open = True
+        self._panel_open = True
         if self._settings is not None:
-            panel_open = bool(ini_keys.get(
+            self._panel_open = bool(ini_keys.get(
                 self._settings, ini_keys.SEQ_FILTER_PANEL_OPEN, type=bool))
-        self._btn_filter_panel.setChecked(panel_open)
-        self._btn_filter_panel.toggled.connect(self._on_filter_panel_toggled)
         self._place_filter_panel()
 
         # Default-Eintraege fuer Dropdowns
         self._show_contains()
         self._populate_dropdowns()
 
-    def _add_value_section(self, panel, title, value_list, stretch=0):
-        """intern#186: Ueberschrift mit Leeren-Knopf (x) und Werte-Liste.
-        Gibt die Ueberschrift zurueck (Tags blenden sie ohne Werte aus)."""
+    def _add_value_section(self, panel, title, value_list):
+        """intern#186: Ueberschrift mit "zuruecksetzen" (nur bei Wahl sichtbar)
+        und Werte-Liste in voller Hoehe (die Spalte scrollt als Ganzes). Gibt
+        die Ueberschrift zurueck (Tags blenden sie ohne Werte aus)."""
         header = QWidget()
         row = QHBoxLayout(header)
-        row.setContentsMargins(0, 4, 0, 0)
+        row.setContentsMargins(0, 6, 0, 0)
         row.addWidget(QLabel(title))
         row.addStretch()
-        clear = QToolButton()
-        clear.setText("\u00d7")
-        clear.setAutoRaise(True)
-        clear.setToolTip(_t("seq_filter_clear_tooltip"))
-        clear.clicked.connect(lambda: self._clear_value_list(value_list))
-        row.addWidget(clear)
+        link = (self._skin_mgr.color("focus_border", "#8f8cc9") if self._skin_mgr
+                else "#8f8cc9")
+        reset = QLabel(f'<a href="#" style="color: {link};">{_t("seq_filter_reset")}</a>')
+        reset.setToolTip(_t("seq_filter_clear_tooltip"))
+        reset.linkActivated.connect(lambda _href: self._clear_value_list(value_list))
+        reset.setVisible(False)
+        row.addWidget(reset)
+        self._value_resets.append((value_list, reset))
         panel.addWidget(header)
-        if stretch:
-            value_list.setMinimumHeight(48)
-        else:
-            value_list.fit_rows = 6     # Schwierigkeit/Tags: so hoch wie noetig
+        value_list.fit_rows = 1000
+        value_list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         value_list.changed.connect(self._on_filter_changed)
-        panel.addWidget(value_list, stretch)
+        panel.addWidget(value_list)
         return header
 
     def _clear_value_list(self, value_list):
@@ -1373,22 +1431,27 @@ class SequencesWidget(QWidget):
 
     # ---- Filterspalte ein/aus, neben oder ueber der Liste (intern#186) ----
 
-    def _on_filter_panel_toggled(self, on):
+    def set_filter_panel_open(self, on: bool):
+        """Filterspalte auf- oder zuklappen; der Zustand bleibt in der INI."""
+        self._panel_open = bool(on)
         if self._settings is not None:
-            self._settings.setValue(ini_keys.SEQ_FILTER_PANEL_OPEN, bool(on))
+            self._settings.setValue(ini_keys.SEQ_FILTER_PANEL_OPEN, self._panel_open)
         self._place_filter_panel()
+
+    def filter_panel_open(self) -> bool:
+        return self._panel_open
 
     def overlaying(self) -> bool:
         """intern#186: Liegt die Filterspalte gerade ueber der Liste?"""
-        return self._btn_filter_panel.isChecked() and self.width() < self._OVERLAY_BELOW
+        return self._panel_open and self.width() < self._OVERLAY_BELOW
 
     def _place_filter_panel(self):
         """Ausgeklappt und genug Platz: Spalte links neben der Liste (Rand der
-        Liste). Zu schmal: die Spalte liegt ueber der Liste. Eingeklappt:
-        unsichtbar, die Liste hat die volle Breite."""
-        open_ = self._btn_filter_panel.isChecked()
-        overlay = self.overlaying()
-        beside = open_ and not overlay
+        Liste). Zu schmal: die Spalte liegt ueber der Liste. Eingeklappt: nur
+        die schmale Leiste, die Liste hat den Rest."""
+        open_ = self._panel_open
+        beside = open_ and not self.overlaying()
+        self._filter_rail.setVisible(not beside)
         self._body.setContentsMargins(self._PANEL_WIDTH + 4 if beside else 0, 0, 0, 0)
         self._body.activate()
         panel = self._filter_panel
@@ -1397,6 +1460,18 @@ class SequencesWidget(QWidget):
             geo = self._body.geometry()
             panel.setGeometry(geo.x(), geo.y(), self._PANEL_WIDTH, geo.height())
             panel.raise_()
+
+    def _update_filter_marks(self):
+        """Anzahl aktiver Filter in Kopf und Leiste, "zuruecksetzen" nur dort,
+        wo etwas gewaehlt ist."""
+        flt = self.current_filter()
+        n = sum(map(bool, (flt.contains, flt.limit is not None, flt.only,
+                           flt.types, flt.difficulties, flt.tags)))
+        title = _t("seq_filter_panel")
+        self._label_filter_title.setText(f"{title} ({n})" if n else title)
+        self._rail_count.setText(str(n) if n else "")
+        for value_list, reset in self._value_resets:
+            reset.setVisible(bool(value_list.selected()))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1434,7 +1509,7 @@ class SequencesWidget(QWidget):
         """intern#186: Der ganze Filterzustand als ein Wert."""
         return SequenceFilter(
             contains=tuple(self._contains),
-            contains_all=self._btn_contains_mode.isChecked(),
+            contains_all=self._radio_all.isChecked(),
             limit=self._get_limit_filter(),
             only=self._check_only_program.isChecked(),
             types=frozenset(self._list_type.selected()),
@@ -1448,8 +1523,8 @@ class SequencesWidget(QWidget):
         return "; ".join(self._contains.values())
 
     def contains_all(self) -> bool:
-        """intern#186: Enthaelt ist UND-verknuepft."""
-        return self._btn_contains_mode.isChecked()
+        """intern#186: Enthaelt verlangt alle Figuren (sonst eine davon)."""
+        return self._radio_all.isChecked()
 
     def get_limit_filter_text(self) -> str:
         """Gibt den Anzeigetext des aktuellen Limit-Filters zurueck (leer = kein Filter)."""
@@ -1564,28 +1639,43 @@ class SequencesWidget(QWidget):
         self._show_contains()
         self._on_filter_changed()
 
-    def _on_contains_list_changed(self):
-        """Haken weg = Figur raus aus Enthaelt."""
-        keep = set(self._list_contains.selected())
-        self._contains = {e: n for e, n in self._contains.items() if e in keep}
+    def _remove_contains(self, entity_id):
+        self._contains.pop(entity_id, None)
         self._show_contains()
         self._on_filter_changed()
 
     def _show_contains(self):
-        self._list_contains.set_selected(list(self._contains))
-        self._list_contains.set_values(list(self._contains), labels=self._contains)
-        self._list_contains.setVisible(bool(self._contains))
-        self._btn_contains_mode.setEnabled(len(self._contains) > 1)
+        """Gewaehlte Figuren als Zeilen mit x; "eine davon / alle" ab zwei."""
+        while self._contains_rows.count():
+            row = self._contains_rows.takeAt(0).widget()
+            row.hide()               # sonst bis zum Loeschen sichtbar
+            row.deleteLater()
+        for entity_id, name in self._contains.items():
+            row = QWidget()
+            h = QHBoxLayout(row)
+            h.setContentsMargins(4, 0, 0, 0)
+            label = QLabel(name)
+            label.setWordWrap(True)
+            h.addWidget(label, 1)
+            x = QToolButton()
+            x.setText("\u00d7")
+            x.setAutoRaise(True)
+            x.setFixedSize(22, 22)
+            x.setStyleSheet("font-size: 16px; font-weight: bold;")
+            x.setToolTip(_t("seq_contains_remove_tooltip"))
+            x.clicked.connect(lambda _=False, e=entity_id: self._remove_contains(e))
+            h.addWidget(x)
+            self._contains_rows.addWidget(row)
+        self._contains_mode.setVisible(len(self._contains) > 1)
 
     def _set_contains_mode(self, all_: bool):
-        self._btn_contains_mode.blockSignals(True)
-        self._btn_contains_mode.setChecked(bool(all_))
-        self._btn_contains_mode.blockSignals(False)
-        self._btn_contains_mode.setText(
-            _t("seq_contains_and" if all_ else "seq_contains_or"))
+        for r in (self._radio_any, self._radio_all):
+            r.blockSignals(True)
+        (self._radio_all if all_ else self._radio_any).setChecked(True)
+        for r in (self._radio_any, self._radio_all):
+            r.blockSignals(False)
 
-    def _on_contains_mode(self, on):
-        self._set_contains_mode(on)
+    def _on_contains_mode(self, _on):
         if len(self._contains) > 1:
             self._on_filter_changed()
 
@@ -1818,6 +1908,7 @@ class SequencesWidget(QWidget):
         has_tags = bool(self._tag_order)
         self._tags_header.setVisible(has_tags)
         self._list_tags.setVisible(has_tags)
+        self._update_filter_marks()
         perf_log("SeqFilter._refresh_value_counts", _t0)
         return total
 
