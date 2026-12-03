@@ -7,6 +7,7 @@ SyncPoints. Werte stehen im Abschnitt [lyrics] der INI.
 """
 import pytest
 from PySide6.QtCore import QSettings, Qt
+from PySide6.QtGui import QFontMetricsF
 
 from lyrics_widget import LyricsWidget
 
@@ -320,3 +321,93 @@ def test_ohne_bpm_kein_countdown(song):
     w = _countdown_song(song)
     w.update_scroll(36.0, DUR)
     assert w._band_countdown is None
+
+
+# ---------------------------------------------------------------------------
+# intern#295: Der Textsprung schiebt den Lesebalken nicht oben aus dem Fenster.
+# Der vorgezogene Scroll geht nur so weit, dass der Balken eine Textzeile unter
+# der Oberkante bleibt (ohne Balken: die gesungene Zeile).
+# ---------------------------------------------------------------------------
+
+def _line_px(w):
+    return QFontMetricsF(w._browser.font()).lineSpacing()
+
+
+def _tall(w, qapp):
+    """Fenster in ueblicher Hoehe: Im 300-px-Fenster des Fixtures ist schon ohne
+    langen Sprung kaum Platz ueber der Leseposition."""
+    w.resize(400, 800)
+    qapp.processEvents()
+    return w
+
+
+def _long_jump(w):
+    """Zwischen 60 s und 64 s springt der Text 110 Zeilen weiter; mit -4 s
+    Textsprung steht der Scroll bei 62 s schon dort, der Balken noch mitten
+    im alten Rest."""
+    doc = w._browser.document()
+
+    def p(n):
+        return doc.findBlockByNumber(n).position()
+    w._active_anchors = lambda: [(20.0, p(10)), (60.0, p(40)), (64.0, p(150))]
+    w._text_jump_offset = -4
+    return w
+
+
+@pytest.mark.parametrize("tall", [False, True])
+def test_textsprung_haelt_den_lesebalken_im_fenster(widget, qapp, tall):
+    w = _long_jump(_tall(widget, qapp) if tall else widget)
+    w.update_scroll(62.0, DUR, 120.0)
+    rect = w._reading_band.band_rect()
+    assert rect.top() >= _line_px(w) - 1
+
+
+def test_mit_dem_abschnittswechsel_scrollt_es_wieder_wie_bisher(widget, qapp):
+    w = _long_jump(_tall(widget, qapp))
+    w.update_scroll(62.0, DUR)
+    w.update_scroll(64.0, DUR)
+    bar = w._browser.verticalScrollBar()
+    assert bar.value() == w._sync_scroll_target(64.0, DUR, bar.maximum())
+
+
+def test_ohne_lesebalken_bleibt_die_gesungene_zeile_im_fenster(widget):
+    w = _long_jump(widget)
+    w._reading_band_enabled = False
+    w.update_scroll(62.0, DUR)
+    sung = w._sung_doc_y(62.0, DUR, w._reading_geometry())
+    on_screen = sung - w._browser.verticalScrollBar().value()
+    assert on_screen >= 1.5 * _line_px(w) - 1      # halbe Zeile + eine Zeile Abstand
+
+
+def test_wo_der_rest_passt_scrollt_es_unveraendert(widget, qapp):
+    _with_anchor(_tall(widget, qapp))
+    widget._text_jump_offset = -4
+    widget.update_scroll(ANCHOR_SEC, DUR)
+    bar = widget._browser.verticalScrollBar()
+    assert bar.value() == widget._sync_scroll_target(ANCHOR_SEC, DUR, bar.maximum())
+
+
+def test_im_syncpoint_modus_keine_begrenzung(widget, ini):
+    y_anchor = _with_anchor(widget)
+    ini.setValue("lyrics/reading_position_pct", "0")
+    widget.reload_reading_settings()
+    widget._sync_mode = True
+    widget.update_scroll(ANCHOR_SEC, DUR)
+    assert widget._browser.verticalScrollBar().value() == int(y_anchor)
+
+
+def test_beim_ruecksprung_bleibt_der_balken_im_fenster(widget):
+    """Wiederholung mit Textsprung: Der Scroll ist schon am Figur-Anfang und
+    weiter, der Balken gleitet erst danach zurueck. Der Zitterschutz darf das
+    Mitziehen dabei nicht bremsen (hoechstens wenige Pixel)."""
+    doc = widget._browser.document()
+    a = doc.findBlockByNumber(60).position()
+    b = doc.findBlockByNumber(140).position()
+    widget._active_anchors = lambda: [(20.0, a), (60.0, b), (61.0, a), (100.0, b)]
+    widget._text_jump_offset = -4
+    line = _line_px(widget)
+    t = 50.0
+    while t < 70.0:
+        widget.update_scroll(t, DUR)
+        assert widget._reading_band.band_rect().top() >= line - 5, t
+        t += 0.05
