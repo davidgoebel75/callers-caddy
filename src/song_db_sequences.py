@@ -706,18 +706,23 @@ class SequencesMixin:
         self._band_cache_ver_seen = -1
 
     def _build_sequence_where(self,
-                              entity_id_filter: str = None,
+                              entity_id_filter=None,
                               max_to_filter: float = None,
-                              type_filter: str = None,
-                              difficulty_filter: str = None,
+                              type_filter=None,
+                              difficulty_filter=None,
                               min_to_filter: float = None,
-                              tags_filter: str = None,
+                              tags_filter=None,
                               bands_filter=None,
                               bands_below_filter=None,
                               cover_max_to: float = None,
                               hide_unmapped: bool = False,
-                              unmapped_pass: bool = False) -> tuple:
+                              unmapped_pass: bool = False,
+                              contains_all: bool = False) -> tuple:
         """Hilfsmethode: baut WHERE-Clause + params fuer Sequenz-Abfragen.
+
+        entity_id_filter, type_filter, difficulty_filter, tags_filter: Text oder
+        Menge (intern#186, Mengen ODER-verknuepft). contains_all: jede Figur aus
+        entity_id_filter muss vorkommen (UND).
 
         bands_filter: iterable von Programm-Baendern (Ganzzahlen). Wenn gesetzt,
         greift der MS50-Mengen-Filter (statt/zusaetzlich zu max_to_filter): nur
@@ -737,6 +742,14 @@ class SequencesMixin:
         def or_unmapped(cond):
             return f"(max_teaching_order IS NULL OR {cond})" if unmapped_pass else cond
 
+        def values(v):
+            if not v:
+                return []
+            return [v] if isinstance(v, str) else list(v)
+
+        def marks(vals):
+            return ",".join("?" * len(vals))
+
         # MS50-Perf: Der teure "welche Sequenz ist mit diesen Baendern tanzbar"-Join
         # wird NICHT mehr je Query neu gerechnet. Stattdessen materialisiert
         # _ensure_band_scope die (gecachte) Menge tanzbarer IDs einmal in der TEMP-
@@ -747,18 +760,22 @@ class SequencesMixin:
             self._ensure_band_scope(bands_filter, bands_below_filter, cover_max_to)
             where_clauses.append(or_unmapped("id IN (SELECT id FROM seq_scope)"))
 
-        if entity_id_filter:
+        eids = values(entity_id_filter)
+        if eids:
             # enthält-Filter ueber den indizierten sequence_calls-Index: von der
             # entity_id ueber call_text_figures (idx_ctm_entity/idx_ctfe_entity) auf die
             # call_texts, von dort ueber idx_seqcalls_calltext auf die
             # sequence_ids. Index-Seek statt Full-Scan; deckt auch Calls >15 ab.
-            where_clauses.append("""id IN (
+            # intern#186: UND = jede gewaehlte Figur kommt vor.
+            having = (f" GROUP BY sc.sequence_id HAVING COUNT(DISTINCT m.entity_id) = {len(eids)}"
+                      if contains_all and len(eids) > 1 else "")
+            where_clauses.append(f"""id IN (
                 SELECT sc.sequence_id
                 FROM call_text_figures m
                 JOIN sequence_calls sc ON sc.call_text = m.call_text
-                WHERE m.entity_id = ?
+                WHERE m.entity_id IN ({marks(eids)}){having}
             )""")
-            params.append(entity_id_filter)
+            params.extend(eids)
 
         # intern#156: Sequenzen ohne Einstufung (mind. ein Call-Text ohne tanzbare
         # Zuordnung, in der Liste rot) haben unbekannten Inhalt -> standardmaessig
@@ -779,98 +796,88 @@ class SequencesMixin:
                 "(max_teaching_order IS NOT NULL AND max_teaching_order >= ?)"))
             params.append(min_to_filter)
 
-        if type_filter:
-            where_clauses.append("type = ?")
-            params.append(type_filter)
-
-        if difficulty_filter:
-            where_clauses.append("difficulty = ?")
-            params.append(difficulty_filter)
-
-        # BL-191: Tag-Filter — exakter Match auf den gewaehlten Tag.
-        if tags_filter:
-            where_clauses.append("tags = ?")
-            params.append(tags_filter)
+        # Typ, Schwierigkeit, Tags (BL-191: Tag exakt): je Menge ODER
+        for column, v in (("type", type_filter), ("difficulty", difficulty_filter),
+                          ("tags", tags_filter)):
+            vals = values(v)
+            if vals:
+                where_clauses.append(f"{column} IN ({marks(vals)})")
+                params.extend(vals)
 
         where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
         return where_sql, params
 
-    def get_filtered_sequences(self, entity_id_filter: str = None,
-                               max_to_filter: float = None,
-                               limit: int = 50, offset: int = 0,
-                               type_filter: str = None,
-                               difficulty_filter: str = None,
-                               min_to_filter: float = None,
-                               tags_filter: str = None,
-                               bands_filter=None,
-                               bands_below_filter=None,
-                               cover_max_to: float = None,
-                               hide_unmapped: bool = False,
-                               unmapped_pass: bool = False) -> list[tuple]:
+    # intern#186: Sortierung der Liste (Kopfzeile). Feste Liste, nie Nutzertext
+    # ins SQL. Schwierigkeit in der Reihenfolge Easy, Medium, Hard, Rest danach.
+    _SEQ_SORT = {
+        "id": "id",
+        "type": "type COLLATE NOCASE",
+        "difficulty": ("CASE difficulty WHEN 'Easy' THEN 0 WHEN 'Medium' THEN 1 "
+                       "WHEN 'Hard' THEN 2 ELSE 3 END, difficulty COLLATE NOCASE"),
+    }
+
+    def _seq_order_by(self, sort, descending) -> str:
+        if sort not in self._SEQ_SORT:
+            raise ValueError(f"unbekannte Sortierung: {sort!r}")
+        if sort == "id":
+            return "id DESC" if descending else "id"
+        direction = " DESC" if descending else ""
+        keys = self._SEQ_SORT[sort].split(", ")
+        return ", ".join(k + direction for k in keys) + ", id"
+
+    def get_filtered_sequences(self, limit: int = 50, offset: int = 0,
+                               sort: str = "id", descending: bool = False,
+                               **filters) -> list[tuple]:
         """Gibt gefilterte Sequenzen zurueck (Lazy Loading).
+
+        filters: Parameter von _build_sequence_where (sequence_filter liefert sie).
+        sort/descending: Spalte aus _SEQ_SORT (intern#186).
 
         Returns:
             [(id, field_1..15, level_original, max_teaching_order, type, difficulty), ...]
             Indizes: 0=id, 1-15=fields, 16=level_original, 17=max_to, 18=type, 19=difficulty
         """
-        where_sql, params = self._build_sequence_where(
-            entity_id_filter, max_to_filter, type_filter, difficulty_filter,
-            min_to_filter, tags_filter, bands_filter, bands_below_filter,
-            cover_max_to=cover_max_to, hide_unmapped=hide_unmapped,
-            unmapped_pass=unmapped_pass)
-
+        where_sql, params = self._build_sequence_where(**filters)
         sql = f"""SELECT id, field_1, field_2, field_3, field_4, field_5,
                          field_6, field_7, field_8, field_9, field_10,
                          field_11, field_12, field_13, field_14, field_15,
                          level_original, max_teaching_order,
                          type, difficulty
                   FROM sequences {where_sql}
-                  ORDER BY id LIMIT ? OFFSET ?"""
+                  ORDER BY {self._seq_order_by(sort, descending)} LIMIT ? OFFSET ?"""
         params.extend([limit, offset])
         cur = self._conn.execute(sql, params)
         return cur.fetchall()
 
-    def get_filtered_count(self, entity_id_filter: str = None,
-                           max_to_filter: float = None,
-                           type_filter: str = None,
-                           difficulty_filter: str = None,
-                           min_to_filter: float = None,
-                           tags_filter: str = None,
-                           bands_filter=None,
-                           bands_below_filter=None,
-                           cover_max_to: float = None,
-                           hide_unmapped: bool = False,
-                           unmapped_pass: bool = False) -> int:
+    def get_filtered_count(self, **filters) -> int:
         """Gibt die Anzahl gefilterter Sequenzen zurueck."""
-        where_sql, params = self._build_sequence_where(
-            entity_id_filter, max_to_filter, type_filter, difficulty_filter,
-            min_to_filter, tags_filter, bands_filter, bands_below_filter,
-            cover_max_to=cover_max_to, hide_unmapped=hide_unmapped,
-            unmapped_pass=unmapped_pass)
+        where_sql, params = self._build_sequence_where(**filters)
         sql = f"SELECT COUNT(*) FROM sequences {where_sql}"
         cur = self._conn.execute(sql, params)
         return cur.fetchone()[0]
 
-    def get_filtered_sequence_ids(self, entity_id_filter: str = None,
-                                   max_to_filter: float = None,
-                                   type_filter: str = None,
-                                   difficulty_filter: str = None,
-                                   min_to_filter: float = None,
-                                   tags_filter: str = None,
-                                   bands_filter=None,
-                                   bands_below_filter=None,
-                                   cover_max_to: float = None,
-                                   hide_unmapped: bool = False,
-                                   unmapped_pass: bool = False) -> list:
-        """Gibt alle IDs gefilterter Sequenzen zurueck (fuer Navigation im Detail-Dialog)."""
-        where_sql, params = self._build_sequence_where(
-            entity_id_filter, max_to_filter, type_filter, difficulty_filter,
-            min_to_filter, tags_filter, bands_filter, bands_below_filter,
-            cover_max_to=cover_max_to, hide_unmapped=hide_unmapped,
-            unmapped_pass=unmapped_pass)
-        sql = f"SELECT id FROM sequences {where_sql} ORDER BY id"
+    def get_filtered_sequence_ids(self, sort: str = "id", descending: bool = False,
+                                  **filters) -> list:
+        """Gibt alle IDs gefilterter Sequenzen zurueck (fuer Navigation im
+        Detail-Dialog), in derselben Reihenfolge wie get_filtered_sequences."""
+        where_sql, params = self._build_sequence_where(**filters)
+        sql = (f"SELECT id FROM sequences {where_sql} "
+               f"ORDER BY {self._seq_order_by(sort, descending)}")
         cur = self._conn.execute(sql, params)
         return [row[0] for row in cur.fetchall()]
+
+    def get_filtered_value_counts(self, column: str, **filters) -> dict:
+        """intern#186: Anzahl Sequenzen je Wert von type/difficulty/tags unter
+        den uebergebenen Filtern ({wert: anzahl}, leere Werte fehlen). Der
+        Aufrufer laesst den Filter der Spalte selbst weg, sonst zaehlt nur die
+        eigene Wahl."""
+        if column not in ("type", "difficulty", "tags"):
+            raise ValueError(f"keine Filterspalte: {column!r}")
+        where_sql, params = self._build_sequence_where(**filters)
+        extra = f"{'AND' if where_sql else 'WHERE'} {column} != ''"
+        sql = (f"SELECT {column}, COUNT(*) FROM sequences {where_sql} {extra} "
+               f"GROUP BY {column}")
+        return dict(self._conn.execute(sql, params).fetchall())
 
     def get_sequence_type_values(self) -> list[str]:
         """Gibt alle vorhandenen (nicht-leeren) type-Werte sortiert zurueck."""

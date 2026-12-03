@@ -1,18 +1,55 @@
 """Sequenz-Filter: Ableitung der Abfrage-Parameter (intern#113).
 
-Qt-frei. SequencesWidget liest seine Combos und ruft filter_query_args() auf,
-tools/seq_invariants.py nutzt dieselbe Regel. Das Ergebnis geht per **args an
+Qt-frei. SequencesWidget haelt seine Filter als SequenceFilter und ruft
+query_args() auf, tools/seq_invariants.py nutzt dieselbe Regel ueber
+filter_query_args(). Das Ergebnis geht per **args an
 SongDatabase.get_filtered_count / get_filtered_sequences /
-get_filtered_sequence_ids.
+get_filtered_sequence_ids / get_filtered_value_counts.
 """
+from dataclasses import dataclass
 
 
-def filter_query_args(*, contains=None, limit=None, only=False, seq_type=None,
-                      difficulty=None, tags=None, bands=None,
-                      show_hidden=False, include_hidden=False) -> dict:
+@dataclass(frozen=True)
+class SequenceFilter:
+    """intern#186: Der ganze Filterzustand der Sequenzliste als ein Wert.
+
+    Mengen sind ODER-verknuepft, Enthaelt wahlweise UND (contains_all). Leere
+    Menge = kein Filter. Tanzprogramm-Wahl und ausgeblendete Sequenzen gehoeren
+    nicht dazu: Sie kommen aus Sitzung und Rechtsklick und gehen erst in
+    query_args() ein. Ein Wert, damit er sich spaeter als Ganzes speichern
+    laesst (Abendplanung, intern#186)."""
+    contains: tuple = ()           # entity_ids in Wahl-Reihenfolge
+    contains_all: bool = False     # UND statt ODER
+    limit: float | None = None     # Teaching-Order des Limits
+    only: bool = False             # Nur-Filter
+    types: frozenset = frozenset()
+    difficulties: frozenset = frozenset()
+    tags: frozenset = frozenset()
+
+    def query_args(self, *, bands=None, show_hidden=False,
+                   include_hidden=False) -> dict:
+        return filter_query_args(
+            contains=self.contains, contains_all=self.contains_all,
+            limit=self.limit, only=self.only, seq_type=self.types,
+            difficulty=self.difficulties, tags=self.tags, bands=bands,
+            show_hidden=show_hidden, include_hidden=include_hidden)
+
+
+def _values(v):
+    """Text, Menge oder None -> sortiertes Tupel oder None (kein Filter)."""
+    if not v:
+        return None
+    return (v,) if isinstance(v, str) else tuple(sorted(v))
+
+
+def filter_query_args(*, contains=None, contains_all=False, limit=None,
+                      only=False, seq_type=None, difficulty=None, tags=None,
+                      bands=None, show_hidden=False, include_hidden=False) -> dict:
     """Zentrale Ableitung ALLER Filter-Parameter fuer die Sequenz-Abfragen.
 
-    contains   = entity_id des Enthaelt-Filters (oder None)
+    contains   = entity_id(s) des Enthaelt-Filters (Text, Menge oder None);
+                 contains_all = alle muessen vorkommen (UND), sonst eine (ODER)
+    seq_type, difficulty, tags = Text, Menge (ODER) oder None
     limit      = Teaching-Order des Limits (oder None)
     only       = Nur-Filter angehakt
     bands      = Band-Menge der Tanzprogramm-Wahl (oder None/leer)
@@ -39,10 +76,11 @@ def filter_query_args(*, contains=None, limit=None, only=False, seq_type=None,
     Teaching-Order, z.B. 50.0 bei einem A1-Limit). Ohne Limit kein Nur-Filter.
     """
     args = dict(
-        entity_id_filter=contains,
-        type_filter=seq_type,
-        difficulty_filter=difficulty,
-        tags_filter=tags,
+        entity_id_filter=_values(contains),
+        contains_all=bool(contains_all),
+        type_filter=_values(seq_type),
+        difficulty_filter=_values(difficulty),
+        tags_filter=_values(tags),
         hide_unmapped=not (show_hidden or include_hidden),
         unmapped_pass=include_hidden and not show_hidden,
     )
