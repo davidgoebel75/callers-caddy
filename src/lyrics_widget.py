@@ -4772,14 +4772,22 @@ class LyricsWidget(QWidget):
                 # so weit, dass der gesungene Text samt Lesebalken eine Zeile unter
                 # der Oberkante bleibt; den Rest holt er mit dem Abschnittswechsel
                 # nach. Wo der Rest des Abschnitts passt, greift das nicht.
+                # intern#297: Ebenso unten: Vor einem Ruecksprung erreicht der
+                # verschobene Scroll das Abschnittsende frueher als der Balken und
+                # glitte schon zurueck, waehrend der Balken noch die letzten Zeilen
+                # markiert. Passen beide Raender nicht, gewinnt die Oberkante.
                 if sung_y is None:
                     sung_y = self._sung_doc_y(pos, dur, geom)
-                limit = int(sung_y - self._top_keep_px())
-                if limit < target:
+                keep = self._band_keep_px()
+                lo = int(sung_y + keep - self._browser.viewport().height())
+                hi = int(sung_y - keep)
+                limited = min(max(target, lo), hi)
+                if limited != target:
                     # Gleitet der Balken zurueck (Wiederholung), zieht der Scroll
                     # mit; nur Zittern von wenigen Pixeln bremst der Schutz unten.
-                    snapping = snapping or self._scroll_last_val - limit > self._CLAMP_JITTER_PX
-                    target = limit
+                    snapping = (snapping
+                                or self._scroll_last_val - limited > self._CLAMP_JITTER_PX)
+                    target = limited
         else:
             # Ohne Anker proportional, der gesungene Text steht dabei auf der
             # Leseposition (intern#76; vorher lief er oben am Fenster).
@@ -5040,10 +5048,10 @@ class LyricsWidget(QWidget):
     # als Zittern der Audio-Position und werden wie bisher unterdrueckt.
     _CLAMP_JITTER_PX = 4
 
-    def _top_keep_px(self) -> float:
-        """intern#295: Mindestabstand von der Viewport-Oberkante bis zum gesungenen
-        Text: eine Textzeile (waechst mit dem Zoom) plus die obere Haelfte des
-        Lesebalkens, ohne Lesebalken die obere Haelfte der gesungenen Zeile."""
+    def _band_keep_px(self) -> float:
+        """intern#295/#297: Mindestabstand vom Viewport-Rand (oben wie unten) bis
+        zum gesungenen Text: eine Textzeile (waechst mit dem Zoom) plus die halbe
+        Hoehe des Lesebalkens, ohne Lesebalken die halbe gesungene Zeile."""
         line = QFontMetricsF(self._browser.font()).lineSpacing()
         if self._reading_band_enabled:
             half = self._reading_band_px(self._browser.viewport().height()) // 2

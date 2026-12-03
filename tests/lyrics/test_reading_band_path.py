@@ -51,20 +51,24 @@ def test_unbekannter_abschnittsanfang_laeuft_vom_dokumentanfang():
 BACK = [(10.0, 100.0), (30.0, 300.0), (50.0, 100.0)]     # 10 px/s, dann zurueck
 
 
-def test_laeuft_im_bisherigen_tempo_bis_zum_abschnittsende_und_wartet():
+def test_laeuft_bis_zum_abschnittsende_und_wartet_am_ziel():
+    """intern#297: Am Abschnittsende gleitet er gleich zurueck und wartet am
+    Anfang des naechsten Durchgangs, nicht unten."""
     ends = [None, 400.0, None]
     assert _y(35.0, BACK, end_ys=ends) == pytest.approx(350.0)
-    assert _y(40.0, BACK, end_ys=ends) == pytest.approx(400.0)
-    assert _y(45.0, BACK, end_ys=ends) == pytest.approx(400.0)   # wartet
+    assert _y(40.0, BACK, end_ys=ends) == pytest.approx(400.0)   # unten angekommen
+    assert _y(41.5, BACK, end_ys=ends) == pytest.approx(100.0)   # schon zurueck
+    assert _y(45.0, BACK, end_ys=ends) == pytest.approx(100.0)   # wartet am Ziel
     assert _y(50.0, BACK, end_ys=ends) == 100.0
 
 
-def test_ruecksprung_gleitet_kurz_vor_dem_ziel():
+def test_ruecksprung_gleitet_sobald_er_unten_ist():
     path = rbp.build_path(BACK, DUR, DOC_H, None, [None, 400.0, None])
-    assert rbp.position(48.0, path)[1] is False
-    y, snapping = rbp.position(49.25, path)
+    assert rbp.position(39.9, path)[1] is False
+    y, snapping = rbp.position(40.75, path)
     assert snapping is True
     assert y == pytest.approx(250.0)
+    assert rbp.position(45.0, path)[1] is False
 
 
 def test_wird_nicht_schneller_wenn_die_zeit_nicht_reicht():

@@ -221,9 +221,26 @@ def test_vor_dem_ruecksprung_laeuft_der_balken_zum_abschnittsende(song):
     w, pos, box = song
     w._active_anchors = lambda: [(8.0, pos(2)), (60.0, pos(7)),
                                  (150.0, pos(6)), (170.0, pos(8))]
-    assert w._reading_geometry()["end_ys"][1] == pytest.approx(box(8)[1])
-    w.update_scroll(140.0, DUR)                     # lange vor dem Ruecksprung
-    assert w._band_doc_y == int(box(8)[1])          # Ende von "Promenade home"
+    geom = w._reading_geometry()
+    assert geom["end_ys"][1] == pytest.approx(box(8)[1])
+    # Tempo davor: Mitte Zeile 2 -> Mitte Zeile 7 in 52 s; so erreicht er das Ende
+    speed = (box(7)[2] - box(2)[2]) / 52.0
+    reach = 60.0 + (box(8)[1] - box(7)[2]) / speed
+    w.update_scroll(reach - 0.5, DUR)
+    assert w._band_doc_y > box(8)[0]                # auf "Promenade home"
+
+
+def test_nach_dem_abschnittsende_wartet_der_balken_am_anfang_des_naechsten(song):
+    """intern#297: Ist der Durchgang zu Ende, wartet der Balken samt Countdown
+    auf der ersten Zeile des naechsten Durchgangs, nicht unten."""
+    w, pos, box = song
+    w._active_anchors = lambda: [(8.0, pos(2)), (60.0, pos(7)),
+                                 (150.0, pos(6)), (170.0, pos(8))]
+    w.update_scroll(140.0, DUR, 120.0)              # lange nach dem Abschnittsende
+    assert w._band_doc_y == int(box(6)[2])          # Mitte "Heads square thru"
+    w.update_scroll(147.0, DUR, 120.0)
+    assert w._band_doc_y == int(box(6)[2])
+    assert w._band_countdown == 6                   # Countdown laeuft dort
 
 
 def test_geometrie_wird_nur_bei_aenderung_neu_gerechnet(song):
@@ -394,6 +411,25 @@ def test_im_syncpoint_modus_keine_begrenzung(widget, ini):
     widget._sync_mode = True
     widget.update_scroll(ANCHOR_SEC, DUR)
     assert widget._browser.verticalScrollBar().value() == int(y_anchor)
+
+
+def test_vor_dem_ruecksprung_bleibt_der_balken_unten_im_fenster(widget):
+    """intern#297: Mit Textsprung erreicht der Scroll das Abschnittsende 4 s vor
+    dem Balken. Er darf nicht schon zurueckspringen, solange der Balken unten
+    noch die letzten Zeilen markiert."""
+    doc = widget._browser.document()
+    a = doc.findBlockByNumber(60).position()
+    b = doc.findBlockByNumber(140).position()
+    # 2 Zeilen/s; das Abschnittsende (letzte Zeile) erreicht er gegen 90 s
+    widget._active_anchors = lambda: [(20.0, a), (60.0, b), (100.0, a)]
+    widget._text_jump_offset = -4
+    vp_h = widget._browser.viewport().height()
+    t = 80.0
+    while t < 100.0:
+        widget.update_scroll(t, DUR)
+        rect = widget._reading_band.band_rect()
+        assert rect.bottom() <= vp_h, t
+        t += 0.05
 
 
 def test_beim_ruecksprung_bleibt_der_balken_im_fenster(widget):
