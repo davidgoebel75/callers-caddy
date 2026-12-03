@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QHeaderView, QComboBox,
     QMessageBox, QDialog, QMenu, QAbstractItemView,
     QTextBrowser, QTextEdit, QPlainTextEdit, QListWidget, QListWidgetItem,
-    QDialogButtonBox,
+    QDialogButtonBox, QToolButton,
 )
 from PySide6.QtCore import Qt, QTimer, QEvent, QObject
 from PySide6.QtGui import (
@@ -36,7 +36,8 @@ from perf import perf_start, perf_log, perf_split
 from sequence_mapper import (CallMatcher as _CallMatcher, figure_set_lookups,
                              fuzzy_suggest_cache, optimize_groups, suggestion_differs,
                              suggest_figure_set)
-from sequence_filter import filter_query_args
+from sequence_filter import SequenceFilter, value_counts
+from caddy.sequences.value_list import CHECK, SELECT, ValueList
 from caddy.settings import ini_keys
 
 # intern#164: Etiketten im Sequenz-Detail (INI sequences/detail_labels)
@@ -1141,96 +1142,47 @@ class SequencesWidget(QWidget):
                 db.get_all_dance_programs(), session.program_ids), defer_load=True)
             session.program_ids_changed.connect(self._on_program_ids_changed)
 
+    # intern#186: Unter dieser Breite legt sich die ausgeklappte Filterspalte
+    # ueber die Liste statt daneben (11-Zoll-Convertible, Dock schmal).
+    _PANEL_WIDTH = 230
+    _OVERLAY_BELOW = 560
+
     def _build_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(4)
 
-        # --- Toolbar: Zoom [-][+] + Prozent + Zahnrad ---
-        toolbar = QHBoxLayout()
-        toolbar.setSpacing(4)
-
         skin_dir = ""
         if self._skin_mgr and self._skin_mgr.icon_dir:
             skin_dir = self._skin_mgr.icon_dir.replace("\\", "/")
 
-        self._btn_zoom_out = QPushButton()
-        self._btn_zoom_out.setFixedSize(28, 28)
-        self._btn_zoom_out.setToolTip(_t("tooltip_zoom_out"))
-        if skin_dir:
-            self._btn_zoom_out.setIcon(QIcon(f"{skin_dir}/zoom-out.svg"))
-        else:
-            self._btn_zoom_out.setText("\u2212")
-        self._btn_zoom_out.clicked.connect(self._on_zoom_out)
-        toolbar.addWidget(self._btn_zoom_out)
+        # --- Filterzustand (intern#186) ---
+        # Enthaelt: gewaehlte Figuren in Wahl-Reihenfolge {entity_id: name}
+        self._contains = {}
+        self._sort = ("id", False)      # Kopfzeile: (Spalte, absteigend)
+        self._known_types = []
 
-        self._label_zoom = QLabel("100%")
-        self._label_zoom.setAlignment(Qt.AlignCenter)
-        self._label_zoom.setFixedWidth(44)
-        self._label_zoom.setStyleSheet("font-size: 11px;")
-        toolbar.addWidget(self._label_zoom)
+        # --- Filterspalte links (Variante A) ---
+        self._filter_panel = QFrame()
+        self._filter_panel.setObjectName("seqFilterPanel")
+        self._filter_panel.setFrameShape(QFrame.StyledPanel)
+        self._filter_panel.setFixedWidth(self._PANEL_WIDTH)
+        self._filter_panel.setAutoFillBackground(True)   # deckt im Overlay die Liste ab
+        panel = QVBoxLayout(self._filter_panel)
+        panel.setContentsMargins(6, 6, 6, 6)
+        panel.setSpacing(4)
 
-        self._btn_zoom_in = QPushButton()
-        self._btn_zoom_in.setFixedSize(28, 28)
-        self._btn_zoom_in.setToolTip(_t("tooltip_zoom_in"))
-        if skin_dir:
-            self._btn_zoom_in.setIcon(QIcon(f"{skin_dir}/zoom-in.svg"))
-        else:
-            self._btn_zoom_in.setText("+")
-        self._btn_zoom_in.clicked.connect(self._on_zoom_in)
-        toolbar.addWidget(self._btn_zoom_in)
-
-        toolbar.addStretch()
-
-        self._btn_seq_to_notes = QPushButton(_t("btn_to_notes"))
-        self._btn_seq_to_notes.setToolTip(_t("btn_to_notes_tooltip_seq"))
-        self._btn_seq_to_notes.clicked.connect(self._on_seq_to_notes)
-        toolbar.addWidget(self._btn_seq_to_notes)
-
-        self._btn_filter_to_notes = QPushButton(_t("btn_filter_to_notes"))
-        self._btn_filter_to_notes.setToolTip(_t("btn_filter_to_notes_tooltip"))
-        self._btn_filter_to_notes.clicked.connect(self._on_filter_to_notes)
-        toolbar.addWidget(self._btn_filter_to_notes)
-
-        self._btn_gear = QPushButton()
-        self._btn_gear.setFixedSize(28, 28)
-        self._btn_gear.setToolTip(_t("tooltip_remapping"))
-        if skin_dir:
-            self._btn_gear.setIcon(QIcon(f"{skin_dir}/gear.svg"))
-        else:
-            self._btn_gear.setText("\u2699")
-        self._btn_gear.clicked.connect(self._on_remapping)
-        toolbar.addWidget(self._btn_gear)
-
-        layout.addLayout(toolbar)
-
-        # --- Filter: Enthaelt + Limit ---
-        filter_layout = QHBoxLayout()
-        filter_layout.setSpacing(8)
-
-        filter_layout.addWidget(QLabel(_t("label_contains")))
-        self._combo_contains = QComboBox()
-        self._combo_contains.setEditable(True)
-        self._combo_contains.setInsertPolicy(QComboBox.NoInsert)
-        self._combo_contains.setToolTip(_t("tooltip_contains"))
-        self._combo_contains.currentIndexChanged.connect(self._on_filter_changed)
-        # Editierbar (Tippen zum Suchen in ~580 Calls), aber ein Klick IRGENDWO
-        # ins Feld oeffnet die Liste — wie bei den nicht-editierbaren Filtern.
-        install_combo_click_to_open(self._combo_contains)
-        # BL-190: Substring-Suche (nicht nur Wortanfang) + Clear-Button (x).
-        self._setup_search_combo(self._combo_contains)
-        filter_layout.addWidget(self._combo_contains, 1)
-
-        filter_layout.addWidget(QLabel(_t("label_limit")))
+        # Limit + Nur
+        panel.addWidget(QLabel(_t("label_limit")))
         self._combo_limit = QComboBox()
         self._combo_limit.setToolTip(_t("tooltip_limit"))
-        # BL-190: Limit ebenfalls als Suchfeld mit Substring-Vorschlaegen.
+        # BL-190: Limit als Suchfeld mit Substring-Vorschlaegen.
         self._combo_limit.setEditable(True)
         self._combo_limit.setInsertPolicy(QComboBox.NoInsert)
-        self._combo_limit.currentIndexChanged.connect(self._on_filter_changed)
+        self._combo_limit.currentIndexChanged.connect(self._on_limit_changed)
         install_combo_click_to_open(self._combo_limit)
         self._setup_search_combo(self._combo_limit)
-        filter_layout.addWidget(self._combo_limit, 1)
+        panel.addWidget(self._combo_limit)
 
         # "Nur"-Checkbox: hoechster Call muss im Programm des Limits liegen
         self._check_only_program = QCheckBox(_t("check_only_program"))
@@ -1242,39 +1194,44 @@ class SequencesWidget(QWidget):
                 str(self._settings.value(
                     "sequences/only_program_default", "false")).lower() == "true")
         self._check_only_program.toggled.connect(self._on_filter_changed)
-        filter_layout.addWidget(self._check_only_program)
+        panel.addWidget(self._check_only_program)
 
-        layout.addLayout(filter_layout)
+        # Enthaelt: Suchfeld fuegt Figuren hinzu, darunter die gewaehlten (Haken
+        # weg = entfernt), Umschalter ODER/UND.
+        head = QHBoxLayout()
+        head.addWidget(QLabel(_t("label_contains")))
+        head.addStretch()
+        self._btn_contains_mode = QToolButton()
+        self._btn_contains_mode.setCheckable(True)
+        self._btn_contains_mode.setText(_t("seq_contains_or"))
+        self._btn_contains_mode.setToolTip(_t("seq_contains_mode_tooltip"))
+        self._btn_contains_mode.toggled.connect(self._on_contains_mode)
+        head.addWidget(self._btn_contains_mode)
+        panel.addLayout(head)
+        self._combo_contains = QComboBox()
+        self._combo_contains.setEditable(True)
+        self._combo_contains.setInsertPolicy(QComboBox.NoInsert)
+        self._combo_contains.setToolTip(_t("tooltip_contains"))
+        self._combo_contains.currentIndexChanged.connect(self._on_contains_picked)
+        # Editierbar (Tippen zum Suchen in ~580 Calls), aber ein Klick IRGENDWO
+        # ins Feld oeffnet die Liste — wie bei den nicht-editierbaren Filtern.
+        install_combo_click_to_open(self._combo_contains)
+        # BL-190: Substring-Suche (nicht nur Wortanfang) + Clear-Button (x).
+        self._setup_search_combo(self._combo_contains)
+        self._combo_contains.lineEdit().setPlaceholderText(_t("seq_contains_add_placeholder"))
+        panel.addWidget(self._combo_contains)
+        self._list_contains = ValueList(CHECK)
+        self._list_contains.fit_rows = 6
+        self._list_contains.changed.connect(self._on_contains_list_changed)
+        panel.addWidget(self._list_contains)
 
-        # --- Filter-Zeile 2: Type + Difficulty ---
-        filter_layout2 = QHBoxLayout()
-        filter_layout2.setSpacing(8)
-
-        filter_layout2.addWidget(QLabel(_t("label_type")))
-        self._combo_type = QComboBox()
-        self._combo_type.setToolTip(_t("tooltip_type"))
-        self._combo_type.currentIndexChanged.connect(self._on_filter_changed)
-        filter_layout2.addWidget(self._combo_type, 1)
-
-        filter_layout2.addWidget(QLabel(_t("label_difficulty")))
-        self._combo_difficulty = QComboBox()
-        self._combo_difficulty.setToolTip(_t("tooltip_difficulty"))
-        self._combo_difficulty.currentIndexChanged.connect(self._on_filter_changed)
-        filter_layout2.addWidget(self._combo_difficulty, 1)
-
-        # BL-191: Tag-Filter — Suchfeld mit Substring-Vorschlaegen + x zum Leeren
-        # (gleiche Bedienung wie der Enthält-Filter). Match selbst ist exakt.
-        filter_layout2.addWidget(QLabel(_t("label_tags")))
-        self._combo_tags = QComboBox()
-        self._combo_tags.setEditable(True)
-        self._combo_tags.setInsertPolicy(QComboBox.NoInsert)
-        self._combo_tags.setToolTip(_t("tooltip_tags"))
-        self._combo_tags.currentIndexChanged.connect(self._on_filter_changed)
-        install_combo_click_to_open(self._combo_tags)
-        self._setup_search_combo(self._combo_tags)
-        filter_layout2.addWidget(self._combo_tags, 1)
-
-        layout.addLayout(filter_layout2)
+        # Schwierigkeit, Tags (Haken), Typ (Auswahl) — je mit Anzahl
+        self._list_difficulty = self._add_value_section(
+            panel, _t("label_difficulty"), ValueList(CHECK))
+        self._tags_header, self._list_tags = self._add_value_section(
+            panel, _t("label_tags"), ValueList(CHECK), with_header=True)
+        self._list_type = self._add_value_section(
+            panel, _t("label_type"), ValueList(SELECT), stretch=1)
 
         # --- Tabelle ---
         self._table = QTableWidget()
@@ -1286,40 +1243,160 @@ class SequencesWidget(QWidget):
         self._table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self._table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self._table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self._table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        # BL-166: STRG + Mausrad zoomt wie die +/- Buttons
+        header = self._table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        # Typ-Namen sind lang ("Singer (Corner progression)"): feste, ziehbare
+        # Breite, die Sequenz behaelt den Rest.
+        header.setSectionResizeMode(2, QHeaderView.Interactive)
+        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        self._table.setColumnWidth(2, 140)
+        # intern#186: Klick auf die Kopfzeile sortiert (in der Abfrage, die Liste
+        # laedt nach). Sequenz = Reihenfolge des Imports.
+        header.setSectionsClickable(True)
+        header.setSortIndicatorShown(True)
+        header.setSortIndicator(0, Qt.AscendingOrder)
+        header.sectionClicked.connect(self._on_header_clicked)
+        # BL-166: STRG + Mausrad zoomt (intern#186: einziger Zoom-Weg)
         install_ctrl_wheel_zoom(self._table, self._on_zoom_in, self._on_zoom_out)
-        self._table.setColumnHidden(1, True)   # Level: nur im Filter-Dropdown sichtbar
-        self._table.setColumnHidden(2, True)   # Type: nur im Filter-Dropdown sichtbar
-        self._table.setColumnHidden(3, True)   # Difficulty: nur im Filter-Dropdown sichtbar
+        self._table.setColumnHidden(1, True)   # Level: nur intern
         self._table.verticalHeader().setVisible(False)
         self._table.verticalScrollBar().valueChanged.connect(self._on_scroll)
         self._table.cellClicked.connect(self._on_cell_clicked)
         self._table.setContextMenuPolicy(Qt.CustomContextMenu)
         self._table.customContextMenuRequested.connect(self._on_context_menu)
-        layout.addWidget(self._table)
 
-        # --- Aktions-Leiste unter der Tabelle ---
-        action_row = QHBoxLayout()
-        action_row.setSpacing(6)
-        action_row.addStretch()
+        # Die Filterspalte steckt nie im Layout, sonst zaehlte sie zur
+        # Mindestbreite und ein schmales Dock koennte nie ueberlagern. Daneben =
+        # linker Rand der Liste in Spaltenbreite (_place_filter_panel).
+        self._filter_panel.setParent(self)
+        self._body = QHBoxLayout()
+        self._body.setSpacing(0)
+        self._body.addWidget(self._table, 1)
+        layout.addLayout(self._body, 1)
+
+        # --- Leiste unten: Filter ein/aus, Status, Aktionen (Variante B) ---
+        bar = QHBoxLayout()
+        bar.setSpacing(6)
+        self._btn_filter_panel = QToolButton()
+        self._btn_filter_panel.setCheckable(True)
+        self._btn_filter_panel.setText(_t("seq_filter_panel"))
+        self._btn_filter_panel.setToolTip(_t("seq_filter_panel_tooltip"))
+        bar.addWidget(self._btn_filter_panel)
+
+        self._label_status = QLabel(_t("no_sequences_loaded"))
+        # darf schrumpfen, sonst bestimmt der Statustext die Mindestbreite
+        self._label_status.setMinimumWidth(1)
+        dim = self._skin_mgr.color("text_dim", "#999999") if self._skin_mgr else "#999999"
+        self._label_status.setStyleSheet(f"font-size: 11px; color: {dim};")
+        bar.addWidget(self._label_status, 1)
+
+        # intern#186: Aktionen an einem Ort; +Notiz und Loeschen wirken auf die
+        # markierten Sequenzen und sind nur mit Markierung aktiv.
+        self._label_selected = QLabel("")
+        self._label_selected.setStyleSheet(f"font-size: 11px; color: {dim};")
+        bar.addWidget(self._label_selected)
+
+        self._btn_seq_to_notes = QPushButton(_t("btn_to_notes"))
+        self._btn_seq_to_notes.setToolTip(_t("btn_to_notes_tooltip_seq"))
+        self._btn_seq_to_notes.clicked.connect(self._on_seq_to_notes)
+        bar.addWidget(self._btn_seq_to_notes)
+
+        self._btn_filter_to_notes = QPushButton(_t("btn_filter_to_notes"))
+        self._btn_filter_to_notes.setToolTip(_t("btn_filter_to_notes_tooltip"))
+        self._btn_filter_to_notes.clicked.connect(self._on_filter_to_notes)
+        bar.addWidget(self._btn_filter_to_notes)
+
         self._btn_delete_seq = QPushButton(_t("btn_delete_sequence"))
         self._btn_delete_seq.setToolTip(_t("btn_delete_sequence_tooltip"))
         self._btn_delete_seq.clicked.connect(self._on_delete_selected)
-        self._btn_delete_seq.setEnabled(False)
-        action_row.addWidget(self._btn_delete_seq)
-        layout.addLayout(action_row)
+        bar.addWidget(self._btn_delete_seq)
+
+        self._btn_gear = QPushButton()
+        self._btn_gear.setFixedSize(28, 28)
+        self._btn_gear.setToolTip(_t("tooltip_remapping"))
+        if skin_dir:
+            self._btn_gear.setIcon(QIcon(f"{skin_dir}/gear.svg"))
+        else:
+            self._btn_gear.setText("\u2699")
+        self._btn_gear.clicked.connect(self._on_remapping)
+        bar.addWidget(self._btn_gear)
+        layout.addLayout(bar)
 
         # Button-Status an Selektion koppeln
         self._table.itemSelectionChanged.connect(self._update_delete_button)
+        self._update_delete_button()
 
-        # --- Statuszeile ---
-        self._label_status = QLabel(_t("no_sequences_loaded"))
-        self._label_status.setStyleSheet("font-size: 11px; color: #999;")
-        layout.addWidget(self._label_status)
+        # Filterspalte: Zustand aus der INI (intern#186, Live-Nutzung neben den
+        # Lyrics: einmal zuklappen, bleibt zu).
+        panel_open = True
+        if self._settings is not None:
+            panel_open = str(ini_keys.get(
+                self._settings, ini_keys.SEQ_FILTER_PANEL_OPEN)).lower() == "true"
+        self._btn_filter_panel.setChecked(panel_open)
+        self._btn_filter_panel.toggled.connect(self._on_filter_panel_toggled)
+        self._place_filter_panel()
 
         # Default-Eintraege fuer Dropdowns
+        self._show_contains()
         self._populate_dropdowns()
+
+    def _add_value_section(self, panel, title, value_list, stretch=0, with_header=False):
+        """intern#186: Ueberschrift mit Leeren-Knopf (x) und Werte-Liste."""
+        header = QWidget()
+        row = QHBoxLayout(header)
+        row.setContentsMargins(0, 4, 0, 0)
+        row.addWidget(QLabel(title))
+        row.addStretch()
+        clear = QToolButton()
+        clear.setText("\u00d7")
+        clear.setAutoRaise(True)
+        clear.setToolTip(_t("seq_filter_clear_tooltip"))
+        clear.clicked.connect(lambda: self._clear_value_list(value_list))
+        row.addWidget(clear)
+        panel.addWidget(header)
+        if stretch:
+            value_list.setMinimumHeight(48)
+        else:
+            value_list.fit_rows = 6     # Schwierigkeit/Tags: so hoch wie noetig
+        value_list.changed.connect(self._on_filter_changed)
+        panel.addWidget(value_list, stretch)
+        return (header, value_list) if with_header else value_list
+
+    def _clear_value_list(self, value_list):
+        if value_list.selected():
+            value_list.set_selected([])
+            self._on_filter_changed()
+
+    # ---- Filterspalte ein/aus, neben oder ueber der Liste (intern#186) ----
+
+    def _on_filter_panel_toggled(self, on):
+        if self._settings is not None:
+            self._settings.setValue(ini_keys.SEQ_FILTER_PANEL_OPEN, bool(on))
+        self._place_filter_panel()
+
+    def overlaying(self) -> bool:
+        """intern#186: Liegt die Filterspalte gerade ueber der Liste?"""
+        return self._btn_filter_panel.isChecked() and self.width() < self._OVERLAY_BELOW
+
+    def _place_filter_panel(self):
+        """Ausgeklappt und genug Platz: Spalte links neben der Liste (Rand der
+        Liste). Zu schmal: die Spalte liegt ueber der Liste. Eingeklappt:
+        unsichtbar, die Liste hat die volle Breite."""
+        open_ = self._btn_filter_panel.isChecked()
+        overlay = self.overlaying()
+        beside = open_ and not overlay
+        self._body.setContentsMargins(self._PANEL_WIDTH + 4 if beside else 0, 0, 0, 0)
+        self._body.activate()
+        panel = self._filter_panel
+        panel.setVisible(open_)
+        if open_:
+            geo = self._body.geometry()
+            panel.setGeometry(geo.x(), geo.y(), self._PANEL_WIDTH, geo.height())
+            panel.raise_()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._place_filter_panel()
 
     # ---- Zoom ----
 
@@ -1337,18 +1414,10 @@ class SequencesWidget(QWidget):
         self._apply_zoom()
 
     def _apply_zoom(self):
-        self._label_zoom.setText(f"{self._zoom_pct}%")
         font_size = max(8, int(12 * self._zoom_pct / 100))
         self._table.setStyleSheet(f"QTableWidget {{ font-size: {font_size}px; }}")
 
     # ---- Filter ----
-
-    def _get_contains_filter(self):
-        """Gibt die entity_id des Contains-Filters zurueck (oder None)."""
-        idx = self._combo_contains.currentIndex()
-        if idx <= 0:
-            return None
-        return self._combo_contains.itemData(idx, Qt.UserRole)
 
     def _get_limit_filter(self):
         """Gibt die max_teaching_order des Limit-Filters zurueck (oder None)."""
@@ -1357,37 +1426,26 @@ class SequencesWidget(QWidget):
             return None
         return self._combo_limit.itemData(idx, Qt.UserRole)
 
-    def _get_type_filter(self):
-        """Gibt den Type-Filter-Text zurueck (oder None)."""
-        idx = self._combo_type.currentIndex()
-        if idx <= 0:
-            return None
-        return self._combo_type.currentText()
-
-    def _get_difficulty_filter(self):
-        """Gibt den Difficulty-Filter-Text zurueck (oder None)."""
-        idx = self._combo_difficulty.currentIndex()
-        if idx <= 0:
-            return None
-        return self._combo_difficulty.currentText()
-
-    def _get_tags_filter(self):
-        """BL-191: Gibt den gewaehlten Tag-Filter zurueck (oder None = alle).
-
-        Das Combo ist editierbar (Suchfeld), daher wird der Text ausgewertet:
-        leer oder der "Alle"-Platzhalter (Index 0) = kein Filter.
-        """
-        text = self._combo_tags.currentText().strip()
-        if not text or text == _t("tags_all"):
-            return None
-        return text
+    def current_filter(self) -> SequenceFilter:
+        """intern#186: Der ganze Filterzustand als ein Wert."""
+        return SequenceFilter(
+            contains=tuple(self._contains),
+            contains_all=self._btn_contains_mode.isChecked(),
+            limit=self._get_limit_filter(),
+            only=self._check_only_program.isChecked(),
+            types=frozenset(self._list_type.selected()),
+            difficulties=frozenset(self._list_difficulty.selected()),
+            tags=frozenset(self._list_tags.selected()),
+        )
 
     def get_contains_filter_text(self) -> str:
-        """Gibt den Anzeigetext des aktuellen Contains-Filters zurueck (leer = kein Filter)."""
-        idx = self._combo_contains.currentIndex()
-        if idx <= 0:
-            return ""
-        return self._combo_contains.itemText(idx)
+        """Anzeigetexte der Enthaelt-Figuren, mit "; " getrennt (leer = kein
+        Filter). Figurennamen koennen Kommas enthalten, daher das Semikolon."""
+        return "; ".join(self._contains.values())
+
+    def contains_all(self) -> bool:
+        """intern#186: Enthaelt ist UND-verknuepft."""
+        return self._btn_contains_mode.isChecked()
 
     def get_limit_filter_text(self) -> str:
         """Gibt den Anzeigetext des aktuellen Limit-Filters zurueck (leer = kein Filter)."""
@@ -1396,14 +1454,22 @@ class SequencesWidget(QWidget):
             return ""
         return self._combo_limit.itemText(idx)
 
-    def set_contains_filter(self, text: str):
-        """Setzt den Contains-Filter auf einen Eintrag mit passendem Text (oder leer)."""
-        for i in range(self._combo_contains.count()):
-            if self._combo_contains.itemText(i) == text:
-                self._combo_contains.setCurrentIndex(i)
-                return
-        # Nicht gefunden: direkt als Text setzen (editierbar)
-        self._combo_contains.setCurrentText(text)
+    def _figures_by_name(self, text: str) -> dict:
+        """Namen (mit ";" getrennt) -> {entity_id: name}; unbekannte fallen weg."""
+        names = [n.strip() for n in (text or "").split(";") if n.strip()]
+        by_name = {}
+        for name, entity_id, _to in self._calls_for_current_bands(include_separators=False):
+            by_name.setdefault(name, entity_id)
+        return {by_name[n]: n for n in names if n in by_name}
+
+    def set_contains_filter(self, text: str, all_: bool = None):
+        """Setzt die Enthaelt-Figuren aus Anzeigetexten (mit ";" getrennt, leer =
+        kein Filter) und laedt neu. all_ = UND (None: unveraendert)."""
+        self._contains = self._figures_by_name(text)
+        if all_ is not None:
+            self._set_contains_mode(all_)
+        self._show_contains()
+        self._on_filter_changed()
 
     def set_limit_filter(self, text: str):
         """Setzt den Limit-Filter auf einen Eintrag mit passendem Text."""
@@ -1413,21 +1479,17 @@ class SequencesWidget(QWidget):
                 return
 
     def set_type_filter(self, text: str) -> bool:
-        """BL-181 A: Setzt den Type-Filter auf den Eintrag mit passendem Text.
+        """BL-181 A: Setzt den Typ-Filter auf genau diesen Typ (leer = alle).
 
-        Rueckgabe True, wenn der Typ gefunden und gesetzt wurde. Ein leerer Text
-        schaltet auf "Alle" (Index 0). Ist der Typ nicht vorhanden, bleibt der
-        Filter unveraendert und es wird False zurueckgegeben (der Aufrufer kann
-        das protokollieren).
+        Rueckgabe True, wenn der Typ gefunden und gesetzt wurde. Ist der Typ
+        nicht vorhanden, bleibt der Filter unveraendert und es wird False
+        zurueckgegeben (der Aufrufer kann das protokollieren).
         """
-        if not text:
-            self._combo_type.setCurrentIndex(0)
-            return True
-        for i in range(self._combo_type.count()):
-            if self._combo_type.itemText(i) == text:
-                self._combo_type.setCurrentIndex(i)
-                return True
-        return False
+        if text and text not in self._known_types:
+            return False
+        self._list_type.set_selected([text] if text else [])
+        self._on_filter_changed()
+        return True
 
     def set_limit_filter_by_to(self, to_value):
         """BL-132: Setzt den Limit-Filter anhand des Teaching-Order-Werts (UserRole).
@@ -1446,49 +1508,85 @@ class SequencesWidget(QWidget):
                 return
 
     # --- BL-193..197: deterministische Filter-Setter fuer Rule-Aktionen ---
-    # Jeder Setter blockt die Signale, setzt den Wert (per Text-Match, sonst
-    # Freitext bzw. "Alle") und loest genau EIN _on_filter_changed() aus.
-
-    def _rule_set_combo(self, combo, text: str, editable: bool):
-        combo.blockSignals(True)
-        if not text:
-            combo.setCurrentIndex(0)
-        else:
-            hit = False
-            for i in range(combo.count()):
-                if combo.itemText(i) == text:
-                    combo.setCurrentIndex(i)
-                    hit = True
-                    break
-            if not hit:
-                if editable:
-                    combo.setCurrentText(text)
-                else:
-                    combo.setCurrentIndex(0)
-        combo.blockSignals(False)
-        self._on_filter_changed()
+    # Jeder Setter setzt den Wert (per Text-Match, sonst "Alle") und loest
+    # genau EIN _on_filter_changed() aus. Eine Regel setzt immer EINEN Wert.
 
     def rule_set_contains(self, text: str):
         """BL-193: Contains-Filter setzen (leer = kein Filter)."""
-        self._rule_set_combo(self._combo_contains, text, editable=True)
+        self.set_contains_filter(text)
 
     def rule_set_limit(self, text: str):
         """BL-194: Limit-Filter setzen (leer = kein Filter)."""
-        self._rule_set_combo(self._combo_limit, text, editable=True)
+        combo = self._combo_limit
+        combo.blockSignals(True)
+        idx = combo.findText(text) if text else 0
+        combo.setCurrentIndex(max(idx, 0))
+        combo.blockSignals(False)
+        self._on_limit_changed()
 
     def rule_set_difficulty(self, text: str):
         """BL-196: Difficulty-Filter setzen (leer = kein Filter)."""
-        self._rule_set_combo(self._combo_difficulty, text, editable=False)
+        self._list_difficulty.set_selected([text] if text else [])
+        self._on_filter_changed()
 
     def rule_set_tags(self, text: str):
         """BL-197: Tag-Filter setzen (leer = kein Filter)."""
-        self._rule_set_combo(self._combo_tags, text, editable=True)
+        self._list_tags.set_selected([text] if text else [])
+        self._on_filter_changed()
 
     def rule_set_only(self, enabled: bool):
         """BL-195: "Nur"-Filter (hoechster Call im Programm) umschalten."""
         self._check_only_program.blockSignals(True)
         self._check_only_program.setChecked(bool(enabled))
         self._check_only_program.blockSignals(False)
+        self._on_filter_changed()
+
+    # ---- Enthaelt (intern#186) ----
+
+    def _on_contains_picked(self, idx):
+        """Figur im Suchfeld gewaehlt: zur Enthaelt-Liste hinzu, Feld leeren."""
+        if idx <= 0:
+            return
+        entity_id = self._combo_contains.itemData(idx, Qt.UserRole)
+        name = self._combo_contains.itemText(idx)
+        self._combo_contains.blockSignals(True)
+        self._combo_contains.setCurrentIndex(0)
+        self._combo_contains.setEditText("")
+        self._combo_contains.blockSignals(False)
+        if entity_id is None or entity_id in self._contains:
+            return
+        self._contains[entity_id] = name
+        self._show_contains()
+        self._on_filter_changed()
+
+    def _on_contains_list_changed(self):
+        """Haken weg = Figur raus aus Enthaelt."""
+        keep = set(self._list_contains.selected())
+        self._contains = {e: n for e, n in self._contains.items() if e in keep}
+        self._show_contains()
+        self._on_filter_changed()
+
+    def _show_contains(self):
+        self._list_contains.set_selected(list(self._contains))
+        self._list_contains.set_values(list(self._contains), labels=self._contains)
+        self._list_contains.setVisible(bool(self._contains))
+        self._btn_contains_mode.setEnabled(len(self._contains) > 1)
+
+    def _set_contains_mode(self, all_: bool):
+        self._btn_contains_mode.blockSignals(True)
+        self._btn_contains_mode.setChecked(bool(all_))
+        self._btn_contains_mode.blockSignals(False)
+        self._btn_contains_mode.setText(
+            _t("seq_contains_and" if all_ else "seq_contains_or"))
+
+    def _on_contains_mode(self, on):
+        self._set_contains_mode(on)
+        if len(self._contains) > 1:
+            self._on_filter_changed()
+
+    def _on_limit_changed(self, _idx=None):
+        """Enthaelt zeigt nur Figuren bis zum Limit (intern#186), dann neu laden."""
+        self._rebuild_contains_items()
         self._on_filter_changed()
 
     def _on_program_ids_changed(self, _ids):
@@ -1519,8 +1617,8 @@ class SequencesWidget(QWidget):
         if not self._hold_hidden:
             self._show_hidden = False   # neue Tanzprogramm-Wahl greift wieder
         # MS50: Contains- und Limit-Liste an die neuen Baender knuepfen
-        self._rebuild_contains_items()
         self._rebuild_limit_items()
+        self._rebuild_contains_items()
         if not defer_load:
             self._on_filter_changed()
         perf_log(f"SeqFilter.set_program_bands({sorted(new) if new else None}): TOTAL", _t0)
@@ -1543,16 +1641,23 @@ class SequencesWidget(QWidget):
         Damit ist eine frisch erstellte Sequenz garantiert sichtbar, auch wenn
         zuvor ein Typ-/Level-Filter aktiv war.
         """
-        for combo in (self._combo_contains, self._combo_limit,
-                      self._combo_type, self._combo_difficulty,
-                      self._combo_tags):
-            combo.blockSignals(True)
-            combo.setCurrentIndex(0)
-            combo.blockSignals(False)
+        self._clear_assignment_filters()
+        for value_list in (self._list_type, self._list_difficulty, self._list_tags):
+            value_list.set_selected([])
         self._check_only_program.blockSignals(True)
         self._check_only_program.setChecked(False)
         self._check_only_program.blockSignals(False)
         self._on_filter_changed()
+
+    def _clear_assignment_filters(self):
+        """Enthaelt und Limit leeren, ohne Neuladen (die Filter, die an der
+        Zuordnung haengen; intern#119)."""
+        self._contains = {}
+        self._combo_limit.blockSignals(True)
+        self._combo_limit.setCurrentIndex(0)
+        self._combo_limit.blockSignals(False)
+        self._rebuild_contains_items()
+        self._show_contains()
 
     @property
     def showing_hidden(self) -> bool:
@@ -1594,13 +1699,11 @@ class SequencesWidget(QWidget):
         die Liste ist nach id sortiert, die neuesten stehen also unten.
         """
         _t0 = perf_start()
-        for combo in (self._combo_contains, self._combo_limit):
-            combo.blockSignals(True)
-            combo.setCurrentIndex(0)
-            combo.blockSignals(False)
+        self._clear_assignment_filters()
         self._check_only_program.blockSignals(True)
         self._check_only_program.setChecked(False)
         self._check_only_program.blockSignals(False)
+        self._set_sort("id", False)   # die neuesten stehen unten
         # Nach dem Zuruecksetzen setzen: _on_filter_changed wuerde es aufheben.
         self._show_hidden = True
         self._load_sequences(reset=True, until=self._ALL_ROWS)
@@ -1619,10 +1722,7 @@ class SequencesWidget(QWidget):
         Session greift. Enthaelt und Limit leer, "Nur" wie beim Start (INI-Vorgabe).
         Typ, Schwierigkeit und Tags bleiben, wie beim Hinweg.
         """
-        for combo in (self._combo_contains, self._combo_limit):
-            combo.blockSignals(True)
-            combo.setCurrentIndex(0)
-            combo.blockSignals(False)
+        self._clear_assignment_filters()
         only_default = self._settings is not None and str(self._settings.value(
             "sequences/only_program_default", "false")).lower() == "true"
         self._check_only_program.blockSignals(True)
@@ -1657,17 +1757,58 @@ class SequencesWidget(QWidget):
         """MS50: Filter-Parameter fuer ALLE Sequenz-Abfragen (Tabelle, Zaehler,
         Detail-IDs) — eine Quelle, damit die Pfade nicht auseinanderlaufen.
         Die Regel selbst steht in sequence_filter.filter_query_args."""
-        return filter_query_args(
-            contains=self._get_contains_filter(),
-            limit=self._get_limit_filter(),
-            only=self._check_only_program.isChecked(),
-            seq_type=self._get_type_filter(),
-            difficulty=self._get_difficulty_filter(),
-            tags=self._get_tags_filter(),
-            bands=self._program_bands,
-            show_hidden=self._show_hidden,
-            include_hidden=self._include_hidden,
-        )
+        return self._query_args(self.current_filter())
+
+    def _query_args(self, flt) -> dict:
+        return flt.query_args(bands=self._program_bands, show_hidden=self._show_hidden,
+                              include_hidden=self._include_hidden)
+
+    def _sorted_ids(self) -> list:
+        """Alle gefilterten IDs in der Reihenfolge der Liste (Sortierung)."""
+        sort, desc = self._sort
+        return self.db.get_filtered_sequence_ids(
+            sort=sort, descending=desc, **self._current_filter_args())
+
+    # ---- Sortierung (intern#186) ----
+
+    _SORT_COLUMNS = {0: "id", 2: "type", 3: "difficulty"}
+
+    def _on_header_clicked(self, col):
+        sort = self._SORT_COLUMNS.get(col)
+        if sort is None:
+            return
+        desc = self._sort == (sort, False) and sort != "id"
+        self._set_sort(sort, desc)
+        self._loaded_count = 0
+        self._load_sequences(reset=True)
+        if self.on_filter_changed_detail:
+            self.on_filter_changed_detail()
+
+    def _set_sort(self, sort, desc):
+        self._sort = (sort, desc)
+        col = next(c for c, s in self._SORT_COLUMNS.items() if s == sort)
+        self._table.horizontalHeader().setSortIndicator(
+            col, Qt.DescendingOrder if desc else Qt.AscendingOrder)
+
+    # ---- Anzahl je Wert in der Filterspalte (intern#186) ----
+
+    def _refresh_value_counts(self) -> int:
+        """Typ, Schwierigkeit und Tags zeigen je Wert die Anzahl unter den
+        uebrigen Filtern; Werte ohne Treffer verschwinden (keine Sackgassen).
+        Eine Abfrage fuer alles; Rueckgabe = Gesamtzahl unter allen Filtern."""
+        _t0 = perf_start()
+        flt = self.current_filter()
+        combos = self.db.get_filtered_value_combos(
+            **self._query_args(flt.without_values()))
+        total, types, difficulties, tags = value_counts(combos, flt)
+        self._list_type.set_values(self._known_types, types)
+        self._list_difficulty.set_values(self._difficulty_order, difficulties)
+        self._list_tags.set_values(self._tag_order, tags)
+        has_tags = bool(self._tag_order)
+        self._tags_header.setVisible(has_tags)
+        self._list_tags.setVisible(has_tags)
+        perf_log("SeqFilter._refresh_value_counts", _t0)
+        return total
 
     # ---- Daten laden ----
 
@@ -1692,7 +1833,10 @@ class SequencesWidget(QWidget):
         args = self._current_filter_args()
         _pt = perf_split("SeqFilter._load: prep_filters", _t0)
 
-        self._total_count = self.db.get_filtered_count(**args)
+        # intern#186: beim Neuladen kommt die Anzahl aus der Abfrage der
+        # Filterspalte (eine teure Enthaelt-Abfrage weniger)
+        self._total_count = (self._refresh_value_counts() if reset
+                             else self.db.get_filtered_count(**args))
         _pt = perf_split(
             f"SeqFilter._load: count_query -> {self._total_count} "
             f"(bands={sorted(args['bands_filter']) if args['bands_filter'] else None}, "
@@ -1703,8 +1847,9 @@ class SequencesWidget(QWidget):
 
         page = (self._PAGE_SIZE if until is None
                 else max(0, min(until, self._total_count) - self._loaded_count))
+        sort, desc = self._sort
         rows = self.db.get_filtered_sequences(
-            limit=page, offset=self._loaded_count, **args)
+            limit=page, offset=self._loaded_count, sort=sort, descending=desc, **args)
         _pt = perf_split(f"SeqFilter._load: page_query -> {len(rows)} rows "
                         f"(offset={self._loaded_count})", _pt)
 
@@ -1735,6 +1880,8 @@ class SequencesWidget(QWidget):
         unmapped_fg = QColor(self._skin_mgr.color("warning", "#ef4444")
                              if self._skin_mgr else "#ef4444")
         unmapped_tip = _t("sequences_unmapped_tooltip")
+        # intern#186: alle Calls (auch ueber 15) fuer Text und Tooltip, eine Abfrage
+        calls_by_id = self.db.get_sequence_call_texts_many(r[0] for r in rows)
         for i, row in enumerate(rows):
             table_idx = start_idx + i
             seq_id = row[0]
@@ -1744,15 +1891,18 @@ class SequencesWidget(QWidget):
             difficulty = row[19] if len(row) > 19 else ""  # difficulty
 
             # Sequenz-Spalte (col 0): Calls als Kette \u2014 seq_id als UserRole
-            call_texts = [f for f in fields if f]
+            call_texts = calls_by_id.get(seq_id) or [f for f in fields if f]
             seq_text = " \u2192 ".join(call_texts)
             item_seq = QTableWidgetItem(seq_text)
             item_seq.setData(Qt.UserRole, seq_id)
+            # intern#186: Tooltip = ganze Sequenz, eine Zeile je Call, nummeriert
+            tip = "\n".join(f"{n}. {t}" for n, t in enumerate(call_texts, 1))
             # max_teaching_order NULL = mind. ein Call-Text ohne tanzbare Zuordnung
             if max_to is None:
                 item_seq.setForeground(unmapped_fg)
-                item_seq.setToolTip(unmapped_tip)
+                tip = f"{unmapped_tip}\n\n{tip}"
                 item_seq.setData(self._ROLE_UNMAPPED, True)
+            item_seq.setToolTip(tip)
             self._table.setItem(table_idx, 0, item_seq)
 
             # Level-Spalte
@@ -1811,7 +1961,7 @@ class SequencesWidget(QWidget):
         if seq_id is None:
             return
 
-        seq_ids = self.db.get_filtered_sequence_ids(**self._current_filter_args())
+        seq_ids = self._sorted_ids()
         if not seq_ids:
             return
 
@@ -1887,7 +2037,7 @@ class SequencesWidget(QWidget):
     def _get_selected_seq_ids(self) -> list:
         """Liefert die Sequenz-IDs aller selektierten Zeilen (Multi-Select-fähig)."""
         ids = []
-        for row in {idx.row() for idx in self._table.selectionModel().selectedRows()}:
+        for row in sorted({idx.row() for idx in self._table.selectionModel().selectedRows()}):
             id_item = self._table.item(row, 0)
             if id_item is None:
                 continue
@@ -1897,8 +2047,11 @@ class SequencesWidget(QWidget):
         return ids
 
     def _update_delete_button(self):
+        """intern#186: +Notiz und Loeschen nur mit Markierung, mit Zaehler."""
         n = len(self._get_selected_seq_ids())
         self._btn_delete_seq.setEnabled(n > 0)
+        self._btn_seq_to_notes.setEnabled(n > 0)
+        self._label_selected.setText(_t("seq_selected_count", count=n) if n else "")
 
     def _on_delete_selected(self):
         ids = self._get_selected_seq_ids()
@@ -1930,12 +2083,10 @@ class SequencesWidget(QWidget):
             self.on_sequences_deleted(seq_ids)
 
     def _on_seq_to_notes(self):
-        seq_ids = self.get_filtered_seq_ids()
-        if not seq_ids:
-            return
-        idx = self.get_current_seq_idx()
+        """intern#186: jede markierte Sequenz als Shortcode in die Notizen."""
         if self.on_add_to_notes:
-            self.on_add_to_notes(seq_ids[idx])
+            for seq_id in self._get_selected_seq_ids():
+                self.on_add_to_notes(seq_id)
 
     def _on_filter_to_notes(self):
         if self.on_add_filter_to_notes:
@@ -1945,7 +2096,7 @@ class SequencesWidget(QWidget):
         """Gibt die aktuell gefilterten Sequenz-IDs zurück (für Rule-Aktionen).
         Nutzt dieselbe zentrale Filter-Ableitung wie Tabelle/Zaehler."""
         _t0 = perf_start()
-        res = self.db.get_filtered_sequence_ids(**self._current_filter_args())
+        res = self._sorted_ids()
         perf_log(f"SeqFilter.get_filtered_seq_ids: ids_query -> {len(res)}", _t0)
         return res
 
@@ -2055,14 +2206,19 @@ class SequencesWidget(QWidget):
         return rows
 
     def _rebuild_contains_items(self):
-        """BL-190 + MS50: Fuellt das Contains-Dropdown mit den Figuren der gewaehlten
+        """BL-190 + MS50: Fuellt das Enthaelt-Suchfeld mit den Figuren der gewaehlten
         Programme (Band-gefiltert, siehe _calls_for_current_bands) und ordnet Calls
-        bis zur Programm-Grenze zuerst. Auswahl bleibt ueber die entity_id erhalten.
+        bis zur Programm-Grenze zuerst. intern#186: nur Figuren bis zum Limit
+        (dahinter gaebe es keine Treffer); das Feld fuegt nur hinzu, die Wahl
+        steht in self._contains.
         """
         _t0 = perf_start()
         calls = self._calls_for_current_bands(include_separators=False)
-        prev_eid = self._get_contains_filter()   # aktuell gewaehlte entity_id (oder None)
         _pt = perf_split(f"SeqFilter._rebuild_contains: get_calls -> {len(calls)}", _t0)
+
+        limit = self._get_limit_filter()
+        if limit is not None:
+            calls = [c for c in calls if c[2] is None or c[2] <= limit]
 
         limit_to = self._program_sort_to
         if limit_to is not None:
@@ -2072,13 +2228,10 @@ class SequencesWidget(QWidget):
 
         self._combo_contains.blockSignals(True)
         self._combo_contains.clear()
-        self._combo_contains.addItem(_t("contains_all"))
-        restore_idx = 0
-        for name, entity_id, to in calls:
+        self._combo_contains.addItem("")      # Feld fuegt nur hinzu (Platzhaltertext)
+        for name, entity_id, _to in calls:
             self._combo_contains.addItem(name, entity_id)
-            if prev_eid is not None and entity_id == prev_eid:
-                restore_idx = self._combo_contains.count() - 1
-        self._combo_contains.setCurrentIndex(restore_idx)
+        self._combo_contains.setCurrentIndex(0)
         self._combo_contains.blockSignals(False)
         perf_split(f"SeqFilter._rebuild_contains: fill_combo ({len(calls)} items)", _pt)
         perf_log("SeqFilter._rebuild_contains: TOTAL", _t0)
@@ -2113,39 +2266,28 @@ class SequencesWidget(QWidget):
         self._rebuild_contains_items()
 
     def _populate_dropdowns(self):
-        """Baut die Filter-Dropdowns auf (nach Import/Remapping)."""
+        """Baut die Filter-Listen auf (nach Import/Remapping)."""
         # Contains + Limit sind an die gewaehlten Programm-Baender geknuepft
         # (_calls_for_current_bands). Bei Programmwechsel werden sie ueber
         # set_program_bands neu gebaut.
-        self._rebuild_contains_items()
         self._rebuild_limit_items()
+        self._rebuild_contains_items()
 
         # Typ, Schwierigkeit und Tags behalten ihre Auswahl (intern#131: nach
-        # "OK" im Call-Mapping muss dieselbe Sequenz wieder auffindbar sein).
-        # Nur beim allerersten Aufbau greift der Vorgabe-Typ "Singer".
-        self._refill_combo(self._combo_type, _t("type_all"),
-                           self.db.get_sequence_type_values(),
-                           fallback="Singer (Corner progression)")
-        self._refill_combo(self._combo_difficulty, _t("difficulty_all"),
-                           self.db.get_sequence_difficulty_values())
-        self._refill_combo(self._combo_tags, _t("tags_all"),
-                           self.db.get_sequence_tags_values())
-
-    @staticmethod
-    def _refill_combo(combo, all_text, values, fallback=None):
-        """Fuellt ein Filter-Dropdown neu ("Alle" + values) und stellt die
-        vorige Auswahl wieder her. Gibt es sie nicht mehr (oder ist das
-        Dropdown noch leer), gilt fallback, sonst "Alle"."""
-        prev = combo.currentText() if combo.count() else fallback
-        combo.blockSignals(True)
-        combo.clear()
-        combo.addItem(all_text)
-        combo.addItems(list(values))
-        idx = combo.findText(prev) if prev else -1
-        if idx < 0 and fallback:
-            idx = combo.findText(fallback)
-        combo.setCurrentIndex(max(idx, 0))
-        combo.blockSignals(False)
+        # "OK" im Call-Mapping muss dieselbe Sequenz wieder auffindbar sein),
+        # soweit es die Werte noch gibt. Nur beim allerersten Aufbau greift der
+        # Vorgabe-Typ "Singer".
+        first = not self._known_types
+        self._known_types = self.db.get_sequence_type_values()
+        self._difficulty_order = self.db.get_sequence_difficulty_values()
+        self._tag_order = self.db.get_sequence_tags_values()
+        for value_list, known in ((self._list_type, self._known_types),
+                                  (self._list_difficulty, self._difficulty_order),
+                                  (self._list_tags, self._tag_order)):
+            value_list.set_selected([v for v in value_list.selected() if v in known])
+        if first and "Singer (Corner progression)" in self._known_types:
+            self._list_type.set_selected(["Singer (Corner progression)"])
+        self._refresh_value_counts()
 
 class _MappingHighlighter(QSyntaxHighlighter):
     """Faerbt jede Zeile (Block) nach ihrem Mapping-Zustand: gruen = gemappt,

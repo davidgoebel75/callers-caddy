@@ -766,16 +766,17 @@ class SequencesMixin:
             # entity_id ueber call_text_figures (idx_ctm_entity/idx_ctfe_entity) auf die
             # call_texts, von dort ueber idx_seqcalls_calltext auf die
             # sequence_ids. Index-Seek statt Full-Scan; deckt auch Calls >15 ab.
-            # intern#186: UND = jede gewaehlte Figur kommt vor.
-            having = (f" GROUP BY sc.sequence_id HAVING COUNT(DISTINCT m.entity_id) = {len(eids)}"
-                      if contains_all and len(eids) > 1 else "")
-            where_clauses.append(f"""id IN (
-                SELECT sc.sequence_id
-                FROM call_text_figures m
-                JOIN sequence_calls sc ON sc.call_text = m.call_text
-                WHERE m.entity_id IN ({marks(eids)}){having}
-            )""")
-            params.extend(eids)
+            # intern#186: ODER = eine Bedingung mit allen Figuren, UND = eine je
+            # Figur (jede ein Index-Seek; GROUP BY/HAVING war ~7x langsamer).
+            groups = [[e] for e in eids] if contains_all else [eids]
+            for group in groups:
+                where_clauses.append(f"""id IN (
+                    SELECT sc.sequence_id
+                    FROM call_text_figures m
+                    JOIN sequence_calls sc ON sc.call_text = m.call_text
+                    WHERE m.entity_id IN ({marks(group)})
+                )""")
+                params.extend(group)
 
         # intern#156: Sequenzen ohne Einstufung (mind. ein Call-Text ohne tanzbare
         # Zuordnung, in der Liste rot) haben unbekannten Inhalt -> standardmaessig
@@ -866,18 +867,32 @@ class SequencesMixin:
         cur = self._conn.execute(sql, params)
         return [row[0] for row in cur.fetchall()]
 
-    def get_filtered_value_counts(self, column: str, **filters) -> dict:
-        """intern#186: Anzahl Sequenzen je Wert von type/difficulty/tags unter
-        den uebergebenen Filtern ({wert: anzahl}, leere Werte fehlen). Der
-        Aufrufer laesst den Filter der Spalte selbst weg, sonst zaehlt nur die
-        eigene Wahl."""
-        if column not in ("type", "difficulty", "tags"):
-            raise ValueError(f"keine Filterspalte: {column!r}")
+    def get_filtered_value_combos(self, **filters) -> list:
+        """intern#186: Anzahl Sequenzen je Kombination (type, difficulty, tags)
+        unter den uebergebenen Filtern: [(type, difficulty, tags, anzahl), ...].
+        Eine Abfrage fuer Gesamtzahl und die Anzahlen der Filterspalte
+        (sequence_filter.value_counts); der Aufrufer laesst Typ-, Schwierigkeits-
+        und Tag-Filter weg."""
         where_sql, params = self._build_sequence_where(**filters)
-        extra = f"{'AND' if where_sql else 'WHERE'} {column} != ''"
-        sql = (f"SELECT {column}, COUNT(*) FROM sequences {where_sql} {extra} "
-               f"GROUP BY {column}")
-        return dict(self._conn.execute(sql, params).fetchall())
+        sql = (f"SELECT type, difficulty, tags, COUNT(*) FROM sequences {where_sql} "
+               f"GROUP BY type, difficulty, tags")
+        return self._conn.execute(sql, params).fetchall()
+
+    def get_sequence_call_texts_many(self, sequence_ids) -> dict:
+        """intern#186: Alle Call-Texte vieler Sequenzen in Reihenfolge, in einer
+        Abfrage ({sequence_id: [call_text, ...]}). Fuer Liste und Tooltip: die
+        Felder field_1..15 enden nach 15 Calls, Sequenzen sind laenger."""
+        ids = list(sequence_ids)
+        if not ids:
+            return {}
+        out = {}
+        cur = self._conn.execute(
+            f"SELECT sequence_id, call_text FROM sequence_calls "
+            f"WHERE sequence_id IN ({','.join('?' * len(ids))}) "
+            f"ORDER BY sequence_id, position", ids)
+        for seq_id, text in cur:
+            out.setdefault(seq_id, []).append(text)
+        return out
 
     def get_sequence_type_values(self) -> list[str]:
         """Gibt alle vorhandenen (nicht-leeren) type-Werte sortiert zurueck."""

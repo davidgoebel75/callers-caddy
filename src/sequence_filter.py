@@ -6,7 +6,7 @@ filter_query_args(). Das Ergebnis geht per **args an
 SongDatabase.get_filtered_count / get_filtered_sequences /
 get_filtered_sequence_ids / get_filtered_value_counts.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,12 @@ class SequenceFilter:
     types: frozenset = frozenset()
     difficulties: frozenset = frozenset()
     tags: frozenset = frozenset()
+
+    def without_values(self):
+        """Derselbe Filter ohne Typ, Schwierigkeit und Tags (fuer
+        SongDatabase.get_filtered_value_combos)."""
+        return replace(self, types=frozenset(), difficulties=frozenset(),
+                       tags=frozenset())
 
     def query_args(self, *, bands=None, show_hidden=False,
                    include_hidden=False) -> dict:
@@ -104,3 +110,24 @@ def filter_query_args(*, contains=None, contains_all=False, limit=None,
             cover_max_to=None,
         )
     return args
+
+
+def value_counts(combos, flt: SequenceFilter):
+    """intern#186: Gesamtzahl und Anzahl je Wert der Filterspalte aus einer
+    gruppierten Abfrage ([(type, difficulty, tags, anzahl), ...], ohne Typ-,
+    Schwierigkeits- und Tag-Filter gezaehlt).
+
+    Rueckgabe (gesamt, {typ: n}, {schwierigkeit: n}, {tag: n}). Jede Liste zaehlt
+    unter den UEBRIGEN Filtern (die eigene Wahl zaehlt nicht mit), die
+    Gesamtzahl unter allen. Leere Werte zaehlen nur zur Gesamtzahl."""
+    wanted = (flt.types, flt.difficulties, flt.tags)
+    total = 0
+    counts = ({}, {}, {})
+    for *values, n in combos:
+        hits = [not sel or v in sel for v, sel in zip(values, wanted)]
+        if all(hits):
+            total += n
+        for i, v in enumerate(values):
+            if v and all(h for j, h in enumerate(hits) if j != i):
+                counts[i][v] = counts[i].get(v, 0) + n
+    return (total, *counts)

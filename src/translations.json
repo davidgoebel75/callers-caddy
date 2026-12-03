@@ -1186,9 +1186,49 @@
     "ja": "含む:"
   },
   "tooltip_contains": {
-    "de": "Nur Sequenzen anzeigen, die diesen Call enthalten",
-    "en": "Show only sequences containing this call",
-    "ja": "この Call を含むシーケンスのみ表示"
+    "de": "Figur zum Filter hinzufügen: nur Sequenzen anzeigen, die sie enthalten",
+    "en": "Add a figure to the filter: show only sequences containing it",
+    "ja": "フィギュアをフィルターに追加: それを含むシーケンスのみ表示"
+  },
+  "seq_contains_add_placeholder": {
+    "de": "Figur hinzufügen …",
+    "en": "Add figure …",
+    "ja": "フィギュアを追加 …"
+  },
+  "seq_contains_or": {
+    "de": "ODER",
+    "en": "OR",
+    "ja": "OR"
+  },
+  "seq_contains_and": {
+    "de": "UND",
+    "en": "AND",
+    "ja": "AND"
+  },
+  "seq_contains_mode_tooltip": {
+    "de": "ODER: Sequenzen mit mindestens einer der Figuren. UND: Sequenzen mit allen Figuren.",
+    "en": "OR: sequences containing at least one of the figures. AND: sequences containing all of them.",
+    "ja": "OR: いずれかのフィギュアを含むシーケンス。AND: すべてのフィギュアを含むシーケンス。"
+  },
+  "seq_filter_panel": {
+    "de": "Filter",
+    "en": "Filters",
+    "ja": "フィルター"
+  },
+  "seq_filter_panel_tooltip": {
+    "de": "Filterspalte ein- oder ausklappen",
+    "en": "Show or hide the filter column",
+    "ja": "フィルター列の表示/非表示"
+  },
+  "seq_filter_clear_tooltip": {
+    "de": "Filter leeren",
+    "en": "Clear filter",
+    "ja": "フィルターをクリア"
+  },
+  "seq_selected_count": {
+    "de": "{count} markiert",
+    "en": "{count} selected",
+    "ja": "{count} 件選択"
   },
   "label_limit": {
     "de": "Limit:",
@@ -6914,9 +6954,9 @@
     "ja": "Call フィルター"
   },
   "tutorial.sequences.step2.text": {
-    "de": "Zeige nur Sequenzen, die einen bestimmten Call enthalten.",
-    "en": "Show only sequences containing a specific call.",
-    "ja": "特定の Call を含むシーケンスのみを表示します。"
+    "de": "Wähle eine oder mehrere Figuren: Die Liste zeigt nur Sequenzen, die sie enthalten. ODER/UND legt fest, ob eine davon oder alle vorkommen müssen.",
+    "en": "Pick one or more figures: the list shows only sequences containing them. OR/AND decides whether one of them or all must occur.",
+    "ja": "フィギュアを1つ以上選択: それを含むシーケンスのみ表示します。OR/AND で、いずれか1つかすべてが必要かを決めます。"
   },
   "tutorial.sequences.menu.title": {
     "de": "Ansicht-Menu",
@@ -7659,9 +7699,9 @@
     "ja": "プレイリストが空です。追加するものがありません。"
   },
   "btn_to_notes_tooltip_seq": {
-    "de": "Aktuelle Sequenz als Shortcode in Notizen einfügen",
-    "en": "Add current sequence as shortcode to notes",
-    "ja": "現在のシーケンスをショートコードとしてメモに挿入"
+    "de": "Markierte Sequenzen als Shortcode in Notizen einfügen",
+    "en": "Add selected sequences as shortcodes to notes",
+    "ja": "選択したシーケンスをショートコードとしてメモに挿入"
   },
   "btn_filter_to_notes": {
     "de": "→ Filter",

@@ -34,6 +34,8 @@ SEQ_DETAIL_LABELS = "sequences/detail_labels"
 # intern#258: Ausgeblendete Sequenzen: off | on_start | always
 SEQ_HIDDEN_MODE = "sequences/hidden_sequences_mode"
 SEQ_HIDDEN_MODES = ("off", "on_start", "always")
+# intern#186: Filterspalte im Sequenzen-Widget ausgeklappt
+SEQ_FILTER_PANEL_OPEN = "sequences/filter_panel_open"
 # intern#247: Square Flow (Choreo-Engine)
 SQUARE_FLOW_ENABLED = "square_flow/enabled"
 SQUARE_FLOW_FRAME_RATE = "square_flow/frame_rate"
@@ -90,6 +92,7 @@ _ENTRIES = (
     # intern#258 (vorher #205 als Bool show_hidden_on_start): Ausgeblendete
     # Sequenzen off | on_start | always
     _k(SEQ_HIDDEN_MODE, str, "off", True),
+    _k(SEQ_FILTER_PANEL_OPEN, bool, True),
     # intern#164: Etiketten im Sequenz-Detail (nur Rechtsklick, nicht im Dialog;
     # erst beim Umschalten geschrieben): off | inline | below
     _k(SEQ_DETAIL_LABELS, str, "inline"),

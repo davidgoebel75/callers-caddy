@@ -219,7 +219,8 @@ def test_ungemappte_sequenzen_sind_rot(widget, db):
     table = widget.findChild(QTableWidget)
     widget.show_hidden_sequences()
     rot = {r for r in range(table.rowCount())
-           if table.item(r, 0).toolTip() == _t("sequences_unmapped_tooltip")}
+           # intern#186: danach folgt die ganze Sequenz im Tooltip
+           if table.item(r, 0).toolTip().startswith(_t("sequences_unmapped_tooltip"))}
     assert rot == {_zeile(table, db.ids["teil"]), _zeile(table, db.ids["neu"])}
 
 
@@ -307,13 +308,12 @@ def test_call_mapping_ok_behaelt_typ_und_markierung(widget, db, monkeypatch):
     widget.resize(600, 400)
     widget.show()
     assert widget.set_type_filter(PATTER)
-    diff = next(c for c in widget.findChildren(QComboBox) if c.findText(HARD) > 0)
-    diff.setCurrentIndex(diff.findText(HARD))
+    widget.rule_set_difficulty(HARD)
     widget.show_hidden_sequences()
     # Wie P29MainWindow._open_call_mapping nach Accept
     widget.on_open_call_mapping = lambda _texts: widget._do_remapping()
     _rechtsklick(table, _zeile(table, db.ids["patter"]), monkeypatch,
                  waehle=_t("ctx_open_call_mapping_for_sequence"))
-    texte = [c.currentText() for c in widget.findChildren(QComboBox)]
-    assert PATTER in texte and HARD in texte
+    flt = widget.current_filter()
+    assert flt.types == {PATTER} and flt.difficulties == {HARD}
     assert table.item(table.currentRow(), 0).data(Qt.UserRole) == db.ids["patter"]

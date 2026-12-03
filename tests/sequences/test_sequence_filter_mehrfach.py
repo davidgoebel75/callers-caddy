@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from sequence_filter import SequenceFilter, filter_query_args
+from sequence_filter import SequenceFilter, filter_query_args, value_counts
 
 SWING = "call_swing_thru"
 SQUARE = "call_square_thru"
@@ -18,10 +18,10 @@ PATTER = "Patter"
 
 
 @pytest.fixture
-def db(tmp_path):
+def db(tmp_path, keep):
     from song_db import SongDatabase
 
-    d = SongDatabase(str(tmp_path / "t.db"))
+    d = keep(SongDatabase(str(tmp_path / "t.db")))
     d.set_call_text_figures("Swing Thru", [SWING], mapped_by="manual")
     d.set_call_text_figures("Square Thru 4", [SQUARE], mapped_by="manual")
     d.set_call_text_figures("Ferris Wheel", [FERRIS], mapped_by="manual")
@@ -36,8 +36,7 @@ def db(tmp_path):
                                     difficulty="Easy", tags="Party"),
     }
     d.recompute_sequence_max_to()
-    yield d
-    d.close()
+    return d
 
 
 def _ids(db, flt, **kw):
@@ -110,22 +109,33 @@ def test_typ_und_tags_verknuepft(db):
 
 # ---- Anzahl je Wert unter den uebrigen Filtern ----
 
+def _zaehle(db, flt):
+    combos = db.get_filtered_value_combos(**flt.without_values().query_args())
+    return value_counts(combos, flt)
+
+
 def test_anzahl_je_typ_beachtet_die_uebrigen_filter(db):
     flt = SequenceFilter(difficulties=frozenset({"Easy"}), types=frozenset({SINGER}))
+    total, types, difficulties, _tags = _zaehle(db, flt)
     # der eigene Typ-Filter zaehlt fuer die Typ-Liste nicht mit
-    counts = db.get_filtered_value_counts("type", **replace(
-        flt, types=frozenset()).query_args())
-    assert counts == {SINGER: 1, PATTER: 1}
+    assert types == {SINGER: 1, PATTER: 1}
+    # Schwierigkeit zaehlt unter Typ Singer
+    assert difficulties == {"Easy": 1, "Hard": 1}
+    assert total == len(_ids(db, flt)) == 1
 
 
 def test_anzahl_ohne_leere_werte(db):
-    counts = db.get_filtered_value_counts("tags", **SequenceFilter().query_args())
-    assert counts == {"Party": 2, "Workshop": 1}
+    total, _t, _d, tags = _zaehle(db, SequenceFilter())
+    assert tags == {"Party": 2, "Workshop": 1}
+    assert total == 4
 
 
-def test_anzahl_nur_bekannte_spalten(db):
-    with pytest.raises(ValueError):
-        db.get_filtered_value_counts("field_1", **SequenceFilter().query_args())
+def test_gesamtzahl_wie_count_abfrage(db):
+    for flt in (SequenceFilter(contains=(SWING,)),
+                SequenceFilter(contains=(SWING, SQUARE), contains_all=True,
+                               tags=frozenset({"Workshop"})),
+                SequenceFilter(difficulties=frozenset({"Medium", "Hard"}))):
+        assert _zaehle(db, flt)[0] == db.get_filtered_count(**flt.query_args())
 
 
 # ---- Sortierung ----
