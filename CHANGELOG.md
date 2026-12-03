@@ -9,6 +9,12 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 ## (Unreleased — seit 2.1.0)
 
 ### Verbesserungen
+- **Sequenzen-Fenster neu aufgebaut: Filterspalte, Mehrfachauswahl, Typ und Schwierigkeit als Spalten.** Alle Filter stehen jetzt in einer Spalte links, die sich unten mit „Filter“ ein- und ausklappen lässt; der Zustand bleibt über einen Neustart erhalten. Ist das Fenster schmal, legt sich die ausgeklappte Spalte über die Liste.
+  - **Enthält** nimmt mehrere Figuren auf. Mit dem Umschalter **ODER/UND** wählst du, ob eine davon oder alle in der Sequenz vorkommen müssen. Das Suchfeld bietet nur Figuren bis zum gesetzten Limit an.
+  - **Schwierigkeit** und **Tags** sind Haken, **Typ** ist eine Liste (Klick wählt einen Typ, Strg-Klick mehrere). Alle zeigen die Anzahl der Sequenzen und nur Werte, die unter den übrigen Filtern noch Treffer haben. Das × neben der Überschrift leert den Filter.
+  - Die Liste zeigt **Typ** und **Schwierigkeit** als eigene Spalten; ein Klick auf die Kopfzeile sortiert danach. Der **Tooltip** einer Sequenz zeigt sie ganz, ein Call je Zeile, nummeriert. Auch Sequenzen mit mehr als 15 Calls erscheinen jetzt vollständig.
+  - **+Notiz**, **→ Filter** und **Löschen** stehen zusammen unten. +Notiz und Löschen wirken auf die markierten Sequenzen und zeigen, wie viele markiert sind. „→ Filter“ übernimmt auch mehrere Enthält-Figuren und UND in die Notiz.
+  - Die Zoom-Knöpfe sind weg; gezoomt wird wie bisher mit Strg+Mausrad.
 - **Ausgeblendete Sequenzen: drei Stufen statt Schalter.** Die Einstellung unter Sequenzen heißt jetzt „Ausgeblendete Sequenzen“ und bietet „Nicht anzeigen“, „Beim Start anzeigen“ und „Immer anzeigen“. Bei „Immer anzeigen“ bleiben die roten Sequenzen (mit nicht zugeordneten Call-Texten) dauerhaft in der Liste, auch nach einem Filter-, Tag- oder Programmwechsel. Die Tanzprogramm-Wahl filtert dabei die übrigen Sequenzen weiter, Limit und „Nur“ lassen die roten stehen, „Enthält“, Typ und Tags gelten auch für sie. Die Statuszeile zeigt dann „inkl. ausgeblendeter“. Per Rechtsklick lassen sich die roten bis zum nächsten Start aus- und wieder einblenden. Ein bisher eingeschalteter Schalter wird als „Beim Start anzeigen“ übernommen.
 
 ### Fehlerbehebungen
