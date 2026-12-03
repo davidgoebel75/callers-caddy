@@ -696,6 +696,30 @@ class SequencesMixin:
         self._conn.commit()
         self._scope_key = key
 
+    def _ensure_contains_scope(self, eids, all_):
+        """intern#186: Materialisiert die Sequenzen mit den Enthaelt-Figuren in
+        der TEMP-Tabelle seq_contains. ODER = eine der Figuren, UND = alle.
+        Rechnet nur neu, wenn sich Figuren, Verknuepfung oder Daten (Trigger-
+        Version: sequence_calls, Zuordnungen) aendern. Ohne Cache lief die
+        Abfrage je Filterwechsel zweimal, mit UND ueber 20 ms im Main-Thread."""
+        key = (tuple(sorted(eids)), all_, self._band_data_version())
+        if key == self._contains_key:
+            return
+        one = ("SELECT sc.sequence_id FROM call_text_figures m "
+               "JOIN sequence_calls sc ON sc.call_text = m.call_text "
+               "WHERE m.entity_id IN ({})")
+        if all_:
+            sql = " INTERSECT ".join(one.format("?") for _ in eids)
+        else:
+            sql = one.format(",".join("?" * len(eids)))
+        self._conn.execute(
+            "CREATE TEMP TABLE IF NOT EXISTS seq_contains (id INTEGER PRIMARY KEY)")
+        self._conn.execute("DELETE FROM seq_contains")
+        self._conn.execute(f"INSERT OR IGNORE INTO seq_contains (id) {sql}", list(eids))
+        # wie _ensure_band_scope: keine offene Lese-Transaktion zuruecklassen
+        self._conn.commit()
+        self._contains_key = key
+
     def invalidate_band_cache(self):
         """Verwirft den Band-Cache manuell. Die Trigger-Version macht das i.d.R.
         selbst; diese Methode ist ein expliziter Reset (z.B. fuer Tests)."""
@@ -703,6 +727,7 @@ class SequencesMixin:
         self._scope_key = None
         self._seq_figures = None
         self._to_calls = None
+        self._contains_key = None
         self._band_cache_ver_seen = -1
 
     def _build_sequence_where(self,
@@ -766,17 +791,10 @@ class SequencesMixin:
             # entity_id ueber call_text_figures (idx_ctm_entity/idx_ctfe_entity) auf die
             # call_texts, von dort ueber idx_seqcalls_calltext auf die
             # sequence_ids. Index-Seek statt Full-Scan; deckt auch Calls >15 ab.
-            # intern#186: ODER = eine Bedingung mit allen Figuren, UND = eine je
-            # Figur (jede ein Index-Seek; GROUP BY/HAVING war ~7x langsamer).
-            groups = [[e] for e in eids] if contains_all else [eids]
-            for group in groups:
-                where_clauses.append(f"""id IN (
-                    SELECT sc.sequence_id
-                    FROM call_text_figures m
-                    JOIN sequence_calls sc ON sc.call_text = m.call_text
-                    WHERE m.entity_id IN ({marks(group)})
-                )""")
-                params.extend(group)
+            # intern#186: Treffermenge einmal je Filter in TEMP seq_contains,
+            # danach lesen Zaehlung, Seite und IDs sie nur (wie seq_scope).
+            self._ensure_contains_scope(eids, contains_all and len(eids) > 1)
+            where_clauses.append("id IN (SELECT id FROM seq_contains)")
 
         # intern#156: Sequenzen ohne Einstufung (mind. ein Call-Text ohne tanzbare
         # Zuordnung, in der Liste rot) haben unbekannten Inhalt -> standardmaessig
@@ -811,20 +829,19 @@ class SequencesMixin:
     # intern#186: Sortierung der Liste (Kopfzeile). Feste Liste, nie Nutzertext
     # ins SQL. Schwierigkeit in der Reihenfolge Easy, Medium, Hard, Rest danach.
     _SEQ_SORT = {
-        "id": "id",
-        "type": "type COLLATE NOCASE",
+        "id": (),
+        "type": ("type COLLATE NOCASE",),
         "difficulty": ("CASE difficulty WHEN 'Easy' THEN 0 WHEN 'Medium' THEN 1 "
-                       "WHEN 'Hard' THEN 2 ELSE 3 END, difficulty COLLATE NOCASE"),
+                       "WHEN 'Hard' THEN 2 ELSE 3 END", "difficulty COLLATE NOCASE"),
     }
 
     def _seq_order_by(self, sort, descending) -> str:
         if sort not in self._SEQ_SORT:
             raise ValueError(f"unbekannte Sortierung: {sort!r}")
-        if sort == "id":
-            return "id DESC" if descending else "id"
         direction = " DESC" if descending else ""
-        keys = self._SEQ_SORT[sort].split(", ")
-        return ", ".join(k + direction for k in keys) + ", id"
+        if sort == "id":
+            return "id" + direction
+        return ", ".join(k + direction for k in self._SEQ_SORT[sort]) + ", id"
 
     def get_filtered_sequences(self, limit: int = 50, offset: int = 0,
                                sort: str = "id", descending: bool = False,

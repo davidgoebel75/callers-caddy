@@ -243,3 +243,21 @@ def test_main_schreibt_und_liest_contains_mode():
     W._shortcode_sequence_view(f2, {"contains": "Swing Thru; Square Thru",
                                     "contains_mode": "and"})
     assert calls == [("Swing Thru; Square Thru", True)]
+
+
+def test_limit_wirft_figuren_dahinter_aus_enthaelt(widget):
+    tos = {n: to for n, _e, to in widget._calls_for_current_bands(False)
+           if n in ("Swing Thru", "Square Thru")}
+    frueh, spaet = sorted(tos, key=tos.get)
+    _pick(widget, "Swing Thru")
+    _pick(widget, "Square Thru")
+    widget.set_limit_filter(frueh)
+    assert widget.get_contains_filter_text() == frueh
+    assert widget._list_contains.values() == [widget.current_filter().contains[0]]
+    assert spaet not in widget.get_contains_filter_text()
+
+
+def test_unbekannte_schwierigkeit_heisst_alle(widget, db):
+    widget.rule_set_difficulty("Gibt es nicht")
+    assert widget._list_difficulty.selected() == []
+    assert set(_ids(widget)) == set(db.ids.values())

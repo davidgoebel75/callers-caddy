@@ -6949,9 +6949,9 @@
     "ja": "ここで Singing Call のシーケンスを見つけられます。Call やプログラムレベルで絞り込んで、適切な振り付けを見つけましょう。"
   },
   "tutorial.sequences.step2.title": {
-    "de": "Call-Filter",
-    "en": "Call Filter",
-    "ja": "Call フィルター"
+    "de": "Enthält-Filter",
+    "en": "Contains Filter",
+    "ja": "含む フィルター"
   },
   "tutorial.sequences.step2.text": {
     "de": "Wähle eine oder mehrere Figuren: Die Liste zeigt nur Sequenzen, die sie enthalten. ODER/UND legt fest, ob eine davon oder alle vorkommen müssen.",

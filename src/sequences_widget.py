@@ -36,7 +36,7 @@ from perf import perf_start, perf_log, perf_split
 from sequence_mapper import (CallMatcher as _CallMatcher, figure_set_lookups,
                              fuzzy_suggest_cache, optimize_groups, suggestion_differs,
                              suggest_figure_set)
-from sequence_filter import SequenceFilter, value_counts
+from caddy.sequences.sequence_filter import SequenceFilter, value_counts
 from caddy.sequences.value_list import CHECK, SELECT, ValueList
 from caddy.settings import ini_keys
 
@@ -1161,6 +1161,8 @@ class SequencesWidget(QWidget):
         self._contains = {}
         self._sort = ("id", False)      # Kopfzeile: (Spalte, absteigend)
         self._known_types = []
+        self._difficulty_order = []
+        self._tag_order = []
 
         # --- Filterspalte links (Variante A) ---
         self._filter_panel = QFrame()
@@ -1226,12 +1228,13 @@ class SequencesWidget(QWidget):
         panel.addWidget(self._list_contains)
 
         # Schwierigkeit, Tags (Haken), Typ (Auswahl) — je mit Anzahl
-        self._list_difficulty = self._add_value_section(
-            panel, _t("label_difficulty"), ValueList(CHECK))
-        self._tags_header, self._list_tags = self._add_value_section(
-            panel, _t("label_tags"), ValueList(CHECK), with_header=True)
-        self._list_type = self._add_value_section(
-            panel, _t("label_type"), ValueList(SELECT), stretch=1)
+        self._list_difficulty = ValueList(CHECK)
+        self._add_value_section(panel, _t("label_difficulty"), self._list_difficulty)
+        self._list_tags = ValueList(CHECK)
+        self._tags_header = self._add_value_section(
+            panel, _t("label_tags"), self._list_tags)
+        self._list_type = ValueList(SELECT)
+        self._add_value_section(panel, _t("label_type"), self._list_type, stretch=1)
 
         # --- Tabelle ---
         self._table = QTableWidget()
@@ -1323,15 +1326,15 @@ class SequencesWidget(QWidget):
         layout.addLayout(bar)
 
         # Button-Status an Selektion koppeln
-        self._table.itemSelectionChanged.connect(self._update_delete_button)
-        self._update_delete_button()
+        self._table.itemSelectionChanged.connect(self._update_selection_actions)
+        self._update_selection_actions()
 
         # Filterspalte: Zustand aus der INI (intern#186, Live-Nutzung neben den
         # Lyrics: einmal zuklappen, bleibt zu).
         panel_open = True
         if self._settings is not None:
-            panel_open = str(ini_keys.get(
-                self._settings, ini_keys.SEQ_FILTER_PANEL_OPEN)).lower() == "true"
+            panel_open = bool(ini_keys.get(
+                self._settings, ini_keys.SEQ_FILTER_PANEL_OPEN, type=bool))
         self._btn_filter_panel.setChecked(panel_open)
         self._btn_filter_panel.toggled.connect(self._on_filter_panel_toggled)
         self._place_filter_panel()
@@ -1340,8 +1343,9 @@ class SequencesWidget(QWidget):
         self._show_contains()
         self._populate_dropdowns()
 
-    def _add_value_section(self, panel, title, value_list, stretch=0, with_header=False):
-        """intern#186: Ueberschrift mit Leeren-Knopf (x) und Werte-Liste."""
+    def _add_value_section(self, panel, title, value_list, stretch=0):
+        """intern#186: Ueberschrift mit Leeren-Knopf (x) und Werte-Liste.
+        Gibt die Ueberschrift zurueck (Tags blenden sie ohne Werte aus)."""
         header = QWidget()
         row = QHBoxLayout(header)
         row.setContentsMargins(0, 4, 0, 0)
@@ -1360,7 +1364,7 @@ class SequencesWidget(QWidget):
             value_list.fit_rows = 6     # Schwierigkeit/Tags: so hoch wie noetig
         value_list.changed.connect(self._on_filter_changed)
         panel.addWidget(value_list, stretch)
-        return (header, value_list) if with_header else value_list
+        return header
 
     def _clear_value_list(self, value_list):
         if value_list.selected():
@@ -1525,13 +1529,14 @@ class SequencesWidget(QWidget):
         self._on_limit_changed()
 
     def rule_set_difficulty(self, text: str):
-        """BL-196: Difficulty-Filter setzen (leer = kein Filter)."""
-        self._list_difficulty.set_selected([text] if text else [])
+        """BL-196: Difficulty-Filter setzen (leer oder unbekannt = kein Filter)."""
+        self._list_difficulty.set_selected(
+            [text] if text in self._difficulty_order else [])
         self._on_filter_changed()
 
     def rule_set_tags(self, text: str):
-        """BL-197: Tag-Filter setzen (leer = kein Filter)."""
-        self._list_tags.set_selected([text] if text else [])
+        """BL-197: Tag-Filter setzen (leer oder unbekannt = kein Filter)."""
+        self._list_tags.set_selected([text] if text in self._tag_order else [])
         self._on_filter_changed()
 
     def rule_set_only(self, enabled: bool):
@@ -1585,8 +1590,14 @@ class SequencesWidget(QWidget):
             self._on_filter_changed()
 
     def _on_limit_changed(self, _idx=None):
-        """Enthaelt zeigt nur Figuren bis zum Limit (intern#186), dann neu laden."""
+        """Enthaelt zeigt nur Figuren bis zum Limit (intern#186), dann neu laden.
+        Gewaehlte Figuren hinter dem neuen Limit fallen weg (gaeben 0 Treffer)."""
         self._rebuild_contains_items()
+        offered = {self._combo_contains.itemData(i)
+                   for i in range(1, self._combo_contains.count())}
+        if any(e not in offered for e in self._contains):
+            self._contains = {e: n for e, n in self._contains.items() if e in offered}
+            self._show_contains()
         self._on_filter_changed()
 
     def _on_program_ids_changed(self, _ids):
@@ -2046,7 +2057,7 @@ class SequencesWidget(QWidget):
                 ids.append(seq_id)
         return ids
 
-    def _update_delete_button(self):
+    def _update_selection_actions(self):
         """intern#186: +Notiz und Loeschen nur mit Markierung, mit Zaehler."""
         n = len(self._get_selected_seq_ids())
         self._btn_delete_seq.setEnabled(n > 0)
@@ -2287,7 +2298,7 @@ class SequencesWidget(QWidget):
             value_list.set_selected([v for v in value_list.selected() if v in known])
         if first and "Singer (Corner progression)" in self._known_types:
             self._list_type.set_selected(["Singer (Corner progression)"])
-        self._refresh_value_counts()
+        # Anzahlen rechnet das folgende load_sequences (eine Abfrage statt zwei)
 
 class _MappingHighlighter(QSyntaxHighlighter):
     """Faerbt jede Zeile (Block) nach ihrem Mapping-Zustand: gruen = gemappt,

@@ -2,7 +2,7 @@
 
 Qt-frei: Filter-Werte rein, Abfrage-Parameter fuer SongDatabase raus.
 """
-from sequence_filter import filter_query_args as fqa
+from caddy.sequences.sequence_filter import filter_query_args as fqa
 
 
 def test_ohne_filter_alles_none():

@@ -4,9 +4,11 @@ Qt-frei. SequencesWidget haelt seine Filter als SequenceFilter und ruft
 query_args() auf, tools/seq_invariants.py nutzt dieselbe Regel ueber
 filter_query_args(). Das Ergebnis geht per **args an
 SongDatabase.get_filtered_count / get_filtered_sequences /
-get_filtered_sequence_ids / get_filtered_value_counts.
+get_filtered_sequence_ids / get_filtered_value_combos.
 """
 from dataclasses import dataclass, replace
+
+QT_FREE = True
 
 
 @dataclass(frozen=True)

@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from sequence_filter import SequenceFilter, filter_query_args, value_counts
+from caddy.sequences.sequence_filter import SequenceFilter, filter_query_args, value_counts
 
 SWING = "call_swing_thru"
 SQUARE = "call_square_thru"
@@ -159,3 +159,16 @@ def test_unbekannte_sortierung_abgelehnt(db):
     with pytest.raises(ValueError):
         db.get_filtered_sequence_ids(sort="id; DROP TABLE sequences",
                                      **SequenceFilter().query_args())
+
+
+def test_enthaelt_folgt_neuen_daten(db):
+    """Die Treffermenge liegt zwischengespeichert in seq_contains; neue Sequenzen
+    und geaenderte Zuordnungen muessen trotzdem sofort zaehlen."""
+    flt = SequenceFilter(contains=(SWING, SQUARE), contains_all=True)
+    assert _ids(db, flt) == {db.ids["beide"]}
+    neu = db.insert_sequence(["Square Thru 4", "Swing Thru"], seq_type=SINGER)
+    db.recompute_sequence_max_to()
+    assert _ids(db, flt) == {db.ids["beide"], neu}
+    db.set_call_text_figures("Ferris Wheel", [FERRIS, SWING], mapped_by="manual")
+    assert _ids(db, SequenceFilter(contains=(SWING,))) == {
+        db.ids["swing"], db.ids["beide"], db.ids["ferris"], neu}
