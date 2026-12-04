@@ -237,15 +237,29 @@ def test_alle_zuruecksetzen(widget):
     assert not widget._reset_all.isVisibleTo(widget)
 
 
-def test_zoomstufe_sichtbar_und_zuruecksetzbar(widget):
-    assert not widget._btn_zoom_reset.isVisibleTo(widget)
-    widget._on_zoom_in()
-    widget._on_zoom_in()
-    assert widget._btn_zoom_reset.isVisibleTo(widget)
-    assert widget._btn_zoom_reset.text() == "120 %"
-    widget._btn_zoom_reset.click()
-    assert widget._zoom_pct == 100
-    assert not widget._btn_zoom_reset.isVisibleTo(widget)
+def test_zoom_auswahl_in_25er_stufen(widget):
+    combo = widget._combo_zoom
+    assert [combo.itemData(i) for i in range(combo.count())] == [50, 75, 100, 125, 150, 175, 200]
+    assert combo.currentData() == 100
+    widget._on_zoom_in()                     # Strg+Mausrad
+    assert combo.currentData() == 125
+    combo.setCurrentIndex(combo.findData(75))
+    assert widget._zoom_pct == 75
+    widget.set_zoom(110)                     # alter INI-Wert
+    assert widget._zoom_pct == 100 and combo.currentData() == 100
+
+
+def test_enthaelt_per_tippen(widget, db):
+    from PySide6.QtTest import QTest
+    combo = widget._combo_contains
+    combo.lineEdit().setFocus()
+    QTest.keyClicks(combo.lineEdit(), "Square T")
+    popup = combo.completer().popup()
+    assert popup.isVisible()                 # Vorschlaege ohne Klick auf den leeren Eintrag
+    popup.setCurrentIndex(popup.model().index(0, 0))
+    QTest.keyClick(popup, Qt.Key_Return)
+    assert widget.get_contains_filter_text() == "Square Thru"
+    assert set(_ids(widget)) == {db.ids["square"], db.ids["beide"]}
 
 
 def test_spalteninhalt_passt_in_die_breite(widget):

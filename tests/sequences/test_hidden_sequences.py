@@ -182,6 +182,20 @@ def test_filterwechsel_beendet_das_aussetzen(widget, db):
     assert _t("sequences_program_selection_suspended") not in _status(widget)
 
 
+def test_rechtsklick_einblenden_bleibt_ueber_filterwechsel(widget, db):
+    """intern#186: per Rechtsklick eingeblendet bleibt es, bis "ausblenden"
+    oder eine neue Tanzprogramm-Wahl es beendet."""
+    table = widget.findChild(QTableWidget)
+    widget.show_hidden_sequences(keep=True)
+    widget.set_type_filter("")
+    assert db.ids["neu"] in _ids(table)
+    widget.hide_unmapped_sequences()
+    assert db.ids["neu"] not in _ids(table)
+    widget.show_hidden_sequences(keep=True)
+    widget.set_program_bands({20, 30})
+    assert db.ids["neu"] not in _ids(table)
+
+
 def test_programmwechsel_beendet_das_aussetzen(widget, db):
     table = widget.findChild(QTableWidget)
     widget.show_hidden_sequences()
@@ -317,3 +331,19 @@ def test_call_mapping_ok_behaelt_typ_und_markierung(widget, db, monkeypatch):
     flt = widget.current_filter()
     assert flt.types == {PATTER} and flt.difficulties == {HARD}
     assert table.item(table.currentRow(), 0).data(Qt.UserRole) == db.ids["patter"]
+
+
+def test_kontextmenue_einblenden_bleibt(widget, db, monkeypatch):
+    """Der Rechtsklick-Eintrag blendet dauerhaft ein (keep=True, intern#186)."""
+    import sequences_widget
+
+    class _Menue(QMenu):
+        def exec(self, *_a):
+            next(a for a in self.actions()
+                 if a.text() == _t("ctx_show_hidden_sequences")).trigger()
+
+    monkeypatch.setattr(sequences_widget, "QMenu", _Menue)
+    table = widget.findChild(QTableWidget)
+    table.customContextMenuRequested.emit(table.rect().center())
+    widget.set_type_filter("")
+    assert db.ids["neu"] in _ids(table)

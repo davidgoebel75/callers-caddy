@@ -1094,7 +1094,7 @@ class SequencesWidget(QWidget):
     _ROLE_UNMAPPED = Qt.UserRole + 1   # Spalte 0: Sequenz hat Call-Texte ohne Zuordnung
     _ZOOM_MIN = 50    # Prozent; SETTINGS_META["sequences/zoom_pct"] muss passen
     _ZOOM_MAX = 200
-    _ZOOM_STEP = 10
+    _ZOOM_STEP = 25   # intern#186: wie die Stufen der Zoom-Auswahl
 
     def __init__(self, db, skin_mgr=None, settings=None, session=None):
         super().__init__()
@@ -1127,6 +1127,8 @@ class SequencesWidget(QWidget):
         self._include_toggles = False
         # intern#258: Waehrend holding_hidden() beendet ein Wechsel das Aussetzen nicht.
         self._hold_hidden = False
+        # Per Rechtsklick eingeblendet: bleibt ueber Filterwechsel (intern#186)
+        self._keep_hidden = False
         # BL-190: Teaching-Order-Grenze des aktuell gewaehlten Tanzprogramms.
         # Steuert nur die Sortierung der Contains-Vorschlaege (Programm-Calls
         # zuerst), kein harter Filter. None = keine Programm-Sortierung.
@@ -1246,9 +1248,9 @@ class SequencesWidget(QWidget):
         self._combo_contains.setInsertPolicy(QComboBox.NoInsert)
         self._combo_contains.setToolTip(_t("tooltip_contains"))
         self._combo_contains.currentIndexChanged.connect(self._on_contains_picked)
-        # Editierbar (Tippen zum Suchen in ~580 Calls), aber ein Klick IRGENDWO
-        # ins Feld oeffnet die Liste — wie bei den nicht-editierbaren Filtern.
-        install_combo_click_to_open(self._combo_contains)
+        # intern#186: Klick ins Feld = tippen (Vorschlaege mit dem Getippten
+        # irgendwo im Namen), die Liste oeffnet nur der Pfeil. Frueher oeffnete
+        # jeder Klick die Liste, und man musste erst den leeren Eintrag waehlen.
         # BL-190: Substring-Suche (nicht nur Wortanfang) + Clear-Button (x).
         self._setup_search_combo(self._combo_contains)
         self._fit_combo_to_panel(self._combo_contains)
@@ -1372,13 +1374,15 @@ class SequencesWidget(QWidget):
         self._label_status.setStyleSheet(f"font-size: 11px; color: {dim};")
         bar.addWidget(self._label_status, 1)
 
-        # Zoom (Strg+Mausrad): nur sichtbar, wenn nicht 100 %; Klick = 100 %
-        self._btn_zoom_reset = QToolButton()
-        self._btn_zoom_reset.setAutoRaise(True)
-        self._btn_zoom_reset.setToolTip(_t("seq_zoom_reset_tooltip"))
-        self._btn_zoom_reset.clicked.connect(lambda: self.set_zoom(100))
-        self._btn_zoom_reset.setVisible(False)
-        bar.addWidget(self._btn_zoom_reset)
+        # Zoom: Auswahl in 25-%-Schritten, dazu Strg+Mausrad und Strg+0
+        self._combo_zoom = QComboBox()
+        self._combo_zoom.setToolTip(_t("seq_zoom_reset_tooltip"))
+        for pct in range(self._ZOOM_MIN, self._ZOOM_MAX + 1, self._ZOOM_STEP):
+            self._combo_zoom.addItem(f"{pct} %", pct)
+        self._combo_zoom.setCurrentIndex(self._combo_zoom.findData(100))
+        self._combo_zoom.currentIndexChanged.connect(
+            lambda i: self.set_zoom(self._combo_zoom.itemData(i)))
+        bar.addWidget(self._combo_zoom)
 
         # intern#186: Aktionen an einem Ort; +Notiz und Loeschen wirken auf die
         # markierten Sequenzen und sind nur mit Markierung aktiv.
@@ -1514,6 +1518,8 @@ class SequencesWidget(QWidget):
 
     def set_zoom(self, pct: int):
         """Setzt Zoom-Level ohne Schreiben in INI (fuer Restore beim Start)."""
+        step = self._ZOOM_STEP     # alte INI-Werte (110 %) auf die Stufen runden
+        pct = round(pct / step) * step
         self._zoom_pct = max(self._ZOOM_MIN, min(self._ZOOM_MAX, pct))
         self._apply_zoom()
 
@@ -1526,8 +1532,9 @@ class SequencesWidget(QWidget):
     def _apply_zoom(self):
         font_size = max(8, int(12 * self._zoom_pct / 100))
         self._table.setStyleSheet(f"QTableWidget {{ font-size: {font_size}px; }}")
-        self._btn_zoom_reset.setText(f"{self._zoom_pct} %")
-        self._btn_zoom_reset.setVisible(self._zoom_pct != 100)
+        self._combo_zoom.blockSignals(True)
+        self._combo_zoom.setCurrentIndex(self._combo_zoom.findData(self._zoom_pct))
+        self._combo_zoom.blockSignals(False)
 
     # ---- Filter ----
 
@@ -1755,6 +1762,7 @@ class SequencesWidget(QWidget):
         self._program_bands = new
         if not self._hold_hidden:
             self._show_hidden = False   # neue Tanzprogramm-Wahl greift wieder
+            self._keep_hidden = False
         # MS50: Contains- und Limit-Liste an die neuen Baender knuepfen
         self._rebuild_limit_items()
         self._rebuild_contains_items()
@@ -1765,7 +1773,7 @@ class SequencesWidget(QWidget):
     def _on_filter_changed(self, _idx=None):
         """Filter geaendert: Tabelle neu laden und SequenceView zuruecksetzen."""
         _t0 = perf_start()
-        if not self._hold_hidden:
+        if not self._hold_hidden and not self._keep_hidden:
             self._show_hidden = False   # intern#119: Filterwechsel beendet das Aussetzen
         self._loaded_count = 0
         self._load_sequences(reset=True)
@@ -1828,8 +1836,12 @@ class SequencesWidget(QWidget):
         finally:
             self._hold_hidden = False
 
-    def show_hidden_sequences(self):
+    def show_hidden_sequences(self, keep: bool = False):
         """intern#119: Frisch importierte Sequenzen finden.
+
+        keep=True (Rechtsklick, intern#186): bleibt ueber Filterwechsel, bis
+        "ausblenden" oder eine neue Tanzprogramm-Wahl es beendet. Ohne keep
+        (Start, nach Import/Editor) beendet es der naechste Filterwechsel.
 
         Hebt nur die Filter auf, die an der Zuordnung haengen (Enthaelt, Limit,
         Nur-Filter) und setzt die Tanzprogramm-Wahl fuer diese Liste aus. Typ,
@@ -1845,6 +1857,7 @@ class SequencesWidget(QWidget):
         self._set_sort("id", False)   # die neuesten stehen unten
         # Nach dem Zuruecksetzen setzen: _on_filter_changed wuerde es aufheben.
         self._show_hidden = True
+        self._keep_hidden = keep
         self._load_sequences(reset=True, until=self._ALL_ROWS)
         if self.on_filter_changed_detail:
             self.on_filter_changed_detail()
@@ -1867,6 +1880,7 @@ class SequencesWidget(QWidget):
         self._check_only_program.blockSignals(True)
         self._check_only_program.setChecked(only_default)
         self._check_only_program.blockSignals(False)
+        self._keep_hidden = False
         self._on_filter_changed()   # beendet _show_hidden und laedt neu
 
     def select_sequence(self, seq_id: int):
@@ -2130,7 +2144,7 @@ class SequencesWidget(QWidget):
             act_hidden.triggered.connect(self.hide_unmapped_sequences)
         else:
             act_hidden = menu.addAction(_t("ctx_show_hidden_sequences"))
-            act_hidden.triggered.connect(self.show_hidden_sequences)
+            act_hidden.triggered.connect(lambda *_: self.show_hidden_sequences(keep=True))
         item = self._table.itemAt(pos)
         id_item = self._table.item(self._table.row(item), 0) if item else None
         seq_id = id_item.data(Qt.UserRole) if id_item else None
