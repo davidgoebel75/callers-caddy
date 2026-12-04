@@ -1,13 +1,21 @@
 """Werte-Liste der Filterspalte im Sequenzen-Widget (intern#186).
 
-Zeigt Werte mit Anzahl ("Easy (412)") und einem Haken je Wert und meldet die
-gewaehlte Menge (Typ, Schwierigkeit, Tags). Ein Klick irgendwo in die Zeile
-setzt oder nimmt den Haken; single=True laesst nur einen Wert zu (Typ). Leere Wahl = kein Filter. Werte mit Anzahl 0 erscheinen nur, solange sie gewaehlt
-sind: Man sieht, was es unter den uebrigen Filtern gibt, und kommt trotzdem aus
-einer Wahl wieder heraus.
+Zeigt Werte mit Anzahl ("Easy (412)") und meldet die gewaehlte Menge. Ein Klick
+irgendwo in die Zeile waehlt den Wert oder nimmt ihn wieder heraus. Leere Wahl =
+kein Filter.
+
+- Mehrfach (Schwierigkeit, Tags): Haken je Wert.
+- single=True (Typ): ohne Haken, der gewaehlte Wert ist markiert wie in einer
+  Liste; ein Klick auf ihn hebt die Wahl auf.
+- keep_all=True (Schwierigkeit): alle Werte bleiben stehen, die ohne Treffer
+  grau mit (0). Hat nur noch einer Treffer, ist er angehakt (ohne die Wahl zu
+  aendern: es gibt dann ohnehin nur ihn).
+Sonst erscheinen Werte mit Anzahl 0 nur, solange sie gewaehlt sind: Man sieht,
+was es unter den uebrigen Filtern gibt, und kommt trotzdem aus einer Wahl heraus.
 """
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QAbstractItemView, QListWidget, QListWidgetItem
+
 
 class ValueList(QListWidget):
     """Liste von Filterwerten mit Anzahl; `changed` nach jeder Aenderung der Wahl
@@ -15,11 +23,17 @@ class ValueList(QListWidget):
 
     changed = Signal()
 
-    def __init__(self, single=False, parent=None):
+    def __init__(self, single=False, keep_all=False, parent=None):
         super().__init__(parent)
         self._single = single
+        self._keep_all = keep_all
         self._selected = []          # Wahl-Reihenfolge
-        self.setSelectionMode(QAbstractItemView.NoSelection)
+        self._implied = None         # keep_all: einziger Wert mit Treffern
+        # single: Qt markiert die Zeile beim Klick, _on_item_clicked gleicht ab.
+        # Ohne Fokus kein Wechsel per Pfeiltaste an der Wahl vorbei.
+        self.setSelectionMode(QAbstractItemView.SingleSelection if single
+                              else QAbstractItemView.NoSelection)
+        self.setFocusPolicy(Qt.NoFocus)
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         # lange Typnamen: abkuerzen statt waagerecht scrollen (Tooltip zeigt alles)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -45,8 +59,13 @@ class ValueList(QListWidget):
         self.blockSignals(True)
         for i in range(self.count()):
             item = self.item(i)
-            on = item.data(Qt.UserRole) in self._selected
-            item.setCheckState(Qt.Checked if on else Qt.Unchecked)
+            value = item.data(Qt.UserRole)
+            if self._single:
+                item.setSelected(value in self._selected)
+            else:
+                on = value in self._selected or (
+                    not self._selected and value == self._implied)
+                item.setCheckState(Qt.Checked if on else Qt.Unchecked)
         self.blockSignals(False)
 
     def _on_item_clicked(self, item):
@@ -62,23 +81,26 @@ class ValueList(QListWidget):
 
     # ---- Inhalt ----
 
-    def set_values(self, values, counts=None, labels=None):
+    def set_values(self, values, counts=None):
         """Fuellt die Liste neu. values: Reihenfolge der Anzeige. counts:
-        {wert: anzahl} oder None (ohne Anzahl, alle Werte sichtbar). labels:
-        {wert: anzeigetext}, sonst der Wert selbst. Behaelt Wahl und Scroll."""
+        {wert: anzahl} oder None (ohne Anzahl, alle Werte sichtbar). Behaelt
+        Wahl und Scroll."""
         scroll = self.verticalScrollBar().value()
+        n = (lambda v: counts.get(v, 0)) if counts is not None else (lambda v: 1)
         shown = [v for v in values
-                 if counts is None or counts.get(v, 0) > 0 or v in self._selected]
+                 if self._keep_all or n(v) > 0 or v in self._selected]
         shown += [v for v in self._selected if v not in shown]
+        hits = [v for v in shown if n(v) > 0]
+        self._implied = hits[0] if self._keep_all and len(hits) == 1 else None
         self.blockSignals(True)
         self.clear()
         for v in shown:
-            text = (labels or {}).get(v, v)
-            if counts is not None:
-                text = f"{text} ({counts.get(v, 0)})"
+            text = f"{v} ({n(v)})" if counts is not None else v
             item = QListWidgetItem(text)
             item.setToolTip(text)
             item.setData(Qt.UserRole, v)
+            if n(v) == 0 and v not in self._selected:
+                item.setFlags(item.flags() & ~Qt.ItemIsEnabled)
             self.addItem(item)
         self.blockSignals(False)
         self._sync_marks()

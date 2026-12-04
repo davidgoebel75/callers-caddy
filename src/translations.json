@@ -1240,6 +1240,11 @@
     "en": "Font size of the list (Ctrl+mouse wheel). Click or Ctrl+0: back to 100 %",
     "ja": "リストの文字サイズ (Ctrl+マウスホイール)。クリックまたは Ctrl+0 で 100 % に戻す"
   },
+  "seq_tags_none": {
+    "de": "Noch keine Tags vergeben",
+    "en": "No tags assigned yet",
+    "ja": "タグはまだありません"
+  },
   "seq_filter_reset": {
     "de": "zurücksetzen",
     "en": "reset",

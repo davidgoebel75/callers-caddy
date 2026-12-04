@@ -339,3 +339,38 @@ def test_unbekannte_schwierigkeit_heisst_alle(widget, db):
     widget.rule_set_difficulty("Gibt es nicht")
     assert widget._list_difficulty.selected() == []
     assert set(_ids(widget)) == set(db.ids.values())
+
+
+def _item(lst, value):
+    return lst.item(lst.values().index(value))
+
+
+def test_schwierigkeit_alle_drei_bleiben_stehen(widget):
+    _pick(widget, "Square Thru")                   # square (Hard), beide (Medium)
+    lst = widget._list_difficulty
+    assert lst.values() == widget._difficulty_order
+    easy = _item(lst, "Easy")
+    assert easy.text() == "Easy (0)"
+    assert not easy.flags() & Qt.ItemIsEnabled
+    assert _item(lst, "Hard").flags() & Qt.ItemIsEnabled
+
+
+def test_einzige_schwierigkeit_ist_angehakt(widget):
+    _pick(widget, "Swing Thru")
+    _click(widget._list_type, SINGER)              # nur "swing" (Easy) bleibt
+    lst = widget._list_difficulty
+    assert _item(lst, "Easy").checkState() == Qt.Checked
+    assert lst.selected() == []                    # Anzeige, kein zusaetzlicher Filter
+
+
+def test_typ_ohne_haken_markiert(widget):
+    lst = widget._list_type
+    _click(lst, SINGER)
+    item = _item(lst, SINGER)
+    assert item.data(Qt.CheckStateRole) is None
+    assert item.isSelected()
+
+
+def test_tags_ohne_werte_zeigen_hinweis(widget):
+    assert widget._tags_none.isVisibleTo(widget)
+    assert not widget._list_tags.isVisibleTo(widget)

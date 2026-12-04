@@ -1280,11 +1280,16 @@ class SequencesWidget(QWidget):
         panel.addWidget(self._contains_mode)
 
         # Schwierigkeit, Tags, Typ: Haken, je mit Anzahl
-        self._list_difficulty = ValueList()
+        self._list_difficulty = ValueList(keep_all=True)
         self._add_value_section(panel, _t("label_difficulty"), self._list_difficulty)
         self._list_tags = ValueList()
-        self._tags_header = self._add_value_section(
-            panel, _t("label_tags"), self._list_tags)
+        self._add_value_section(panel, _t("label_tags"), self._list_tags)
+        # Ohne Tags in der Datenbank: Hinweis statt leerer Liste (der Filter
+        # bleibt sichtbar, man sieht, dass es ihn gibt).
+        self._tags_none = QLabel(_t("seq_tags_none"))
+        self._tags_none.setEnabled(False)
+        self._tags_none.setWordWrap(True)
+        panel.addWidget(self._tags_none)
         self._list_type = ValueList(single=True)
         self._add_value_section(panel, _t("label_type"), self._list_type)
         panel.addStretch(1)
@@ -1432,8 +1437,7 @@ class SequencesWidget(QWidget):
 
     def _add_value_section(self, panel, title, value_list):
         """intern#186: Ueberschrift mit "zuruecksetzen" (nur bei Wahl sichtbar)
-        und Werte-Liste in voller Hoehe (die Spalte scrollt als Ganzes). Gibt
-        die Ueberschrift zurueck (Tags blenden sie ohne Werte aus)."""
+        und Werte-Liste in voller Hoehe (die Spalte scrollt als Ganzes)."""
         header = QWidget()
         row = QHBoxLayout(header)
         row.setContentsMargins(0, 6, 0, 0)
@@ -1451,7 +1455,6 @@ class SequencesWidget(QWidget):
         value_list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         value_list.changed.connect(self._on_filter_changed)
         panel.addWidget(value_list)
-        return header
 
     def _clear_value_list(self, value_list):
         if value_list.selected():
@@ -1941,8 +1944,8 @@ class SequencesWidget(QWidget):
         self._list_difficulty.set_values(self._difficulty_order, difficulties)
         self._list_tags.set_values(self._tag_order, tags)
         has_tags = bool(self._tag_order)
-        self._tags_header.setVisible(has_tags)
         self._list_tags.setVisible(has_tags)
+        self._tags_none.setVisible(not has_tags)
         self._update_filter_marks()
         perf_log("SeqFilter._refresh_value_counts", _t0)
         return total
