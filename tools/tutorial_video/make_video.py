@@ -14,14 +14,19 @@ gilt das Arbeitslayout des App-Ordners.
 Jedes Tutorial hat einen eigenen Ordner, benannt nach dem englischen
 Begriff: scenarios/<name>/scenario.py (Drehbuch, im Git), Ergebnis in
 out/<name>/<name>_<sprache>.mp4 und .srt (lokal). Ein Szenario ist eine Liste von Schritten: Sprechtext,
-Element zum Zeigen, Bedienung. Ablauf: Edge-TTS spricht die Texte -> die App
+Element zum Zeigen, Bedienung. Ablauf: Kokoro spricht die Texte -> die App
 startet und wird im Takt der Tonlaengen bedient -> ffmpeg filmt das Fenster,
 die Musik der App wird mitgeschnitten -> Stimme, Musik und Untertitel kommen
 dazu. Ergebnis: out/<name>/<name>_<sprache>.mp4 und .srt.
 
-Braucht: pip install edge-tts imageio-ffmpeg, dazu einen Bildschirm, auf den
-das Fenster in Videogroesse (SIZE, per --size) samt Titelleiste passt. Die Sprechtexte
-gehen an den Vorlese-Dienst von Microsoft. Die App darf nicht schon laufen, Maus und
+Stimme: Kokoro (Standard), lokal in einem eigenen venv, englische Begriffe in
+deutschen Saetzen per Lautschrift (DE_PHONEMES). Einrichtung und Lizenzen:
+KOKORO.md. Japanisch nur mit --tts edge (Vorlese-Dienst von Microsoft, ohne
+Lizenz fuer Veroeffentlichungen, nur zum Ausprobieren).
+
+Braucht: pip install imageio-ffmpeg (edge-tts nur fuer --tts edge), das Kokoro-venv,
+dazu einen Bildschirm, auf den das Fenster in Videogroesse (SIZE, per --size) samt
+Titelleiste passt. Die App darf nicht schon laufen, Maus und
 Bildschirmbereich gehoeren waehrend der Aufnahme dem Skript. INI und DB werden
 gesichert und danach zurueckgespielt. Ausnahme: Ohne eigenes Layout im Szenario
 bleibt gespeichert, was dessen SETUP am Arbeitslayout aendert (Dock schliessen).
@@ -47,14 +52,27 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parents[1] / "src"
 OUT = HERE / "out"
-# Sprache der Oberflaeche -> (Name in der Abfrage, Stimme); Standard Englisch
-# (erreicht alle). Angeboten wird nur, wofuer das Szenario Texte hat.
+# Sprache der Oberflaeche -> (Name in der Abfrage, Edge-Stimme); Standard Englisch
+# (erreicht alle). Angeboten wird nur, wofuer das Szenario Texte hat. Die
+# Kokoro-Stimmen stehen in kokoro_say.py (VOICES).
 LANGUAGES = {
     "en": ("English", "en-US-ChristopherNeural"),
     "de": ("Deutsch", "de-DE-SeraphinaMultilingualNeural"),   # spricht englische Begriffe englisch
     "ja": ("日本語", "ja-JP-NanamiNeural"),
 }
 DEFAULT_LANG = "en"
+TTS = "kokoro"        # per --tts: kokoro | edge
+# Python des Kokoro-venv (KOKORO.md), sonst neben dem Klon.
+KOKORO_PYTHON = Path(os.environ.get("CC_KOKORO_PYTHON")
+                     or HERE.parents[2] / "venv-kokoro" / "Scripts" / "python.exe")
+# Englische Begriffe im deutschen Sprechtext: Lautschrift fuer Kokoro (IPA wie
+# misaki). Ganze Woerter, Gross/klein wie geschrieben. Untertitel und Szenario
+# bleiben, wie sie sind. Ein falsch gesprochener Begriff: hier ergaenzen.
+DE_PHONEMES = {
+    "Callers": "kˈɔːlɐz", "Caddy": "kˈædi",
+    "Widget": "wˈɪdʒɪt", "Widgets": "wˈɪdʒɪts",
+    "AM": "eɪˈɛm", "PM": "piːˈɛm",
+}
 # Vor jedem Dreh fest gesetzt, egal wie die Testumgebung gerade steht
 # (die INI wird nach dem Lauf zurueckgespielt).
 RECORDING_SETTINGS = {
@@ -278,23 +296,48 @@ def ffmpeg(*args, **kw):
                            *map(str, args)], check=True, **kw)
 
 
+def kokoro_speak(jobs):
+    """Spricht [(text, lang, wav)] mit Kokoro im eigenen venv (kokoro_say.py)."""
+    if not KOKORO_PYTHON.exists():
+        sys.exit(f"[Video] Kokoro-venv fehlt: {KOKORO_PYTHON} (KOKORO.md, "
+                 "oder CC_KOKORO_PYTHON setzen)")
+    request = {"phonemes": DE_PHONEMES,
+               "jobs": [dict(text=t, lang=l, wav=str(w)) for t, l, w in jobs]}
+    done = subprocess.run([str(KOKORO_PYTHON), "-I", str(HERE / "kokoro_say.py")],
+                          input=json.dumps(request).encode("utf-8"))
+    if done.returncode != 0:
+        sys.exit(f"[Video] Kokoro gescheitert (Code {done.returncode})")
+
+
 def speak_all(steps, lang):
     """Spricht jeden Text in eine WAV-Datei, liefert [(wav, dauer)]."""
-    import edge_tts
     clip_dir = OUT / "clips"
     clip_dir.mkdir(parents=True, exist_ok=True)
-    clips = []
     voice = LANGUAGES[lang][1]
+    wavs, missing = [], []
     for step in steps:
         text = say_text(step, lang)
-        # Dateiname aus Stimme und Text: ein unveraenderter Satz wird nicht neu geholt.
-        digest = hashlib.sha1(f"{voice}|{text}".encode("utf-8")).hexdigest()[:16]
+        # Dateiname aus Stimme und Text: ein unveraenderter Satz wird nicht neu
+        # gesprochen. Kokoro: die Lautschrift zaehlt mit, sie aendert den Ton.
+        spoken = (f"kokoro|{lang}|{text}|{json.dumps(DE_PHONEMES, sort_keys=True)}"
+                  if TTS == "kokoro" else f"{voice}|{text}")
+        digest = hashlib.sha1(spoken.encode("utf-8")).hexdigest()[:16]
         wav = clip_dir / f"{digest}.wav"
-        if not wav.exists():
+        wavs.append(wav)
+        if wav.exists():
+            continue
+        if TTS == "kokoro":
+            missing.append((text, lang, wav))
+        else:
+            import edge_tts
             mp3 = wav.with_suffix(".mp3")
             edge_tts.Communicate(text, voice).save_sync(str(mp3))
             ffmpeg("-i", mp3, "-ar", "24000", "-ac", "1", wav)
             mp3.unlink()
+    if missing:
+        kokoro_speak(missing)   # ein Lauf: Modelle nur einmal laden
+    clips = []
+    for wav in wavs:
         with wave.open(str(wav)) as w:
             clips.append((wav, w.getnframes() / w.getframerate()))
     return clips
@@ -1174,6 +1217,14 @@ def demo():
     assert scenario_languages(steps) == ["en", "de"]
     assert say_text(steps[0], "de") == "Hallo" and say_text(steps[1], "ja") == "Callers Caddy"
     assert plain("&Ansicht") == "Ansicht"
+    # Kokoro: Begriffe als ganze Woerter, Gross/klein wie geschrieben, laengere zuerst.
+    sys.path.insert(0, str(HERE))
+    from kokoro_say import mark_terms
+    text, overrides = mark_terms("Widgets und das Widget, am Ende AM, Widgetname",
+                                 {"Widget": "w1", "Widgets": "w2", "AM": "a"})
+    assert "Widgetname" in text and " am Ende" in text, text
+    assert sorted(overrides.values()) == ["a", "w1", "w2"], overrides
+    assert "Widget" not in text.replace("Widgetname", ""), text
     # Drehbuch: Aktion aus dem Quelltext der lambda, | im Text maskiert.
     steps = [dict(say={"en": "A | B", "de": "C"}, point=("x", 2), zoom=None,
                   do=lambda a: a.click("x.btn", 2), hold=3),
@@ -1223,6 +1274,8 @@ if __name__ == "__main__":
     ap.add_argument("--size", default=SIZE, type=parse_size,
                     help="Videogroesse BxH, z. B. 1600x900 fuer Bildschirme mit "
                          "1920x1080 (das Fenster samt Titelleiste muss draufpassen)")
+    ap.add_argument("--tts", choices=("kokoro", "edge"), default=TTS,
+                    help="Stimme: kokoro (lokal, KOKORO.md) oder edge (nur zum Ausprobieren)")
     ap.add_argument("--drehbuch", action="store_true",
                     help="Nur das Drehbuch als Markdown-Tabelle ausgeben, ohne App "
                          "und ohne Vorlese-Dienst (mit --lang nur diese Sprache)")
@@ -1235,6 +1288,7 @@ if __name__ == "__main__":
     ap.add_argument("--stage", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     SIZE = args.size
+    TTS = args.tts
     app_directory = Path(args.app_dir).resolve()
     if args.name == "selftest":
         demo()
