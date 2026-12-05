@@ -8,8 +8,9 @@ kein Filter.
 - single=True (Typ): ohne Haken, der gewaehlte Wert ist markiert wie in einer
   Liste; ein Klick auf ihn hebt die Wahl auf.
 - keep_all=True (Schwierigkeit): alle Werte bleiben stehen, die ohne Treffer
-  grau mit (0). Hat nur noch einer Treffer, ist er angehakt (ohne die Wahl zu
-  aendern: es gibt dann ohnehin nur ihn).
+  grau mit (0). Hat nur noch einer Treffer, traegt er einen halben Haken (ohne
+  die Wahl zu aendern: es gibt dann ohnehin nur ihn). Ein Klick waehlt ihn
+  wirklich (voller Haken), der naechste hebt die Wahl auf (Review #224).
 Sonst erscheinen Werte mit Anzahl 0 nur, solange sie gewaehlt sind: Man sieht,
 was es unter den uebrigen Filtern gibt, und kommt trotzdem aus einer Wahl heraus.
 """
@@ -63,9 +64,13 @@ class ValueList(QListWidget):
             if self._single:
                 item.setSelected(value in self._selected)
             else:
-                on = value in self._selected or (
-                    not self._selected and value == self._implied)
-                item.setCheckState(Qt.Checked if on else Qt.Unchecked)
+                if value in self._selected:
+                    state = Qt.Checked
+                elif not self._selected and value == self._implied:
+                    state = Qt.PartiallyChecked
+                else:
+                    state = Qt.Unchecked
+                item.setCheckState(state)
         self.blockSignals(False)
 
     def _on_item_clicked(self, item):

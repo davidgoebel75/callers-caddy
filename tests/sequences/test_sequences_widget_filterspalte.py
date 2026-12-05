@@ -402,8 +402,15 @@ def test_einzige_schwierigkeit_ist_angehakt(widget):
     _pick(widget, "Swing Thru")
     _click(widget._list_type, SINGER)              # nur "swing" (Easy) bleibt
     lst = widget._list_difficulty
-    assert _item(lst, "Easy").checkState() == Qt.Checked
+    # halber Haken: ergibt sich, ist nicht gewaehlt (Review #224)
+    assert _item(lst, "Easy").checkState() == Qt.PartiallyChecked
     assert lst.selected() == []                    # Anzeige, kein zusaetzlicher Filter
+    _click(lst, "Easy")                            # jetzt wirklich gewaehlt
+    assert _item(lst, "Easy").checkState() == Qt.Checked
+    assert lst.selected() == ["Easy"]
+    _click(lst, "Easy")                            # Wahl wieder weg
+    assert _item(lst, "Easy").checkState() == Qt.PartiallyChecked
+    assert lst.selected() == []
 
 
 def test_typ_ohne_haken_markiert(widget):

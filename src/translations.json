@@ -1315,11 +1315,6 @@
     "en": "{filtered} of {total} sequences",
     "ja": "{total} 件中 {filtered} シーケンス"
   },
-  "contains_all": {
-    "de": "(alle)",
-    "en": "(all)",
-    "ja": "（すべて）"
-  },
   "limit_none": {
     "de": "(kein Limit)",
     "en": "(no limit)",
@@ -1330,20 +1325,10 @@
     "en": "Type:",
     "ja": "タイプ:"
   },
-  "tooltip_type": {
-    "de": "Nur Sequenzen dieses Typs anzeigen",
-    "en": "Show only sequences of this type",
-    "ja": "このタイプのシーケンスのみ表示"
-  },
   "label_difficulty": {
     "de": "Schwierigkeit:",
     "en": "Difficulty:",
     "ja": "難易度:"
-  },
-  "tooltip_difficulty": {
-    "de": "Nur Sequenzen dieser Schwierigkeit anzeigen",
-    "en": "Show only sequences of this difficulty",
-    "ja": "この難易度のシーケンスのみ表示"
   },
   "header_type": {
     "de": "Typ",
@@ -1355,30 +1340,10 @@
     "en": "Difficulty",
     "ja": "難易度"
   },
-  "type_all": {
-    "de": "(alle Typen)",
-    "en": "(all types)",
-    "ja": "（すべてのタイプ）"
-  },
-  "difficulty_all": {
-    "de": "(alle Schwierigkeiten)",
-    "en": "(all difficulties)",
-    "ja": "（すべての難易度）"
-  },
   "label_tags": {
     "de": "Tags:",
     "en": "Tags:",
     "ja": "タグ:"
-  },
-  "tooltip_tags": {
-    "de": "Nur Sequenzen mit diesem Tag anzeigen (leer = alle)",
-    "en": "Show only sequences with this tag (empty = all)",
-    "ja": "このタグのシーケンスのみ表示（空＝すべて）"
-  },
-  "tags_all": {
-    "de": "(alle Tags)",
-    "en": "(all tags)",
-    "ja": "（すべてのタグ）"
   },
   "seq_editor_tags_tooltip": {
     "de": "Frei vergebbarer Tag/Kategorie (z.B. \"Once and a half\"). Vorschläge zeigen bereits genutzte Tags.",
