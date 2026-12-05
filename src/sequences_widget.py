@@ -10,7 +10,7 @@ import os
 import random
 
 from PySide6.QtWidgets import (
-    QApplication, QWidget, QHBoxLayout, QVBoxLayout,
+    QApplication, QWidget, QBoxLayout, QHBoxLayout, QVBoxLayout,
     QPushButton, QLabel, QFileDialog, QGroupBox,
     QFrame, QCheckBox, QLineEdit, QFormLayout,
     QTableWidget, QTableWidgetItem, QHeaderView, QComboBox,
@@ -1148,6 +1148,9 @@ class SequencesWidget(QWidget):
     # ueber die Liste statt daneben (11-Zoll-Convertible, Dock schmal).
     _PANEL_WIDTH = 270
     _OVERLAY_BELOW = 560
+    # Review #224: ausblendbare Listenspalten {Spalte: (INI-Name, Textschluessel)};
+    # "Sequenz" bleibt immer sichtbar.
+    _OPTIONAL_COLUMNS = {2: ("type", "header_type"), 3: ("difficulty", "header_difficulty")}
 
     def _build_ui(self):
         layout = QVBoxLayout(self)
@@ -1230,6 +1233,8 @@ class SequencesWidget(QWidget):
         # "Nur"-Checkbox: hoechster Call muss im Programm des Limits liegen
         self._check_only_program = QCheckBox(_t("check_only_program"))
         self._check_only_program.setToolTip(_t("tooltip_only_program"))
+        # langer Text (Review #224): kuerzen statt die Spalte zu verbreitern
+        self._check_only_program.setMinimumWidth(1)
         # Voreinstellung aus der INI (sequences/only_program_default) — vor dem
         # connect(), damit der Aufbau kein _on_filter_changed ausloest.
         if self._settings is not None:
@@ -1319,6 +1324,13 @@ class SequencesWidget(QWidget):
         header.setSortIndicatorShown(True)
         header.setSortIndicator(0, Qt.AscendingOrder)
         header.sectionClicked.connect(self._on_header_clicked)
+        # Review #224: Rechtsklick auf die Kopfzeile blendet Typ/Schwierigkeit aus
+        header.setContextMenuPolicy(Qt.CustomContextMenu)
+        header.customContextMenuRequested.connect(self._on_header_menu)
+        hidden = (ini_keys.get(self._settings, ini_keys.SEQ_HIDDEN_COLUMNS)
+                  if self._settings is not None else "")
+        for col, (key, _label) in self._OPTIONAL_COLUMNS.items():
+            self._table.setColumnHidden(col, key in str(hidden).split(","))
         # BL-166: STRG + Mausrad zoomt (intern#186: einziger Zoom-Weg)
         install_ctrl_wheel_zoom(self._table, self._on_zoom_in, self._on_zoom_out)
         zoom_reset = QShortcut(QKeySequence("Ctrl+0"), self._table)
@@ -1364,8 +1376,13 @@ class SequencesWidget(QWidget):
         layout.addLayout(self._body, 1)
 
         # --- Leiste unten: Status, Aktionen (Variante B) ---
-        bar = QHBoxLayout()
+        # Zwei Gruppen, die bei schmalem Fenster untereinander rutschen
+        # (_wrap_bar): Status/Zoom/Anzahl und die Knoepfe.
+        self._bar = QBoxLayout(QBoxLayout.LeftToRight)
+        self._bar.setSpacing(6)
+        bar = self._bar_info = QHBoxLayout()
         bar.setSpacing(6)
+        self._bar.addLayout(bar, 1)
 
         self._label_status = QLabel(_t("no_sequences_loaded"))
         # darf schrumpfen, sonst bestimmt der Statustext die Mindestbreite
@@ -1389,6 +1406,9 @@ class SequencesWidget(QWidget):
         self._label_selected = QLabel("")
         self._label_selected.setStyleSheet(f"font-size: 11px; color: {dim};")
         bar.addWidget(self._label_selected)
+        bar = self._bar_actions = QHBoxLayout()
+        bar.setSpacing(6)
+        self._bar.addLayout(bar)
 
         self._btn_seq_to_notes = QPushButton(_t("btn_to_notes"))
         self._btn_seq_to_notes.setToolTip(_t("btn_to_notes_tooltip_seq"))
@@ -1414,7 +1434,7 @@ class SequencesWidget(QWidget):
             self._btn_gear.setText("\u2699")
         self._btn_gear.clicked.connect(self._on_remapping)
         bar.addWidget(self._btn_gear)
-        layout.addLayout(bar)
+        layout.addLayout(self._bar)
 
         # Button-Status an Selektion koppeln
         self._table.itemSelectionChanged.connect(self._update_selection_actions)
@@ -1459,6 +1479,29 @@ class SequencesWidget(QWidget):
         value_list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         value_list.changed.connect(self._on_filter_changed)
         panel.addWidget(value_list)
+
+    def _header_menu(self) -> QMenu:
+        """Rechtsklick auf die Kopfzeile: Typ und Schwierigkeit ein/aus."""
+        menu = QMenu(self)
+        for col, (_key, label) in self._OPTIONAL_COLUMNS.items():
+            action = menu.addAction(_t(label))
+            action.setCheckable(True)
+            action.setChecked(not self._table.isColumnHidden(col))
+            action.toggled.connect(lambda on, c=col: self.set_column_visible(c, on))
+        return menu
+
+    def _on_header_menu(self, pos):
+        menu = self._header_menu()
+        menu.exec(self._table.horizontalHeader().mapToGlobal(pos))
+        menu.deleteLater()
+
+    def set_column_visible(self, col: int, on: bool):
+        """Blendet eine der _OPTIONAL_COLUMNS ein/aus; bleibt in der INI."""
+        self._table.setColumnHidden(col, not on)
+        if self._settings is not None:
+            hidden = [key for c, (key, _l) in self._OPTIONAL_COLUMNS.items()
+                      if self._table.isColumnHidden(c)]
+            self._settings.setValue(ini_keys.SEQ_HIDDEN_COLUMNS, ",".join(hidden))
 
     def _clear_value_list(self, value_list):
         if value_list.selected():
@@ -1510,8 +1553,23 @@ class SequencesWidget(QWidget):
         for value_list, reset in self._value_resets:
             reset.setVisible(bool(value_list.selected()))
 
+    def _wrap_bar(self):
+        """Review #224: Passt die Leiste nicht mehr nebeneinander, rutschen die
+        Knoepfe in eine zweite Zeile. Sonst bestimmte die Leiste die
+        Mindestbreite, und ein schmales Dock erreichte _OVERLAY_BELOW nie.
+        Umbruch schon bei genau der Mindestbreite (<=): an ihr bleibt das Dock
+        beim Ziehen stehen, erst danach kann es schmaler werden."""
+        m = self.layout().contentsMargins()
+        need = (m.left() + self._bar_info.minimumSize().width() + self._bar.spacing()
+                + self._bar_actions.minimumSize().width() + m.right())
+        direction = (QBoxLayout.TopToBottom if self.width() <= need
+                     else QBoxLayout.LeftToRight)
+        if self._bar.direction() != direction:
+            self._bar.setDirection(direction)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._wrap_bar()
         self._place_filter_panel()
 
     # ---- Zoom ----
@@ -1660,6 +1718,65 @@ class SequencesWidget(QWidget):
         self._check_only_program.setChecked(bool(enabled))
         self._check_only_program.blockSignals(False)
         self._on_filter_changed()
+
+    # ---- Ganzer Filter als Shortcode (Review #224) ----
+    # [sequence_view contains="A; B" contains_mode="and" limit="..." only=1
+    #  type="..." difficulty="Easy; Hard" tags="..."]: Texte statt IDs, damit die
+    # Notiz lesbar bleibt. Fehlt ein Schluessel, gibt es den Filter nicht, so
+    # zeigt derselbe Shortcode immer dieselben Sequenzen.
+
+    _FILTER_KEYS = ("contains", "contains_mode", "limit", "only", "type",
+                    "difficulty", "tags")
+
+    def filter_shortcode_params(self) -> dict:
+        """Der ganze Filter als Shortcode-Parameter. "only" steht immer drin:
+        daran erkennt _shortcode_sequence_view einen Filter, auch einen leeren."""
+        flt = self.current_filter()
+        params = {}
+        if flt.contains:
+            params["contains"] = self.get_contains_filter_text()
+            if flt.contains_all:
+                params["contains_mode"] = "and"
+        if flt.limit is not None:
+            params["limit"] = self.get_limit_filter_text()
+        params["only"] = int(flt.only)
+        for key, value_list in (("type", self._list_type),
+                                ("difficulty", self._list_difficulty),
+                                ("tags", self._list_tags)):
+            if value_list.selected():
+                params[key] = "; ".join(value_list.selected())
+        return params
+
+    def apply_filter_params(self, params: dict) -> bool:
+        """Setzt den ganzen Filter aus Shortcode-Parametern und laedt einmal neu.
+        Ohne Filter-Schluessel (nur id=) bleibt der Filter: Rueckgabe False.
+        Unbekannte Werte fallen weg."""
+        if not any(k in params for k in self._FILTER_KEYS):
+            return False
+
+        def names(key):
+            return [n.strip() for n in str(params.get(key) or "").split(";") if n.strip()]
+
+        limit = str(params.get("limit") or "")
+        self._combo_limit.blockSignals(True)
+        self._combo_limit.setCurrentIndex(max(self._combo_limit.findText(limit), 0)
+                                          if limit else 0)
+        self._combo_limit.blockSignals(False)
+        self._contains = self._figures_by_name(str(params.get("contains") or ""))
+        self._set_contains_mode(params.get("contains_mode") == "and")
+        self._check_only_program.blockSignals(True)
+        self._check_only_program.setChecked(
+            str(params.get("only", "")).lower() in ("1", "true"))
+        self._check_only_program.blockSignals(False)
+        for key, value_list, known in (("type", self._list_type, self._known_types),
+                                       ("difficulty", self._list_difficulty,
+                                        self._difficulty_order),
+                                       ("tags", self._list_tags, self._tag_order)):
+            value_list.set_selected([v for v in names(key) if v in known])
+        self._show_contains()
+        # Enthaelt-Vorschlaege bis zum Limit, Figuren dahinter fallen weg, laedt einmal
+        self._on_limit_changed()
+        return True
 
     # ---- Enthaelt (intern#186) ----
 

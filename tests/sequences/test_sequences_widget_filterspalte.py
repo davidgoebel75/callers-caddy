@@ -313,28 +313,57 @@ def test_zoom_knoepfe_sind_weg(widget):
 
 # ---- Verdrahtung in main.py (Notiz-Shortcode) ----
 
-def test_main_schreibt_und_liest_contains_mode():
+def test_main_filter_in_notizen_auch_wenn_noch_zu():
+    """Review #224: "-> Filter" oeffnet die Notizen wie +Notiz und schreibt den
+    ganzen Filter; der Shortcode setzt ihn als Ganzes."""
     import main
 
     W = main.P29MainWindow
     notes = []
-    seq = SimpleNamespace(get_contains_filter_text=lambda: "Swing Thru; Square Thru",
-                          contains_all=lambda: True, get_limit_filter_text=lambda: "")
-    f = SimpleNamespace(notes_widget=SimpleNamespace(add_note=notes.append),
-                        sequences_widget=seq,
-                        dock_notes=SimpleNamespace(setVisible=lambda _v: None,
-                                                   raise_=lambda: None))
+    f = SimpleNamespace(notes_widget=None, dock_notes=SimpleNamespace(
+        setVisible=lambda _v: None, raise_=lambda: None))
+    f._notes_require_location = lambda: True
+    f._notes_ensure_init = lambda: setattr(
+        f, "notes_widget", SimpleNamespace(add_note=notes.append))
+    f.sequences_widget = SimpleNamespace(
+        filter_shortcode_params=lambda: {"type": PATTER, "only": 1})
     W._notes_add_seq_with_filters(f)
-    assert 'contains_mode="and"' in notes[0]
+    assert notes == [f'[sequence_view type="{PATTER}" only=1]']
 
+    got = []
+    f2 = SimpleNamespace(sequences_widget=SimpleNamespace(
+        apply_filter_params=got.append, get_filtered_seq_ids=lambda: []))
+    W._shortcode_sequence_view(f2, {"type": PATTER, "only": 1})
+    assert got == [{"type": PATTER, "only": 1}]
+
+
+def test_filter_als_shortcode_hin_und_zurueck(widget, db):
+    from shortcode_parser import parse_shortcodes, shortcode_text
+
+    widget.set_contains_filter("Swing Thru; Square Thru", all_=True)
+    _click(widget._list_type, PATTER)
+    widget.rule_set_difficulty("Medium")
+    flt, ids = widget.current_filter(), _ids(widget)
+    assert ids == [db.ids["beide"]]
+    text = shortcode_text("sequence_view", widget.filter_shortcode_params())
+    widget.reset_filters()
+    _click(widget._list_type, SINGER)                # anderer Zustand vorher
+    assert widget.apply_filter_params(parse_shortcodes(text)[0].params)
+    assert widget.current_filter() == flt
+    assert _ids(widget) == ids
+    # fehlende Schluessel = kein Filter, nur id= laesst den Filter stehen
+    assert not widget.apply_filter_params({"id": 5})
+    assert widget.current_filter() == flt
+    assert widget.apply_filter_params({"only": 0})
+    assert widget.current_filter() == type(flt)()
+
+
+def test_filter_shortcode_laedt_einmal(widget, monkeypatch):
     calls = []
-    seq2 = SimpleNamespace(
-        set_contains_filter=lambda text, all_=None: calls.append((text, all_)),
-        set_limit_filter=lambda _t: None, get_filtered_seq_ids=lambda: [])
-    f2 = SimpleNamespace(sequences_widget=seq2)
-    W._shortcode_sequence_view(f2, {"contains": "Swing Thru; Square Thru",
-                                    "contains_mode": "and"})
-    assert calls == [("Swing Thru; Square Thru", True)]
+    monkeypatch.setattr(widget, "_load_sequences", lambda **kw: calls.append(kw))
+    widget.apply_filter_params({"contains": "Swing Thru", "limit": "Swing Thru",
+                                "only": 0})
+    assert len(calls) == 1
 
 
 def test_limit_wirft_figuren_dahinter_aus_enthaelt(widget):
@@ -388,3 +417,39 @@ def test_typ_ohne_haken_markiert(widget):
 def test_tags_ohne_werte_zeigen_hinweis(widget):
     assert widget._tags_none.isVisibleTo(widget)
     assert not widget._list_tags.isVisibleTo(widget)
+
+
+def test_nur_heisst_hoechstes_programm(widget):
+    assert widget._check_only_program.text() == _t("check_only_program")
+    assert _t("check_only_program") != "Nur"
+
+
+def test_typ_und_schwierigkeit_ausblendbar_bleibt_gemerkt(widget, keep, db, settings):
+    from sequences_widget import SequencesWidget
+
+    table = widget.findChild(QTableWidget)
+    menu = widget._header_menu()
+    keep(menu)
+    actions = menu.actions()
+    assert [a.text() for a in actions] == [_t("header_type"), _t("header_difficulty")]
+    assert all(a.isChecked() for a in actions)
+    actions[0].setChecked(False)                     # Typ aus
+    assert table.isColumnHidden(2) and not table.isColumnHidden(3)
+    assert not table.isColumnHidden(0)
+    w2 = keep(SequencesWidget(db, settings=settings))
+    t2 = w2.findChild(QTableWidget)
+    assert t2.isColumnHidden(2) and not t2.isColumnHidden(3)
+    w2.set_column_visible(2, True)
+    assert not t2.isColumnHidden(2)
+
+
+def test_leiste_bricht_um_damit_die_spalte_ueberlagern_kann(widget):
+    """Review #224: Die Leiste unten bestimmte die Mindestbreite (472 px
+    offscreen), das Dock kam kaum unter die Schwelle. Erst an der
+    Mindestbreite stehen bleiben, dann umbrechen und schmaler werden."""
+    for _ in range(2):
+        widget.resize(400, 500)
+    assert widget.width() == 400
+    assert widget.overlaying()
+    widget.resize(900, 500)                          # breit: wieder eine Zeile
+    assert widget._bar.direction() == widget._bar.Direction.LeftToRight

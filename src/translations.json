@@ -1281,9 +1281,9 @@
     "ja": "このプログラムレベルまでのシーケンスのみ"
   },
   "check_only_program": {
-    "de": "Nur",
-    "en": "Only",
-    "ja": "限定"
+    "de": "Nur höchstes Programm",
+    "en": "Only highest program",
+    "ja": "最上位プログラムのみ"
   },
   "tooltip_only_program": {
     "de": "Nur Sequenzen, deren höchster Call im Programm des Limits liegt (z.B. Limit A1: mindestens ein A1-Call, Sequenzen tieferer Programme werden ausgeblendet)",
