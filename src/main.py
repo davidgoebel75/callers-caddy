@@ -5218,12 +5218,9 @@ class P29MainWindow(QMainWindow):
 
     def _shortcode_sequence_view(self, params: dict):
         seq_id = params.get('id')
-        contains = params.get('contains')
-        limit = params.get('limit')
-        if contains is not None:
-            self.sequences_widget.set_contains_filter(contains)
-        if limit is not None:
-            self.sequences_widget.set_limit_filter(limit)
+        # Review #224: Filter als Ganzes (Enthaelt, Limit, Nur, Typ,
+        # Schwierigkeit, Tags); ohne Filter-Schluessel bleibt er stehen
+        self.sequences_widget.apply_filter_params(params)
         seq_ids = self.sequences_widget.get_filtered_seq_ids()
         idx = 0
         if seq_id is not None and seq_id in seq_ids:
@@ -5340,18 +5337,14 @@ class P29MainWindow(QMainWindow):
             self._notes_insert_sequence_shortcode(seq_ids[idx])
 
     def _notes_add_seq_with_filters(self):
-        """Fuegt sequence_view-Shortcode mit aktuellen Contains- und Limit-Filtern ein."""
-        if not getattr(self, 'notes_widget', None):
+        """Fuegt sequence_view-Shortcode mit dem ganzen Sequenzfilter ein
+        (Review #224); oeffnet die Notizen wie +Notiz, falls noch zu."""
+        if not self._notes_require_location():
             return
+        self._notes_ensure_init()
         from shortcode_parser import shortcode_text
-        params = {}
-        contains = self.sequences_widget.get_contains_filter_text()
-        if contains:
-            params['contains'] = contains
-        limit = self.sequences_widget.get_limit_filter_text()
-        if limit:
-            params['limit'] = limit
-        text = shortcode_text("sequence_view", params)
+        text = shortcode_text("sequence_view",
+                              self.sequences_widget.filter_shortcode_params())
         self.notes_widget.add_note(text)
         self.dock_notes.setVisible(True)
         self.dock_notes.raise_()
