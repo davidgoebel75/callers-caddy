@@ -444,6 +444,17 @@ SETTINGS_META: dict[str, dict] = {
         "tooltip": "Verschiebt bei Dynamic Lyrics den Sequenzwechsel und den "
                    "Heads/Sides-Tausch. Negativ = früher, empfohlen -4.",
     },
+    # intern#298: Lesebalken zeitlich verschieben (Vorlese-Hilfe)
+    "lyrics/reading_band_offset": {
+        "label": "Lesebalken timen",
+        "widget": "spinbox",
+        "min": -10, "max": 10, "step": 1, "suffix": " s",
+        "default": 0,
+        "tooltip": "Verschiebt den Lesebalken zeitlich. Negativ = früher, "
+                   "0 = auf dem gesungenen Text. Gleicher Wert wie "
+                   "„Textsprung timen“ = Balken auf der Leseposition. Im "
+                   "SyncPoint-Modus ohne Wirkung.",
+    },
     # intern#76: Leseposition und Lesebalken (Live-Orientierung)
     "lyrics/reading_position_pct": {
         "label": "Leseposition",

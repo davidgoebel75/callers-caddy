@@ -130,6 +130,7 @@ _Avoid_: Lese-Zone, Viewport-Anteil
 **Lesebalken**:
 Farbig hinterlegter Bereich im Lyric-Fenster ueber dem Text, der gerade zu singen
 ist. Folgt dem gesungenen Text, auch wenn "Textsprung timen" frueher scrollt.
+"Lesebalken timen" verschiebt ihn zeitlich, z. B. auf die Leseposition.
 _EN_: Reading Band
 _Avoid_: Band, Leseband
 

@@ -38,6 +38,7 @@ _SAAT_VORHER = {
     "lyrics/dynamic_invert_mode": "",
     "lyrics/text_jump_offset": "-4",
     "lyrics/dynamic_swap_offset": "-4",
+    "lyrics/reading_band_offset": "0",          # intern#298
     "lyrics/reading_position_pct": "30",
     "lyrics/reading_band_enabled": "true",
     "lyrics/reading_band_height": "20",

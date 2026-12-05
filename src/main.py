@@ -7476,7 +7476,8 @@ class P29MainWindow(QMainWindow):
                     self.lyrics_widget.reload_invert_settings()
 
             elif key in ("lyrics/text_jump_offset",
-                         "lyrics/dynamic_swap_offset"):
+                         "lyrics/dynamic_swap_offset",
+                         "lyrics/reading_band_offset"):
                 if hasattr(self, "lyrics_widget"):
                     self.lyrics_widget.reload_timing_settings()
 
