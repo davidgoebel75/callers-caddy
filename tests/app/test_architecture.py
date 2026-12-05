@@ -39,7 +39,7 @@ QT_FREE_MODULES = {
     "lyrics_files",
     "mapping_io",
     "pitch_shifter", "program_selection", "rule_definitions", "rule_engine",
-    "sequence_filter", "sequence_import", "sequence_mapper",
+    "sequence_import", "sequence_mapper",
     "reading_band_path",
     "shortcode_parser", "singing_body_detect", "singing_sections",
     "skin_manager", "song_catalog", "song_db", "song_types", "song_db_potential",

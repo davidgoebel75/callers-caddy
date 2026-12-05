@@ -35,7 +35,7 @@ _SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src")
 sys.path.insert(0, os.path.abspath(_SRC))
 
 from song_db import SongDatabase  # noqa: E402
-from sequence_filter import filter_query_args  # noqa: E402
+from caddy.sequences.sequence_filter import filter_query_args  # noqa: E402
 
 
 def _hash(obj) -> str:

@@ -59,6 +59,7 @@ _EXCLUDED_KEYS: dict[str, set] = {
     "sequences": {
         "mdb_path", "json_import_dir", "mapping_export_dir", "csds_import_dir",
         "detail_labels",  # intern#164: nur per Rechtsklick im Sequenz-Detail
+        "filter_panel_open",  # intern#186: Knopf unten im Sequenzen-Fenster
     },
     "display": {"date_format"},  # eigener Toggle im Design-Menu
     "audio": set(),  # primary/secondary_device werden als device_combo angezeigt
@@ -305,7 +306,7 @@ SETTINGS_META: dict[str, dict] = {
     "sequences/zoom_pct": {
         "label": "Zoom",
         "widget": "spinbox",
-        "min": 50, "max": 200, "step": 10, "suffix": " %",
+        "min": 50, "max": 200, "step": 25, "suffix": " %",
         "default": 100,
     },
     "sequences/only_program_default": {

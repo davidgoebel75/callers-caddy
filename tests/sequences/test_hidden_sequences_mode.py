@@ -13,7 +13,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QMenu, QTableWidget
 
 from i18n import _t
-from sequence_filter import filter_query_args
+from caddy.sequences.sequence_filter import filter_query_args
 
 SWING_THRU = "call_swing_thru"          # Mainstream, Teaching-Order 20.0038
 LOAD_THE_BOAT = "call_load_the_boat"    # Plus, Teaching-Order 39.0007

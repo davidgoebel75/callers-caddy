@@ -5221,7 +5221,9 @@ class P29MainWindow(QMainWindow):
         contains = params.get('contains')
         limit = params.get('limit')
         if contains is not None:
-            self.sequences_widget.set_contains_filter(contains)
+            # intern#186: mehrere Figuren mit ";" getrennt, UND per contains_mode
+            self.sequences_widget.set_contains_filter(
+                contains, all_=params.get('contains_mode') == 'and')
         if limit is not None:
             self.sequences_widget.set_limit_filter(limit)
         seq_ids = self.sequences_widget.get_filtered_seq_ids()
@@ -5348,6 +5350,8 @@ class P29MainWindow(QMainWindow):
         contains = self.sequences_widget.get_contains_filter_text()
         if contains:
             params['contains'] = contains
+            if self.sequences_widget.contains_all():
+                params['contains_mode'] = 'and'   # intern#186
         limit = self.sequences_widget.get_limit_filter_text()
         if limit:
             params['limit'] = limit
