@@ -897,18 +897,17 @@ class SequencesMixin:
 
     def get_sequence_call_texts_many(self, sequence_ids) -> dict:
         """intern#186: Alle Call-Texte vieler Sequenzen in Reihenfolge, in einer
-        Abfrage ({sequence_id: [call_text, ...]}). Fuer Liste und Tooltip: die
-        Felder field_1..15 enden nach 15 Calls, Sequenzen sind laenger."""
-        ids = list(sequence_ids)
-        if not ids:
-            return {}
+        Abfrage je Block ({sequence_id: [call_text, ...]}). Fuer Liste und
+        Tooltip: die Felder field_1..15 enden nach 15 Calls, Sequenzen sind
+        laenger. Bloecke wegen der SQLite-Grenze fuer Platzhalter."""
         out = {}
-        cur = self._conn.execute(
-            f"SELECT sequence_id, call_text FROM sequence_calls "
-            f"WHERE sequence_id IN ({','.join('?' * len(ids))}) "
-            f"ORDER BY sequence_id, position", ids)
-        for seq_id, text in cur:
-            out.setdefault(seq_id, []).append(text)
+        for part in _chunks(list(sequence_ids)):
+            cur = self._conn.execute(
+                f"SELECT sequence_id, call_text FROM sequence_calls "
+                f"WHERE sequence_id IN ({','.join('?' * len(part))}) "
+                f"ORDER BY sequence_id, position", part)
+            for seq_id, text in cur:
+                out.setdefault(seq_id, []).append(text)
         return out
 
     def get_sequence_type_values(self) -> list[str]:
