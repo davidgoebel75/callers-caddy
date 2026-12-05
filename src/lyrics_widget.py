@@ -4742,8 +4742,8 @@ class LyricsWidget(QWidget):
             return
         geom = self._reading_geometry() if self._active_anchors() else None
         # Dokument-Y, das die Begrenzung unten im Fenster haelt: der Lesebalken,
-        # ohne Lesebalken der gesungene Text.
-        band_y = None
+        # ohne Lesebalken der gesungene Text (wird unten nachgeholt).
+        guard_y = None
         # intern#76: Lesebalken folgt dem gesungenen Text (ohne Textsprung-
         # Verschiebung), auch waehrend manuellen Scrollens; gemalt wird relativ
         # zum Scroll-Wert. intern#298: um "Lesebalken timen" verschoben; der
@@ -4753,8 +4753,8 @@ class LyricsWidget(QWidget):
             if self._band_countdown_enabled and geom:
                 beats = reading_band_path.beats_until_change(
                     pos, geom["changes"], bpm, self._band_countdown_beats)
-            band_y = self._band_doc_y_at(pos, dur, geom)
-            self._update_reading_band(band_y, beats)
+            guard_y = self._band_doc_y_at(pos, dur, geom)
+            self._update_reading_band(guard_y, beats)
 
         if not self._auto_scroll_enabled:
             return
@@ -4780,8 +4780,8 @@ class LyricsWidget(QWidget):
 
         # intern#298: Ohne Anker begrenzen nur, wenn der Balken verschoben laeuft;
         # unverschoben steht er dort ohnehin auf der Leseposition.
-        if not self._sync_mode and (geom or (band_y is not None
-                                             and self._reading_band_offset)):
+        band_shifted = guard_y is not None and bool(self._reading_band_offset)
+        if not self._sync_mode and (geom or band_shifted):
             # intern#295: Der vorgezogene Scroll ("Textsprung timen") geht nur
             # so weit, dass der gesungene Text samt Lesebalken eine Zeile unter
             # der Oberkante bleibt; den Rest holt er mit dem Abschnittswechsel
@@ -4791,12 +4791,12 @@ class LyricsWidget(QWidget):
             # glitte schon zurueck, waehrend der Balken noch die letzten Zeilen
             # markiert. Passen beide Raender nicht, gewinnt die Oberkante.
             # intern#298: Mit "Lesebalken timen" schuetzt das den verschobenen
-            # Balken (band_y), nicht den gesungenen Text.
-            if band_y is None:
-                band_y = self._sung_doc_y(pos, dur, geom)
+            # Balken (guard_y), nicht den gesungenen Text.
+            if guard_y is None:
+                guard_y = self._sung_doc_y(pos, dur, geom)
             keep = self._band_keep_px()
-            lo = int(band_y + keep - self._browser.viewport().height())
-            hi = int(band_y - keep)
+            lo = int(guard_y + keep - self._browser.viewport().height())
+            hi = int(guard_y - keep)
             limited = min(max(target, lo), hi)
             if limited != target:
                 # Gleitet der Balken zurueck (Wiederholung), zieht der Scroll
@@ -5083,7 +5083,7 @@ class LyricsWidget(QWidget):
         # intern#115: "Textsprung timen" verschiebt die Anker zeitlich (nur fuer
         # die Anzeige, gespeichert bleibt die echte Zeit). Im SyncPoint-Modus
         # nicht: Dort prueft und setzt man SyncPoints gegen die echte Zeit.
-        shift = 0.0 if self._sync_mode else float(self._text_jump_offset)
+        shift = self._display_shift(self._text_jump_offset)
         y, self._interp_snapping = reading_band_path.position(
             pos, self._reading_path(geom, dur, shift))
         return max(0, min(int(max_val), int(y - self._read_offset())))
@@ -5097,11 +5097,16 @@ class LyricsWidget(QWidget):
             return (pos / dur) * doc_h if dur > 0 else 0.0
         return reading_band_path.position(pos, self._reading_path(geom, dur))[0]
 
+    def _display_shift(self, offset) -> float:
+        """Zeitversatz eines Timing-Parameters fuer die Anzeige (intern#115,
+        intern#298): im SyncPoint-Modus 0, dort zaehlt die echte Zeit."""
+        return 0.0 if self._sync_mode else float(offset)
+
     def _band_doc_y_at(self, pos: float, dur: float, geom) -> float:
         """intern#298: Dokument-Y des Lesebalkens: der gesungene Text, um
         "Lesebalken timen" zeitlich verschoben (negativ = frueher), mit und ohne
         Anker. Im SyncPoint-Modus unverschoben (dort zaehlt die echte Zeit)."""
-        shift = 0.0 if self._sync_mode else float(self._reading_band_offset)
+        shift = self._display_shift(self._reading_band_offset)
         if not shift:
             return self._sung_doc_y(pos, dur, geom)
         if not geom or not geom["anchors"]:
