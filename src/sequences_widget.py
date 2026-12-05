@@ -1557,10 +1557,13 @@ class SequencesWidget(QWidget):
         """Review #224: Passt die Leiste nicht mehr nebeneinander, rutschen die
         Knoepfe in eine zweite Zeile. Sonst bestimmte die Leiste die
         Mindestbreite, und ein schmales Dock erreichte _OVERLAY_BELOW nie.
-        Umbruch schon bei genau der Mindestbreite (<=): an ihr bleibt das Dock
-        beim Ziehen stehen, erst danach kann es schmaler werden."""
+        Massgeblich ist die volle Breite von Status und Anzahl (sizeHint): Der
+        Statustext darf zwar schrumpfen, soll aber nicht abgeschnitten werden,
+        solange die zweite Zeile ihn retten kann. Umbruch schon bei genau der
+        Mindestbreite (<=): an ihr bleibt das Dock beim Ziehen stehen, erst
+        danach kann es schmaler werden."""
         m = self.layout().contentsMargins()
-        need = (m.left() + self._bar_info.minimumSize().width() + self._bar.spacing()
+        need = (m.left() + self._bar_info.sizeHint().width() + self._bar.spacing()
                 + self._bar_actions.minimumSize().width() + m.right())
         direction = (QBoxLayout.TopToBottom if self.width() <= need
                      else QBoxLayout.LeftToRight)
@@ -2201,6 +2204,7 @@ class SequencesWidget(QWidget):
         elif self._include_hidden and not self._show_hidden:
             text += " · " + _t("sequences_including_hidden")
         self._label_status.setText(text)
+        self._wrap_bar()          # laengerer Text: evtl. jetzt umbrechen
 
     # ---- Lazy Loading ----
 
@@ -2323,6 +2327,7 @@ class SequencesWidget(QWidget):
         self._btn_delete_seq.setEnabled(n > 0)
         self._btn_seq_to_notes.setEnabled(n > 0)
         self._label_selected.setText(_t("seq_selected_count", count=n) if n else "")
+        self._wrap_bar()
 
     def _on_delete_selected(self):
         ids = self._get_selected_seq_ids()

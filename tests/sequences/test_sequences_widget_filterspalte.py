@@ -460,3 +460,19 @@ def test_leiste_bricht_um_damit_die_spalte_ueberlagern_kann(widget):
     assert widget.overlaying()
     widget.resize(900, 500)                          # breit: wieder eine Zeile
     assert widget._bar.direction() == widget._bar.Direction.LeftToRight
+
+
+def test_statustext_wird_nicht_abgeschnitten_sondern_umgebrochen(widget):
+    """Thomas in der App: Die Knoepfe passten noch, der Statustext wurde
+    abgeschnitten ("688 von 11..."). Umbrechen, sobald er nicht mehr ganz passt."""
+    status = widget._label_status
+    status.setText("688 von 11 234 Sequenzen")
+    info, actions = widget._bar_info, widget._bar_actions
+    knapp = 12 + info.minimumSize().width() + 6 + actions.minimumSize().width()
+    voll = 12 + info.sizeHint().width() + 6 + actions.minimumSize().width()
+    assert voll - knapp > 40
+    widget.resize((knapp + voll) // 2, 500)          # Knoepfe passen, Text nicht ganz
+    assert widget._bar.direction() == widget._bar.Direction.TopToBottom
+    assert status.width() >= status.sizeHint().width()
+    widget.resize(voll + 20, 500)
+    assert widget._bar.direction() == widget._bar.Direction.LeftToRight
