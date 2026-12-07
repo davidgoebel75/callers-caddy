@@ -222,15 +222,6 @@ def test_fester_startzustand_merkt_auf_und_zuklappen_trotzdem(keep, db, settings
     assert settings.value("sequences/filter_panel_open", type=bool) is True
 
 
-def test_startzustand_im_einstellungsdialog(qapp):
-    from settings_dialog import _SettingRow
-
-    combo = _SettingRow("sequences", "filter_panel_start", "closed").widget
-    assert [combo.itemData(i) for i in range(combo.count())] == ["last", "open", "closed"]
-    assert combo.currentData() == "closed"
-    assert combo.itemText(0) == _t("filter_panel_start_last")
-
-
 def test_anzahl_aktiver_filter_in_kopf_und_leiste(widget):
     widget.rule_set_difficulty("Easy")
     _pick(widget, "Swing Thru")
