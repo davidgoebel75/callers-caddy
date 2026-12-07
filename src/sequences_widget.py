@@ -1287,17 +1287,7 @@ class SequencesWidget(QWidget):
         panel.addWidget(self._contains_mode)
 
         # Schwierigkeit, Tags, Typ: Haken, je mit Anzahl
-        self._list_difficulty = ValueList(keep_all=True)
-        # Review #224: Der halbe Haken (einzige Schwierigkeit mit Treffern) ist
-        # nativ im dunklen Skin nur ein blasser Strich: halb gefuellt in der
-        # Hakenfarbe des Skins. Andere Zustaende bleiben nativ.
-        check = (self._skin_mgr.color("indicator_check", "#22c55e")
-                 if self._skin_mgr else "#22c55e")
-        self._list_difficulty.setStyleSheet(
-            "QListView::indicator:indeterminate {"
-            f" border: 2px solid {check}; border-radius: 2px;"
-            " background: qlineargradient(x1:0, y1:1, x2:1, y2:0,"
-            f" stop:0.5 {check}, stop:0.51 transparent); }}")
+        self._list_difficulty = ValueList()
         self._add_value_section(panel, _t("label_difficulty"), self._list_difficulty)
         self._list_tags = ValueList()
         self._add_value_section(panel, _t("label_tags"), self._list_tags)

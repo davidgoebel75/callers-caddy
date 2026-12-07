@@ -7,11 +7,7 @@ kein Filter.
 - Mehrfach (Schwierigkeit, Tags): Haken je Wert.
 - single=True (Typ): ohne Haken, der gewaehlte Wert ist markiert wie in einer
   Liste; ein Klick auf ihn hebt die Wahl auf.
-- keep_all=True (Schwierigkeit): alle Werte bleiben stehen, die ohne Treffer
-  grau mit (0). Hat nur noch einer Treffer, traegt er einen halben Haken (ohne
-  die Wahl zu aendern: es gibt dann ohnehin nur ihn). Ein Klick waehlt ihn
-  wirklich (voller Haken), der naechste hebt die Wahl auf (Review #224).
-Sonst erscheinen Werte mit Anzahl 0 nur, solange sie gewaehlt sind: Man sieht,
+Werte mit Anzahl 0 erscheinen nur, solange sie gewaehlt sind: Man sieht,
 was es unter den uebrigen Filtern gibt, und kommt trotzdem aus einer Wahl heraus.
 """
 from PySide6.QtCore import Qt, Signal
@@ -24,12 +20,10 @@ class ValueList(QListWidget):
 
     changed = Signal()
 
-    def __init__(self, single=False, keep_all=False, parent=None):
+    def __init__(self, single=False, parent=None):
         super().__init__(parent)
         self._single = single
-        self._keep_all = keep_all
         self._selected = []          # Wahl-Reihenfolge
-        self._implied = None         # keep_all: einziger Wert mit Treffern
         # single: Qt markiert die Zeile beim Klick, _on_item_clicked gleicht ab.
         # Ohne Fokus kein Wechsel per Pfeiltaste an der Wahl vorbei.
         self.setSelectionMode(QAbstractItemView.SingleSelection if single
@@ -64,13 +58,8 @@ class ValueList(QListWidget):
             if self._single:
                 item.setSelected(value in self._selected)
             else:
-                if value in self._selected:
-                    state = Qt.Checked
-                elif not self._selected and value == self._implied:
-                    state = Qt.PartiallyChecked
-                else:
-                    state = Qt.Unchecked
-                item.setCheckState(state)
+                item.setCheckState(Qt.Checked if value in self._selected
+                                   else Qt.Unchecked)
         self.blockSignals(False)
 
     def _on_item_clicked(self, item):
@@ -93,10 +82,8 @@ class ValueList(QListWidget):
         scroll = self.verticalScrollBar().value()
         n = (lambda v: counts.get(v, 0)) if counts is not None else (lambda v: 1)
         shown = [v for v in values
-                 if self._keep_all or n(v) > 0 or v in self._selected]
+                 if n(v) > 0 or v in self._selected]
         shown += [v for v in self._selected if v not in shown]
-        hits = [v for v in shown if n(v) > 0]
-        self._implied = hits[0] if self._keep_all and len(hits) == 1 else None
         self.blockSignals(True)
         self.clear()
         for v in shown:

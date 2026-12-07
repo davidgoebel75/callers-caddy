@@ -388,29 +388,24 @@ def _item(lst, value):
     return lst.item(lst.values().index(value))
 
 
-def test_schwierigkeit_alle_drei_bleiben_stehen(widget):
+def test_schwierigkeit_zeigt_nur_werte_mit_treffern(widget):
+    """Thomas nach Review #224: wie Tags nur die Werte, die es noch gibt
+    (vorher blieben alle stehen, die ohne Treffer grau mit (0))."""
     _pick(widget, "Square Thru")                   # square (Hard), beide (Medium)
     lst = widget._list_difficulty
-    assert lst.values() == widget._difficulty_order
-    easy = _item(lst, "Easy")
-    assert easy.text() == "Easy (0)"
-    assert not easy.flags() & Qt.ItemIsEnabled
-    assert _item(lst, "Hard").flags() & Qt.ItemIsEnabled
+    assert set(lst.values()) == {"Hard", "Medium"}      # kein "Easy (0)"
 
 
-def test_einzige_schwierigkeit_ist_angehakt(widget):
+def test_einzige_schwierigkeit_ohne_haken(widget):
+    """Kein Haken, der sich nur ergibt: Haken heisst gewaehlt (Review #224)."""
     _pick(widget, "Swing Thru")
     _click(widget._list_type, SINGER)              # nur "swing" (Easy) bleibt
     lst = widget._list_difficulty
-    # halber Haken: ergibt sich, ist nicht gewaehlt (Review #224)
-    assert _item(lst, "Easy").checkState() == Qt.PartiallyChecked
-    assert lst.selected() == []                    # Anzeige, kein zusaetzlicher Filter
-    _click(lst, "Easy")                            # jetzt wirklich gewaehlt
+    assert lst.values() == ["Easy"]
+    assert _item(lst, "Easy").checkState() == Qt.Unchecked
+    _click(lst, "Easy")
     assert _item(lst, "Easy").checkState() == Qt.Checked
     assert lst.selected() == ["Easy"]
-    _click(lst, "Easy")                            # Wahl wieder weg
-    assert _item(lst, "Easy").checkState() == Qt.PartiallyChecked
-    assert lst.selected() == []
 
 
 def test_typ_ohne_haken_markiert(widget):
@@ -490,14 +485,3 @@ def test_mindestbreite_im_dock_deckt_spalte_und_knoepfe(widget, quelltext):
     assert quelltext.code("self.sequences_widget.setMinimumWidth("
                           "self.sequences_widget.dock_minimum_width())") in \
         quelltext(main.P29MainWindow)
-
-
-def test_halber_haken_in_hakenfarbe_des_skins(keep, db):
-    from types import SimpleNamespace
-    from sequences_widget import SequencesWidget
-
-    skin = SimpleNamespace(icon_dir="", color=lambda key, default: {
-        "indicator_check": "#123456"}.get(key, default))
-    w = keep(SequencesWidget(db, skin_mgr=skin))
-    css = w._list_difficulty.styleSheet()
-    assert "indicator:indeterminate" in css and "#123456" in css
