@@ -15,9 +15,13 @@ gar nicht erst entstehen:
    eine eigene Verbindung oeffnet, geht an song_db vorbei.
 4. Sync-Point-Schluessel ("lyric_sync_...") und die Body-Laenge 448 entstehen nur in
    caddy/lyrics/sync_keys.py (intern#140). Alle anderen bauen sie damit.
+5. Ein lokal gebauter Dialog, der per exec() laeuft, steht in
+   `with owned_dialog(...)` (intern#304). Sonst bleibt er am Parent haengen,
+   und liegengebliebene Dialoge brachten die App zum Absturz (intern#303).
 
 Ratsche wie in test_settings_reachable.py: die heutigen Verstoesse gegen
-Regel 2 und 3 stehen in _KNOWN_CONN_ACCESS bzw. _KNOWN_SQLITE_IMPORTS. Wer eine
+Regel 2, 3 und 5 stehen in _KNOWN_CONN_ACCESS, _KNOWN_SQLITE_IMPORTS bzw.
+_KNOWN_UNOWNED_DIALOGS. Wer eine
 Stelle behebt, muss ihren Zaehler senken — sonst faellt der Test. Die Listen
 sollen schrumpfen, nicht wachsen.
 """
@@ -180,3 +184,103 @@ def test_sync_keys_and_body_length_only_in_sync_keys():
     assert not found, (
         "Schluessel und Body-Laenge gehoeren nach caddy/lyrics/sync_keys.py "
         "(make_key, like_pattern, SINGING_BODY_BEATS):\n" + "\n".join(found))
+
+
+# exec() ohne Argumente auf diesen Klassen ist kein Dialog (Ereignisschleife,
+# Menue, Ziehen). QMenu.exec(pos) und QDrag.exec(aktionen) haben ohnehin
+# Argumente; die Liste faengt nur den seltenen Aufruf ohne.
+_EXEC_NOT_A_DIALOG = {"QApplication", "QCoreApplication", "QGuiApplication",
+                      "QEventLoop", "QMenu", "QDrag"}
+
+# Dialoge mit exec() ausserhalb von owned_dialog, vorgefunden. Abbau: intern#304.
+_KNOWN_UNOWNED_DIALOGS = {
+    "class_designer.py": 5,
+    "dialogs_location_program.py": 6,
+    "dialogs_lyrics_conflict.py": 2,
+    "dialogs_mapping_conflict.py": 2,
+    "evening_planner_widget.py": 6,
+    "lyrics_widget.py": 6,
+    "main.py": 1,       # _on_sequence_editor: Fix in davidgoebel75/callers-caddy#226
+    "migration/migrate.py": 1,
+    "notes_widget.py": 1,
+    "pilot_square_widget.py": 1,
+    "player_widget.py": 1,
+    "playlist_widget.py": 1,
+    "potential_widget.py": 10,
+    "rule_widget.py": 1,
+    "sequences_widget.py": 4,
+    "song_data_io.py": 2,
+    "songdata_widget.py": 6,
+    "ui_helpers.py": 1,
+    "update_check.py": 1,
+    "zip_import_dialog.py": 2,
+}
+
+
+def _class_name(call: ast.Call):
+    func = call.func
+    return getattr(func, "id", None) or getattr(func, "attr", None)
+
+
+def _unowned_dialog_execs(tree: ast.AST):
+    """Zeilen mit `x.exec()` (x lokal gebaut) oder `Klasse(...).exec()`,
+    die nicht in `with owned_dialog(...) as x` stehen."""
+    for fn in ast.walk(tree):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        built, owned = {}, set()
+        for node in ast.walk(fn):
+            if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+                    and len(node.targets) == 1
+                    and isinstance(node.targets[0], ast.Name)):
+                built[node.targets[0].id] = _class_name(node.value)
+            elif isinstance(node, ast.With):
+                owned |= {item.optional_vars.id for item in node.items
+                          if isinstance(item.context_expr, ast.Call)
+                          and _class_name(item.context_expr) == "owned_dialog"
+                          and isinstance(item.optional_vars, ast.Name)}
+        for node in ast.walk(fn):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "exec" and not node.args
+                    and not node.keywords):
+                continue
+            target = node.func.value
+            if isinstance(target, ast.Call):
+                cls = _class_name(target)
+            elif isinstance(target, ast.Name) and target.id not in owned:
+                cls = built.get(target.id)
+            else:
+                continue
+            if cls and cls not in _EXEC_NOT_A_DIALOG:
+                yield node.lineno
+
+
+def test_dialoge_laufen_ueber_owned_dialog():
+    found = Counter()
+    for path in _SRC.rglob("*.py"):
+        rel = path.relative_to(_SRC).as_posix()
+        if rel.startswith("_fallback/"):
+            continue
+        found[rel] += sum(1 for _ in _unowned_dialog_execs(_parse(path)))
+    found = {k: v for k, v in found.items() if v}
+    assert found == _KNOWN_UNOWNED_DIALOGS, (
+        f"Dialoge mit exec() ohne owned_dialog: {found}, erwartet "
+        f"{_KNOWN_UNOWNED_DIALOGS}. Neue Dialoge: `with owned_dialog(Dlg(...)) "
+        f"as dlg:` (ui_helpers); behobene Stellen aus _KNOWN_UNOWNED_DIALOGS "
+        f"streichen.")
+
+
+def test_owned_dialog_pruefung_erkennt_die_muster():
+    tree = ast.parse(
+        "def f(self):\n"
+        "    a = Dlg(self)\n"
+        "    a.exec()\n"                      # 3: Variable
+        "    Dlg(self).exec()\n"              # 4: ohne Variable
+        "    with owned_dialog(Dlg(self)) as b:\n"
+        "        b.exec()\n"                  # ok
+        "    app = QApplication([])\n"
+        "    app.exec()\n"                    # ok: Ereignisschleife
+        "    menu = QMenu(self)\n"
+        "    menu.exec(pos)\n"                # ok: Menue mit Position
+        "    self.dlg.exec()\n")              # ok: bewusst gehalten
+    assert list(_unowned_dialog_execs(tree)) == [3, 4]
