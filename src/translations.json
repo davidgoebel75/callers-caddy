@@ -1186,9 +1186,89 @@
     "ja": "含む:"
   },
   "tooltip_contains": {
-    "de": "Nur Sequenzen anzeigen, die diesen Call enthalten",
-    "en": "Show only sequences containing this call",
-    "ja": "この Call を含むシーケンスのみ表示"
+    "de": "Figur zum Filter hinzufügen: nur Sequenzen anzeigen, die sie enthalten",
+    "en": "Add a figure to the filter: show only sequences containing it",
+    "ja": "フィギュアをフィルターに追加: それを含むシーケンスのみ表示"
+  },
+  "seq_contains_add_placeholder": {
+    "de": "Figur hinzufügen …",
+    "en": "Add figure …",
+    "ja": "フィギュアを追加 …"
+  },
+  "seq_contains_or": {
+    "de": "eine davon",
+    "en": "any of them",
+    "ja": "いずれか"
+  },
+  "seq_contains_and": {
+    "de": "alle",
+    "en": "all of them",
+    "ja": "すべて"
+  },
+  "seq_contains_mode_tooltip": {
+    "de": "Eine davon: Sequenzen mit mindestens einer der Figuren. Alle: Sequenzen mit allen Figuren.",
+    "en": "Any of them: sequences containing at least one of the figures. All of them: sequences containing every figure.",
+    "ja": "いずれか: いずれかのフィギュアを含むシーケンス。すべて: すべてのフィギュアを含むシーケンス。"
+  },
+  "seq_filter_panel": {
+    "de": "Filter",
+    "en": "Filters",
+    "ja": "フィルター"
+  },
+  "seq_filter_collapse_tooltip": {
+    "de": "Filterspalte einklappen",
+    "en": "Collapse the filter column",
+    "ja": "フィルター列を閉じる"
+  },
+  "seq_filter_expand_tooltip": {
+    "de": "Filterspalte aufklappen",
+    "en": "Expand the filter column",
+    "ja": "フィルター列を開く"
+  },
+  "seq_filter_reset_all": {
+    "de": "alle zurücksetzen",
+    "en": "reset all",
+    "ja": "すべてリセット"
+  },
+  "seq_filter_reset_all_tooltip": {
+    "de": "Alle Filter leeren: Limit, Nur, Enthält, Schwierigkeit, Tags und Typ",
+    "en": "Clear all filters: limit, only, contains, difficulty, tags and type",
+    "ja": "すべてのフィルターをクリア: 制限、のみ、含む、難易度、タグ、タイプ"
+  },
+  "seq_zoom_reset_tooltip": {
+    "de": "Schriftgröße der Liste. Auch Strg+Mausrad in der Liste; Strg+0: 100 %",
+    "en": "Font size of the list. Also Ctrl+mouse wheel in the list; Ctrl+0: 100 %",
+    "ja": "リストの文字サイズ。リスト上で Ctrl+マウスホイールも可。Ctrl+0: 100 %"
+  },
+  "seq_tags_none": {
+    "de": "Noch keine Tags vergeben",
+    "en": "No tags assigned yet",
+    "ja": "タグはまだありません"
+  },
+  "seq_filter_reset": {
+    "de": "zurücksetzen",
+    "en": "reset",
+    "ja": "リセット"
+  },
+  "seq_contains_mode_label": {
+    "de": "Sequenz enthält:",
+    "en": "Sequence contains:",
+    "ja": "シーケンスに含む:"
+  },
+  "seq_contains_remove_tooltip": {
+    "de": "Figur aus dem Filter entfernen",
+    "en": "Remove figure from the filter",
+    "ja": "フィギュアをフィルターから外す"
+  },
+  "seq_filter_clear_tooltip": {
+    "de": "Filter leeren",
+    "en": "Clear filter",
+    "ja": "フィルターをクリア"
+  },
+  "seq_selected_count": {
+    "de": "{count} markiert",
+    "en": "{count} selected",
+    "ja": "{count} 件選択"
   },
   "label_limit": {
     "de": "Limit:",
@@ -1201,9 +1281,9 @@
     "ja": "このプログラムレベルまでのシーケンスのみ"
   },
   "check_only_program": {
-    "de": "Nur",
-    "en": "Only",
-    "ja": "限定"
+    "de": "Nur höchstes Programm",
+    "en": "Only highest program",
+    "ja": "最上位プログラムのみ"
   },
   "tooltip_only_program": {
     "de": "Nur Sequenzen, deren höchster Call im Programm des Limits liegt (z.B. Limit A1: mindestens ein A1-Call, Sequenzen tieferer Programme werden ausgeblendet)",
@@ -1235,11 +1315,6 @@
     "en": "{filtered} of {total} sequences",
     "ja": "{total} 件中 {filtered} シーケンス"
   },
-  "contains_all": {
-    "de": "(alle)",
-    "en": "(all)",
-    "ja": "（すべて）"
-  },
   "limit_none": {
     "de": "(kein Limit)",
     "en": "(no limit)",
@@ -1250,20 +1325,10 @@
     "en": "Type:",
     "ja": "タイプ:"
   },
-  "tooltip_type": {
-    "de": "Nur Sequenzen dieses Typs anzeigen",
-    "en": "Show only sequences of this type",
-    "ja": "このタイプのシーケンスのみ表示"
-  },
   "label_difficulty": {
     "de": "Schwierigkeit:",
     "en": "Difficulty:",
     "ja": "難易度:"
-  },
-  "tooltip_difficulty": {
-    "de": "Nur Sequenzen dieser Schwierigkeit anzeigen",
-    "en": "Show only sequences of this difficulty",
-    "ja": "この難易度のシーケンスのみ表示"
   },
   "header_type": {
     "de": "Typ",
@@ -1275,30 +1340,25 @@
     "en": "Difficulty",
     "ja": "難易度"
   },
-  "type_all": {
-    "de": "(alle Typen)",
-    "en": "(all types)",
-    "ja": "（すべてのタイプ）"
-  },
-  "difficulty_all": {
-    "de": "(alle Schwierigkeiten)",
-    "en": "(all difficulties)",
-    "ja": "（すべての難易度）"
-  },
   "label_tags": {
     "de": "Tags:",
     "en": "Tags:",
     "ja": "タグ:"
   },
-  "tooltip_tags": {
-    "de": "Nur Sequenzen mit diesem Tag anzeigen (leer = alle)",
-    "en": "Show only sequences with this tag (empty = all)",
-    "ja": "このタグのシーケンスのみ表示（空＝すべて）"
+  "label_text_search": {
+    "de": "Freitext:",
+    "en": "Free text:",
+    "ja": "フリーテキスト:"
   },
-  "tags_all": {
-    "de": "(alle Tags)",
-    "en": "(all tags)",
-    "ja": "（すべてのタグ）"
+  "seq_text_placeholder": {
+    "de": "Wortlaut in den Calls …",
+    "en": "Wording in the calls …",
+    "ja": "Call の文言 …"
+  },
+  "seq_text_tooltip": {
+    "de": "Nur Sequenzen, in deren Calls dieser Text vorkommt (Teilwort, Groß-/Kleinschreibung egal). Sucht im Wortlaut, auch in Zeilen ohne Zuordnung.",
+    "en": "Only sequences whose calls contain this text (partial word, case-insensitive). Searches the wording, including lines without an assignment.",
+    "ja": "Call にこのテキストを含むシーケンスのみ（部分一致、大文字小文字を区別しない）。文言を検索し、割り当てのない行も対象。"
   },
   "seq_editor_tags_tooltip": {
     "de": "Frei vergebbarer Tag/Kategorie (z.B. \"Once and a half\"). Vorschläge zeigen bereits genutzte Tags.",
@@ -6919,14 +6979,14 @@
     "ja": "ここで Singing Call のシーケンスを見つけられます。Call やプログラムレベルで絞り込んで、適切な振り付けを見つけましょう。"
   },
   "tutorial.sequences.step2.title": {
-    "de": "Call-Filter",
-    "en": "Call Filter",
-    "ja": "Call フィルター"
+    "de": "Enthält-Filter",
+    "en": "Contains Filter",
+    "ja": "含む フィルター"
   },
   "tutorial.sequences.step2.text": {
-    "de": "Zeige nur Sequenzen, die einen bestimmten Call enthalten.",
-    "en": "Show only sequences containing a specific call.",
-    "ja": "特定の Call を含むシーケンスのみを表示します。"
+    "de": "Wähle eine oder mehrere Figuren: Die Liste zeigt nur Sequenzen, die sie enthalten. Darunter legst du fest, ob eine davon oder alle vorkommen müssen.",
+    "en": "Pick one or more figures: the list shows only sequences containing them. Below, choose whether any of them or all of them must occur.",
+    "ja": "フィギュアを1つ以上選択: それを含むシーケンスのみ表示します。その下で、いずれか1つかすべてが必要かを決めます。"
   },
   "tutorial.sequences.menu.title": {
     "de": "Ansicht-Menu",
@@ -7669,9 +7729,9 @@
     "ja": "プレイリストが空です。追加するものがありません。"
   },
   "btn_to_notes_tooltip_seq": {
-    "de": "Aktuelle Sequenz als Shortcode in Notizen einfügen",
-    "en": "Add current sequence as shortcode to notes",
-    "ja": "現在のシーケンスをショートコードとしてメモに挿入"
+    "de": "Markierte Sequenzen als Shortcode in Notizen einfügen",
+    "en": "Add selected sequences as shortcodes to notes",
+    "ja": "選択したシーケンスをショートコードとしてメモに挿入"
   },
   "btn_filter_to_notes": {
     "de": "→ Filter",

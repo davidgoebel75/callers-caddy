@@ -2,13 +2,14 @@
 
 Qt-frei: Filter-Werte rein, Abfrage-Parameter fuer SongDatabase raus.
 """
-from sequence_filter import filter_query_args as fqa
+from caddy.sequences.sequence_filter import filter_query_args as fqa
 
 
 def test_ohne_filter_alles_none():
     assert fqa() == dict(
-        entity_id_filter=None, type_filter=None, difficulty_filter=None,
-        tags_filter=None, max_to_filter=None, min_to_filter=None,
+        entity_id_filter=None, contains_all=False,
+        type_filter=None, difficulty_filter=None,
+        tags_filter=None, text_filter=None, max_to_filter=None, min_to_filter=None,
         bands_filter=None, bands_below_filter=None, cover_max_to=None,
         hide_unmapped=True, unmapped_pass=False)
 
@@ -29,10 +30,11 @@ def test_alle_anzeigen_zeigt_sie_und_setzt_programm_aus():
 def test_einfache_filter_werden_durchgereicht():
     args = fqa(contains="swing_thru", seq_type="Singing break",
                difficulty="Easy", tags="Party", bands={10, 20})
-    assert args["entity_id_filter"] == "swing_thru"
-    assert args["type_filter"] == "Singing break"
-    assert args["difficulty_filter"] == "Easy"
-    assert args["tags_filter"] == "Party"
+    # intern#186: Einzelwerte werden zu Ein-Element-Tupeln (Mengen-Filter)
+    assert args["entity_id_filter"] == ("swing_thru",)
+    assert args["type_filter"] == ("Singing break",)
+    assert args["difficulty_filter"] == ("Easy",)
+    assert args["tags_filter"] == ("Party",)
 
 
 # ---- Alt-Pfad (ohne Tanzprogramm-Wahl) ----

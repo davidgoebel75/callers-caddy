@@ -432,6 +432,8 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
         # rechnen und merken; nur an Datenaenderungen verwerfen (invalidate_band_cache).
         self._band_cover_cache = {}   # frozenset(bands) -> frozenset(sequence_ids)
         self._scope_key = None        # (frozenset bands, frozenset below), aktuell in TEMP seq_scope
+        self._contains_key = None     # (figuren, UND, datenversion), aktuell in TEMP seq_contains
+        self._text_key = None         # (Freitext, datenversion), aktuell in TEMP seq_text
         self._band_cache_ver_seen = -1  # zuletzt gesehener _band_cache_ver.v (Auto-Invalidierung)
         self._seq_figures = None      # intern#111: sequence_id -> frozenset gebandeter Figuren
         self._to_calls = None         # intern#268: (Datenversion, get_teaching_order_calls)

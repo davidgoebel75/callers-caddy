@@ -329,6 +329,24 @@ den tieferen Programmen der Tanzprogramm-Wahl allein nicht tanzbar sind. Ohne
 Tanzprogramm-Wahl gilt das Programm des Limits.
 _EN_: Only Filter
 
+**Enthält-Filter**:
+Zeigt nur Sequenzen, die gewählte Figuren enthalten. Bei mehreren Figuren reicht
+wahlweise eine davon, oder alle müssen vorkommen.
+_EN_: Contains Filter
+_Avoid_: Call-Filter
+
+**Freitext-Filter**:
+Zeigt nur Sequenzen, in deren Call-Texten ein getippter Text vorkommt. Sucht im
+Wortlaut, nicht nach Figuren, und trifft so auch Zeilen ohne Zuordnung.
+_EN_: Free Text Filter
+_Avoid_: Volltextsuche
+
+**Filterspalte**:
+Spalte links im Sequenzen-Fenster mit allen Filtern der Sequenzliste. Lässt sich
+zu einer schmalen Leiste einklappen; bei schmalem Fenster liegt sie über der Liste.
+_EN_: Filter Column
+_Avoid_: Seitenleiste, Filterleiste
+
 **Ausgeblendete Sequenz**:
 Sequenz, die nur wegen fehlender Zuordnungen ihrer Call-Texte nicht in der Liste
 erscheint, typischerweise frisch importiert. "Auch ausgeblendete Sequenzen anzeigen"
