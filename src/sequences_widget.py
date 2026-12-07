@@ -1288,6 +1288,16 @@ class SequencesWidget(QWidget):
 
         # Schwierigkeit, Tags, Typ: Haken, je mit Anzahl
         self._list_difficulty = ValueList(keep_all=True)
+        # Review #224: Der halbe Haken (einzige Schwierigkeit mit Treffern) ist
+        # nativ im dunklen Skin nur ein blasser Strich: halb gefuellt in der
+        # Hakenfarbe des Skins. Andere Zustaende bleiben nativ.
+        check = (self._skin_mgr.color("indicator_check", "#22c55e")
+                 if self._skin_mgr else "#22c55e")
+        self._list_difficulty.setStyleSheet(
+            "QListView::indicator:indeterminate {"
+            f" border: 2px solid {check}; border-radius: 2px;"
+            " background: qlineargradient(x1:0, y1:1, x2:1, y2:0,"
+            f" stop:0.5 {check}, stop:0.51 transparent); }}")
         self._add_value_section(panel, _t("label_difficulty"), self._list_difficulty)
         self._list_tags = ValueList()
         self._add_value_section(panel, _t("label_tags"), self._list_tags)
@@ -1552,6 +1562,14 @@ class SequencesWidget(QWidget):
         self._reset_all.setVisible(bool(n))
         for value_list, reset in self._value_resets:
             reset.setVisible(bool(value_list.selected()))
+
+    def dock_minimum_width(self) -> int:
+        """Review #224: Mindestbreite im Dock (main setzt sie nach _make_dock,
+        das nur 50 px verlangt): so breit wie die ueberlagernde Filterspalte
+        bzw. die umgebrochene Knopfzeile, damit keins davon abgeschnitten wird."""
+        m = self.layout().contentsMargins()
+        return m.left() + m.right() + max(self._PANEL_WIDTH,
+                                          self._bar_actions.minimumSize().width())
 
     def _wrap_bar(self):
         """Review #224: Passt die Leiste nicht mehr nebeneinander, rutschen die

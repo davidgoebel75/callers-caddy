@@ -476,3 +476,28 @@ def test_statustext_wird_nicht_abgeschnitten_sondern_umgebrochen(widget):
     assert status.width() >= status.sizeHint().width()
     widget.resize(voll + 20, 500)
     assert widget._bar.direction() == widget._bar.Direction.LeftToRight
+
+
+def test_mindestbreite_im_dock_deckt_spalte_und_knoepfe(widget, quelltext):
+    """Review #224 (David): _make_dock erlaubt 50 px, das Dock liess sich auf
+    130 px ziehen und schnitt Filterspalte und Knoepfe ab."""
+    import main
+
+    breite = widget.dock_minimum_width()
+    assert breite >= widget._PANEL_WIDTH + 12
+    assert breite >= widget._bar_actions.minimumSize().width() + 12
+    assert breite < widget._OVERLAY_BELOW                # Ueberlagern bleibt erreichbar
+    assert quelltext.code("self.sequences_widget.setMinimumWidth("
+                          "self.sequences_widget.dock_minimum_width())") in \
+        quelltext(main.P29MainWindow)
+
+
+def test_halber_haken_in_hakenfarbe_des_skins(keep, db):
+    from types import SimpleNamespace
+    from sequences_widget import SequencesWidget
+
+    skin = SimpleNamespace(icon_dir="", color=lambda key, default: {
+        "indicator_check": "#123456"}.get(key, default))
+    w = keep(SequencesWidget(db, skin_mgr=skin))
+    css = w._list_difficulty.styleSheet()
+    assert "indicator:indeterminate" in css and "#123456" in css

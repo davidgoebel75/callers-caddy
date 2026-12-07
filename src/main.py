@@ -967,6 +967,9 @@ class P29MainWindow(QMainWindow):
             self, _t("dock_sequences"), self.sequences_widget, Qt.RightDockWidgetArea
         )
         self.dock_sequences.setObjectName("dock_sequences")
+        # Review #224: _make_dock erlaubt 50 px; schmaler als Filterspalte und
+        # Knopfzeile schnitte beides ab
+        self.sequences_widget.setMinimumWidth(self.sequences_widget.dock_minimum_width())
         self.tabifyDockWidget(self.dock_data, self.dock_sequences)
         self.dock_lyrics.raise_()   # Lyrics als Standard-Tab
 
