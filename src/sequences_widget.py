@@ -1297,6 +1297,21 @@ class SequencesWidget(QWidget):
         self._tags_none.setEnabled(False)
         self._tags_none.setWordWrap(True)
         panel.addWidget(self._tags_none)
+
+        # Freitext (Review #224): Teilwort im Wortlaut der Calls, auch in Zeilen
+        # ohne Zuordnung. Neu geladen wird erst nach einer Tipppause.
+        panel.addSpacing(6)
+        panel.addWidget(QLabel(_t("label_text_search")))
+        self._edit_text = QLineEdit()
+        self._edit_text.setPlaceholderText(_t("seq_text_placeholder"))
+        self._edit_text.setToolTip(_t("seq_text_tooltip"))
+        self._edit_text.setClearButtonEnabled(True)
+        self._text_timer = QTimer(self)
+        self._text_timer.setSingleShot(True)
+        self._text_timer.setInterval(300)
+        self._text_timer.timeout.connect(self._on_filter_changed)
+        self._edit_text.textChanged.connect(lambda _text: self._text_timer.start())
+        panel.addWidget(self._edit_text)
         self._list_type = ValueList(single=True)
         self._add_value_section(panel, _t("label_type"), self._list_type)
         panel.addStretch(1)
@@ -1545,7 +1560,7 @@ class SequencesWidget(QWidget):
         wo etwas gewaehlt ist."""
         flt = self.current_filter()
         n = sum(map(bool, (flt.contains, flt.limit is not None, flt.only,
-                           flt.types, flt.difficulties, flt.tags)))
+                           flt.types, flt.difficulties, flt.tags, flt.text)))
         title = _t("seq_filter_panel")
         self._label_filter_title.setText(f"{title} ({n})" if n else title)
         self._rail_count.setText(str(n) if n else "")
@@ -1624,6 +1639,7 @@ class SequencesWidget(QWidget):
             types=frozenset(self._list_type.selected()),
             difficulties=frozenset(self._list_difficulty.selected()),
             tags=frozenset(self._list_tags.selected()),
+            text=self._edit_text.text().strip(),
         )
 
     def get_contains_filter_text(self) -> str:
@@ -1732,12 +1748,12 @@ class SequencesWidget(QWidget):
 
     # ---- Ganzer Filter als Shortcode (Review #224) ----
     # [sequence_view contains="A; B" contains_mode="and" limit="..." only=1
-    #  type="..." difficulty="Easy; Hard" tags="..."]: Texte statt IDs, damit die
+    #  type="..." difficulty="Easy; Hard" tags="..." text="..."]: Texte statt IDs, damit die
     # Notiz lesbar bleibt. Fehlt ein Schluessel, gibt es den Filter nicht, so
     # zeigt derselbe Shortcode immer dieselben Sequenzen.
 
     _FILTER_KEYS = ("contains", "contains_mode", "limit", "only", "type",
-                    "difficulty", "tags")
+                    "difficulty", "tags", "text")
 
     def filter_shortcode_params(self) -> dict:
         """Der ganze Filter als Shortcode-Parameter. "only" steht immer drin:
@@ -1756,6 +1772,9 @@ class SequencesWidget(QWidget):
                                 ("tags", self._list_tags)):
             if value_list.selected():
                 params[key] = "; ".join(value_list.selected())
+        if flt.text:
+            # Anfuehrungszeichen und ] beendeten den Shortcode
+            params["text"] = "".join(c for c in flt.text if c not in "\"']")
         return params
 
     def apply_filter_params(self, params: dict) -> bool:
@@ -1784,6 +1803,7 @@ class SequencesWidget(QWidget):
                                         self._difficulty_order),
                                        ("tags", self._list_tags, self._tag_order)):
             value_list.set_selected([v for v in names(key) if v in known])
+        self._set_text(str(params.get("text") or ""))
         self._show_contains()
         # Enthaelt-Vorschlaege bis zum Limit, Figuren dahinter fallen weg, laedt einmal
         self._on_limit_changed()
@@ -1919,10 +1939,18 @@ class SequencesWidget(QWidget):
         self._clear_assignment_filters()
         for value_list in (self._list_type, self._list_difficulty, self._list_tags):
             value_list.set_selected([])
+        self._set_text("")
         self._check_only_program.blockSignals(True)
         self._check_only_program.setChecked(False)
         self._check_only_program.blockSignals(False)
         self._on_filter_changed()
+
+    def _set_text(self, text: str):
+        """Freitext setzen ohne eigenes Neuladen (der Aufrufer laedt)."""
+        self._text_timer.stop()
+        self._edit_text.blockSignals(True)
+        self._edit_text.setText(text)
+        self._edit_text.blockSignals(False)
 
     def _clear_assignment_filters(self):
         """Enthaelt und Limit leeren, ohne Neuladen (die Filter, die an der

@@ -1345,6 +1345,21 @@
     "en": "Tags:",
     "ja": "タグ:"
   },
+  "label_text_search": {
+    "de": "Freitext:",
+    "en": "Free text:",
+    "ja": "フリーテキスト:"
+  },
+  "seq_text_placeholder": {
+    "de": "Wortlaut in den Calls …",
+    "en": "Wording in the calls …",
+    "ja": "Call の文言 …"
+  },
+  "seq_text_tooltip": {
+    "de": "Nur Sequenzen, in deren Calls dieser Text vorkommt (Teilwort, Groß-/Kleinschreibung egal). Sucht im Wortlaut, auch in Zeilen ohne Zuordnung.",
+    "en": "Only sequences whose calls contain this text (partial word, case-insensitive). Searches the wording, including lines without an assignment.",
+    "ja": "Call にこのテキストを含むシーケンスのみ（部分一致、大文字小文字を区別しない）。文言を検索し、割り当てのない行も対象。"
+  },
   "seq_editor_tags_tooltip": {
     "de": "Frei vergebbarer Tag/Kategorie (z.B. \"Once and a half\"). Vorschläge zeigen bereits genutzte Tags.",
     "en": "Free tag/category (e.g. \"Once and a half\"). Suggestions show tags already in use.",

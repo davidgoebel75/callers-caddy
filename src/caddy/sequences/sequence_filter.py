@@ -27,6 +27,7 @@ class SequenceFilter:
     types: frozenset = frozenset()
     difficulties: frozenset = frozenset()
     tags: frozenset = frozenset()
+    text: str = ""               # Freitext: Teilwort in den Call-Texten
 
     def without_values(self):
         """Derselbe Filter ohne Typ, Schwierigkeit und Tags (fuer
@@ -39,7 +40,7 @@ class SequenceFilter:
         return filter_query_args(
             contains=self.contains, contains_all=self.contains_all,
             limit=self.limit, only=self.only, seq_type=self.types,
-            difficulty=self.difficulties, tags=self.tags, bands=bands,
+            difficulty=self.difficulties, tags=self.tags, text=self.text, bands=bands,
             show_hidden=show_hidden, include_hidden=include_hidden)
 
 
@@ -52,19 +53,20 @@ def _values(v):
 
 def filter_query_args(*, contains=None, contains_all=False, limit=None,
                       only=False, seq_type=None, difficulty=None, tags=None,
-                      bands=None, show_hidden=False, include_hidden=False) -> dict:
+                      text=None, bands=None, show_hidden=False, include_hidden=False) -> dict:
     """Zentrale Ableitung ALLER Filter-Parameter fuer die Sequenz-Abfragen.
 
     contains   = entity_id(s) des Enthaelt-Filters (Text, Menge oder None);
                  contains_all = alle muessen vorkommen (UND), sonst eine (ODER)
     seq_type, difficulty, tags = Text, Menge (ODER) oder None
+    text       = Freitext: Teilwort in irgendeinem Call-Text (leer = kein Filter)
     limit      = Teaching-Order des Limits (oder None)
     only       = Nur-Filter angehakt
     bands      = Band-Menge der Tanzprogramm-Wahl (oder None/leer)
     show_hidden = "Auch ausgeblendete Sequenzen anzeigen" (intern#119) aktiv
     include_hidden = Stufe "immer anzeigen" (intern#258): rote Sequenzen kommen
                  dazu, die Tanzprogramm-Wahl filtert die uebrigen weiter. Limit
-                 und "Nur" lassen rote durch, Enthaelt/Typ/Tags nicht.
+                 und "Nur" lassen rote durch, Enthaelt/Typ/Tags/Freitext nicht.
                  show_hidden geht vor (setzt die Wahl ganz aus).
 
     intern#156: Sequenzen ohne Einstufung (mind. ein Call-Text ohne tanzbare
@@ -89,6 +91,7 @@ def filter_query_args(*, contains=None, contains_all=False, limit=None,
         type_filter=_values(seq_type),
         difficulty_filter=_values(difficulty),
         tags_filter=_values(tags),
+        text_filter=(text or "").strip() or None,
         hide_unmapped=not (show_hidden or include_hidden),
         unmapped_pass=include_hidden and not show_hidden,
     )

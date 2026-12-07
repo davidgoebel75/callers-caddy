@@ -720,6 +720,27 @@ class SequencesMixin:
         self._conn.commit()
         self._contains_key = key
 
+    def _ensure_text_scope(self, text):
+        """Freitext (Review #224): Sequenzen, in deren Call-Texten der Text als
+        Teilwort vorkommt (LIKE: Gross/klein egal), einmal je Text in TEMP
+        seq_text, wie seq_contains. Trifft auch Zeilen ohne Zuordnung.
+        Kosten: voller Scan von sequence_calls, gemessen ~25 ms je neuem Text bei
+        10 500 Sequenzen x 30 Calls; sqlite gibt dabei die GIL frei. Wird es
+        zu langsam: Suche erst ueber DISTINCT call_text, dann per Index."""
+        key = (text, self._band_data_version())
+        if key == self._text_key:
+            return
+        # % und _ wortwoertlich suchen ("!" als Escape-Zeichen)
+        literal = text.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+        self._conn.execute(
+            "CREATE TEMP TABLE IF NOT EXISTS seq_text (id INTEGER PRIMARY KEY)")
+        self._conn.execute("DELETE FROM seq_text")
+        self._conn.execute(
+            "INSERT OR IGNORE INTO seq_text (id) SELECT sequence_id FROM sequence_calls "
+            "WHERE call_text LIKE ? ESCAPE '!'", (f"%{literal}%",))
+        self._conn.commit()
+        self._text_key = key
+
     def invalidate_band_cache(self):
         """Verwirft den Band-Cache manuell. Die Trigger-Version macht das i.d.R.
         selbst; diese Methode ist ein expliziter Reset (z.B. fuer Tests)."""
@@ -728,6 +749,7 @@ class SequencesMixin:
         self._seq_figures = None
         self._to_calls = None
         self._contains_key = None
+        self._text_key = None
         self._band_cache_ver_seen = -1
 
     def _build_sequence_where(self,
@@ -742,7 +764,8 @@ class SequencesMixin:
                               cover_max_to: float = None,
                               hide_unmapped: bool = False,
                               unmapped_pass: bool = False,
-                              contains_all: bool = False) -> tuple:
+                              contains_all: bool = False,
+                              text_filter: str = None) -> tuple:
         """Hilfsmethode: baut WHERE-Clause + params fuer Sequenz-Abfragen.
 
         entity_id_filter, type_filter, difficulty_filter, tags_filter: Text oder
@@ -757,6 +780,8 @@ class SequencesMixin:
         unmapped_pass (intern#258, Stufe "immer anzeigen"): Sequenzen ohne
         Einstufung (max_teaching_order NULL) kommen an Band-, Limit- und
         Nur-Filter vorbei. Enthaelt, Typ, Schwierigkeit und Tags gelten weiter.
+
+        text_filter: Teilwort in irgendeinem Call-Text (Freitext, Review #224).
 
         Returns:
             (where_sql, params)
@@ -795,6 +820,10 @@ class SequencesMixin:
             # danach lesen Zaehlung, Seite und IDs sie nur (wie seq_scope).
             self._ensure_contains_scope(eids, contains_all and len(eids) > 1)
             where_clauses.append("id IN (SELECT id FROM seq_contains)")
+
+        if text_filter:
+            self._ensure_text_scope(text_filter)
+            where_clauses.append("id IN (SELECT id FROM seq_text)")
 
         # intern#156: Sequenzen ohne Einstufung (mind. ein Call-Text ohne tanzbare
         # Zuordnung, in der Liste rot) haben unbekannten Inhalt -> standardmaessig

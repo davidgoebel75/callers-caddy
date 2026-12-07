@@ -9,7 +9,7 @@ def test_ohne_filter_alles_none():
     assert fqa() == dict(
         entity_id_filter=None, contains_all=False,
         type_filter=None, difficulty_filter=None,
-        tags_filter=None, max_to_filter=None, min_to_filter=None,
+        tags_filter=None, text_filter=None, max_to_filter=None, min_to_filter=None,
         bands_filter=None, bands_below_filter=None, cover_max_to=None,
         hide_unmapped=True, unmapped_pass=False)
 

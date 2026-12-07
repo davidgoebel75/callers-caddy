@@ -485,3 +485,45 @@ def test_mindestbreite_im_dock_deckt_spalte_und_knoepfe(widget, quelltext):
     assert quelltext.code("self.sequences_widget.setMinimumWidth("
                           "self.sequences_widget.dock_minimum_width())") in \
         quelltext(main.P29MainWindow)
+
+
+# ---- Freitext (Review #224) ----
+
+def test_freitext_sucht_im_wortlaut_nach_tipppause(widget, db):
+    edit = widget._edit_text
+    edit.setText("square THRU")                    # Gross/klein egal, Teilwort
+    assert widget._text_timer.isActive()           # erst nach der Tipppause
+    assert len(_ids(widget)) == len(db.ids)
+    widget._text_timer.timeout.emit()
+    assert set(_ids(widget)) == {db.ids["square"], db.ids["beide"]}
+    assert widget._rail_count.text() == "1"
+
+
+def test_freitext_im_shortcode_und_zuruecksetzen(widget, db):
+    from shortcode_parser import parse_shortcodes, shortcode_text
+
+    widget._edit_text.setText('Swing "Thru"')
+    widget._text_timer.timeout.emit()
+    params = widget.filter_shortcode_params()
+    assert params["text"] == "Swing Thru"         # Anfuehrungszeichen raus
+    text = shortcode_text("sequence_view", params)
+    widget.reset_filters()
+    assert widget._edit_text.text() == ""
+    assert widget.apply_filter_params(parse_shortcodes(text)[0].params)
+    assert widget.current_filter().text == "Swing Thru"
+    assert set(_ids(widget)) == {db.ids["swing"], db.ids["beide"], db.ids["lang"]}
+
+
+def test_freitext_trifft_zeilen_ohne_zuordnung_und_nimmt_prozent_woertlich(db):
+    from caddy.sequences.sequence_filter import SequenceFilter
+
+    rot = db.insert_sequence(["Zauberwort 50% Thru"], seq_type=PATTER)
+
+    def ids(text):
+        args = SequenceFilter(text=text).query_args(show_hidden=True)
+        return set(db.get_filtered_sequence_ids(**args))
+
+    assert ids("zauberwort") == {rot}
+    assert ids("50%") == {rot}
+    assert ids("%") == {rot}                       # nicht "alles"
+    assert ids("_") == set()
