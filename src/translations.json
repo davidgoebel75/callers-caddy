@@ -9733,6 +9733,31 @@
     "en": "Hidden sequences are those with unassigned call texts (red). “Show at startup” starts as with “Also show hidden sequences”: the dance program selection is suspended for the list until the first filter or program change. “Always show” keeps them in the list permanently, while the dance program selection still filters the others. Note: red sequences may contain calls from other programs. Switching via right-click only lasts until the next start.",
     "ja": "非表示のシーケンスとは、割り当てのないコールテキストを含むシーケンス（赤）です。「起動時に表示」は「非表示のシーケンスも表示」の状態で起動し、最初のフィルターまたはプログラムの変更までリストのダンスプログラム選択を一時停止します。「常に表示」は赤いシーケンスを常にリストに含め、その他はダンスプログラム選択で引き続き絞り込みます。注意：赤いシーケンスには他のプログラムのコールが含まれる場合があります。右クリックでの切り替えは次回起動までのみ有効です。"
   },
+  "setting_label_sequences_filter_panel_start": {
+    "de": "Filterspalte beim Start",
+    "en": "Filter column at startup",
+    "ja": "起動時のフィルター列"
+  },
+  "setting_tip_sequences_filter_panel_start": {
+    "de": "Ob die Filterspalte im Sequenzen-Fenster beim Start geöffnet oder geschlossen ist. „Wie zuletzt“ übernimmt den Stand beim Beenden. Auf- und Zuklappen wirkt in jedem Fall weiter.",
+    "en": "Whether the filter column in the Sequences window is open or closed at startup. “As last time” keeps the state from when the app was closed. Opening and closing it still works either way.",
+    "ja": "シーケンス画面のフィルター列を起動時に開くか閉じるか。「前回のまま」は終了時の状態を引き継ぎます。開閉はどの設定でも通常どおり使えます。"
+  },
+  "filter_panel_start_last": {
+    "de": "Wie zuletzt",
+    "en": "As last time",
+    "ja": "前回のまま"
+  },
+  "filter_panel_start_open": {
+    "de": "Geöffnet",
+    "en": "Open",
+    "ja": "開く"
+  },
+  "filter_panel_start_closed": {
+    "de": "Geschlossen",
+    "en": "Closed",
+    "ja": "閉じる"
+  },
   "hidden_sequences_mode_off": {
     "de": "Nicht anzeigen",
     "en": "Don't show",

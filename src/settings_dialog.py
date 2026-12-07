@@ -83,6 +83,7 @@ _RESTART_KEYS = {
     "sort/default_mode",
     "sequences/only_program_default",
     "sequences/hidden_sequences_mode",
+    "sequences/filter_panel_start",  # intern#299: nur der Startzustand
 }
 
 # ---------------------------------------------------------------------------
@@ -315,6 +316,17 @@ SETTINGS_META: dict[str, dict] = {
         "widget": "checkbox",
         "default": False,
         "tooltip": "Voreinstellung der \"Nur\"-Checkbox im Sequenzen-Fenster: nur Sequenzen, deren höchster Call im gewählten Programm liegt.",
+        "requires_restart": True,
+    },
+    # intern#299: Startzustand der Filterspalte (Texte: translations.json)
+    "sequences/filter_panel_start": {
+        "label": "Filterspalte beim Start",
+        "widget": "combobox",
+        "choices": [],          # zur Laufzeit (i18n) befuellt
+        "default": "last",
+        "tooltip": ("Ob die Filterspalte im Sequenzen-Fenster beim Start geöffnet oder "
+                    "geschlossen ist. „Wie zuletzt“ übernimmt den Stand beim Beenden. "
+                    "Auf- und Zuklappen wirkt in jedem Fall weiter."),
         "requires_restart": True,
     },
     # intern#258: drei Stufen statt Checkbox (Texte: translations.json)
@@ -883,6 +895,9 @@ class _SettingRow:
             elif self.full_key == "sequences/hidden_sequences_mode":
                 choices = [(m, _t(f"hidden_sequences_mode_{m}"))
                            for m in ini_keys.SEQ_HIDDEN_MODES]
+            elif self.full_key == "sequences/filter_panel_start":
+                choices = [(m, _t(f"filter_panel_start_{m}"))
+                           for m in ini_keys.SEQ_FILTER_PANEL_STARTS]
             elif self.full_key == "notes/insert_position":
                 choices = [
                     ("top",    _t("note.btn_pos_top")),
