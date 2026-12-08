@@ -478,6 +478,11 @@ class ExternalLoadWorker(QObject):
         self.finished.emit(samples)
 
 
+# intern#304: Threads, die beim Schliessen des Diagnose-Centers noch liefen.
+# Bis sie von selbst enden, haelt sie diese Menge (samt Worker) am Leben.
+_RELEASED_THREADS = set()
+
+
 class ExternalLoadTest(BaseTestWidget):
     title = "diag_f_title"
     what_it_measures = "diag_f_measures"
@@ -503,6 +508,23 @@ class ExternalLoadTest(BaseTestWidget):
     def cancel_test(self):
         if self._worker:
             self._worker.cancel()
+
+    def release_on_close(self):
+        """Dialog geht zu, waehrend der Test laeuft (intern#304): abbrechen und
+        den Thread vom Widget loesen. Sonst loescht owned_dialog ihn laufend
+        mit, und Qt bricht den Prozess ab. Kein wait() auf dem Main-Thread
+        (Audio-Regel); der Thread endet nach dem Abbruch von selbst."""
+        thread, worker = self._thread, self._worker
+        if thread is None or not thread.isRunning():
+            return
+        worker.cancel()
+        worker.progress.disconnect(self.set_status)
+        worker.finished.disconnect(self._on_worker_finished)
+        thread.setParent(None)
+        pair = (thread, worker)
+        _RELEASED_THREADS.add(pair)
+        worker.finished.connect(thread.quit)
+        thread.finished.connect(lambda: _RELEASED_THREADS.discard(pair))
 
     def _on_worker_finished(self, samples):
         try:
@@ -806,6 +828,12 @@ class DiagnoseCenterDialog(QDialog):
         close_btn.clicked.connect(self.accept)
         footer.addWidget(close_btn)
         lay.addLayout(footer)
+
+    def done(self, result):
+        """Schliessen (auch per Esc/X): laufende Tests vom Dialog loesen (intern#304)."""
+        for test in self.findChildren(ExternalLoadTest):
+            test.release_on_close()
+        super().done(result)
 
     def _open_logs(self):
         logs_path = os.path.join(self._app_dir, "logs")

@@ -207,7 +207,6 @@ class _ZipAnalyzeWorker(QThread):
 from shortcut_policy import is_text_input, space_should_fire
 from ui_helpers import (
     fmt_time,
-    owned_dialog,
     fmt_precise,
     parse_time_offset,
     show_loop_count_dialog,
@@ -218,6 +217,7 @@ from ui_helpers import (
     _PlayBarrier,
     opens_combo_popup,
     widen_combo_popup,
+    owned_dialog,
 )
 
 
@@ -2640,7 +2640,9 @@ class P29MainWindow(QMainWindow):
                 from tutorial_definitions import LOCATION_DIALOG_STEPS
                 engine = self.tutorial_engine
                 steps = LOCATION_DIALOG_STEPS
-                QTimer.singleShot(300, lambda: engine.show_dialog_tutorial(
+                # intern#304: dialog als Kontext, damit der Timer mit dem
+                # Dialog stirbt, wenn der vor Ablauf schon zu ist
+                QTimer.singleShot(300, dialog, lambda: engine.show_dialog_tutorial(
                     dialog, "location_dialog", steps
                 ))
             if dialog.exec() == QDialog.Accepted:

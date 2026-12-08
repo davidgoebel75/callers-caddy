@@ -222,24 +222,36 @@ def _class_name(call: ast.Call):
     return getattr(func, "id", None) or getattr(func, "attr", None)
 
 
+def _own_nodes(fn):
+    """Knoten der Funktion ohne die verschachtelter Funktionen (die prueft
+    die Schleife unten selbst, sonst zaehlten sie doppelt)."""
+    todo = list(ast.iter_child_nodes(fn))
+    while todo:
+        node = todo.pop()
+        yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            todo.extend(ast.iter_child_nodes(node))
+
+
 def _unowned_dialog_execs(tree: ast.AST):
     """Zeilen mit `x.exec()` (x lokal gebaut) oder `Klasse(...).exec()`,
     die nicht in `with owned_dialog(...) as x` stehen."""
     for fn in ast.walk(tree):
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        built, owned = {}, set()
-        for node in ast.walk(fn):
+        built, owned = {}, []
+        for node in _own_nodes(fn):
             if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
                     and len(node.targets) == 1
                     and isinstance(node.targets[0], ast.Name)):
                 built[node.targets[0].id] = _class_name(node.value)
             elif isinstance(node, ast.With):
-                owned |= {item.optional_vars.id for item in node.items
+                owned += [(item.optional_vars.id, node.lineno, node.end_lineno)
+                          for item in node.items
                           if isinstance(item.context_expr, ast.Call)
                           and _class_name(item.context_expr) == "owned_dialog"
-                          and isinstance(item.optional_vars, ast.Name)}
-        for node in ast.walk(fn):
+                          and isinstance(item.optional_vars, ast.Name)]
+        for node in _own_nodes(fn):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                     and node.func.attr == "exec" and not node.args
                     and not node.keywords):
@@ -247,7 +259,9 @@ def _unowned_dialog_execs(tree: ast.AST):
             target = node.func.value
             if isinstance(target, ast.Call):
                 cls = _class_name(target)
-            elif isinstance(target, ast.Name) and target.id not in owned:
+            elif isinstance(target, ast.Name) and not any(
+                    name == target.id and first <= node.lineno <= last
+                    for name, first, last in owned):
                 cls = built.get(target.id)
             else:
                 continue
@@ -282,5 +296,10 @@ def test_owned_dialog_pruefung_erkennt_die_muster():
         "    app.exec()\n"                    # ok: Ereignisschleife
         "    menu = QMenu(self)\n"
         "    menu.exec(pos)\n"                # ok: Menue mit Position
-        "    self.dlg.exec()\n")              # ok: bewusst gehalten
-    assert list(_unowned_dialog_execs(tree)) == [3, 4]
+        "    self.dlg.exec()\n"               # ok: bewusst gehalten
+        "    b = QMessageBox(self)\n"
+        "    b.exec()\n"                      # 13: b nach dem with neu gebaut
+        "    def inner():\n"
+        "        c = Dlg(self)\n"
+        "        c.exec()\n")                 # 16: verschachtelt, einmal gezaehlt
+    assert sorted(_unowned_dialog_execs(tree)) == [3, 4, 13, 16]
