@@ -161,7 +161,7 @@ def fall_editor(app, win, runden):
     sw = win.sequences_widget
     seq_id = (sw.get_filtered_seq_ids() or [None])[0]
     print(f"Sequenz {seq_id}", flush=True)
-    waechter = _waechter(app, win, ist_editor)  # noqa: F841 (Referenz halten)
+    win._massentest_waechter = _waechter(app, win, ist_editor)  # Referenz halten
 
     def im_editor(start):
         dlg = app.activeModalWidget()
@@ -194,7 +194,8 @@ def fall_dialoge(app, win, runden):
     from PySide6.QtWidgets import QDialog
 
     ziel = {"dlg": None}
-    waechter = _waechter(app, win, lambda w: ziel["dlg"] is None or w is ziel["dlg"])  # noqa: F841
+    win._massentest_waechter = _waechter(
+        app, win, lambda w: ziel["dlg"] is None or w is ziel["dlg"])
 
     def treiber(modus, ok_erlaubt, extra, start):
         w = app.activeModalWidget()
