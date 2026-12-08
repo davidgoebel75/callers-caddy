@@ -206,3 +206,36 @@ Befunde: intern#46, intern#256; Fix: callers-caddy#178.
   falsche Gerät.
 - **Die Sandbox klont die echte INI seit 2026-09-14** (auch für Baseline v0.158).
   Ein Unterschied in den Startzahlen lässt sich damit nicht erklären.
+
+## Massentest Dialoge (intern#303, intern#304)
+
+`massentest.py` sucht Fehler, die erst nach vielen Öffnungen eines Dialogs oder
+bei schnellem Schließen auftreten. Es nutzt `prepare_sandbox` und `boot` aus
+`run_benchmark.py`, also das echte Hauptfenster mit Plattform `windows` und einer
+Sandbox-Kopie von DB und INI. Offscreen trat der Absturz aus intern#303 nicht auf.
+
+```bash
+python tools/benchmark/massentest.py editor  --db "<2_Test>\callers_caddy.db" --laeufe 5 --runden 15
+python tools/benchmark/massentest.py dialoge --db "<2_Test>\callers_caddy.db" --laeufe 3 --runden 10
+```
+
+- **`editor`:** Sequenz-Editor öffnen, Tag setzen, speichern, Info-Box
+  schließen, Editor schließen, Tag-Filter an/aus. Das ist der Ablauf aus intern#303.
+- **`dialoge`:** Die Dialoge aus `main.py` über ihre echten Handler. Jede Runde
+  schließt reihum sofort (~50 ms), nach ~500 ms mit Abbrechen und nach ~500 ms
+  mit OK, wo das harmlos ist. Das Diagnose-Center läuft einmal mit gestartetem
+  Test F.
+- **Gezählt:** Abbruch des Prozesses, jede Python-Ausnahme (`sys.excepthook`),
+  Qt-Meldungen mit „deleted“/„Destroyed“, Hänger (Dialog erscheint nicht).
+- Jeder Lauf ist ein eigener Prozess, weil ein Absturz den Prozess beendet. Die
+  Logs liegen in `results/massentest/`. In der Konsole stehen je Lauf das
+  Ergebnis und die ersten Fehlerzeilen. Exitcode 0 heißt: alle Läufe ohne
+  Abbruch und ohne Fehler.
+- **Nicht abgedeckt:** Wege mit echter Dateiauswahl (Datei-Dialoge liefern
+  hier „abgebrochen“), ZIP-Vorschau, Feedback-Dialog nach einem Song, Dialoge
+  beim Beenden.
+- **Gegenprobe:** Den Vergleichsstand als Worktree anlegen
+  (`git worktree add --detach <ordner> <commit>`) und mit `--repo <ordner>`
+  dessen `src/` testen. Erst die Gegenprobe zeigt, dass der Test den Fehler
+  überhaupt auslöst. In intern#303 stürzte der Stand ohne Fix 9 von 9 Mal ab.
+- Es öffnen sich echte Fenster. Während des Laufs Maus und Tastatur in Ruhe lassen.
