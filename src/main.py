@@ -6652,8 +6652,10 @@ class P29MainWindow(QMainWindow):
             dlg.exec()
         finally:
             # intern#303: Der Dialog haengt am Hauptfenster und bliebe sonst
-            # nach jedem Oeffnen samt Highlighter und Timer am Leben. Nach
-            # einigen solchen Leichen stuerzte die App hart ab.
+            # nach jedem Oeffnen samt Highlighter und Timer am Leben. Ohne
+            # Abraeumen stuerzte die App nach einigen Oeffnungen hart ab,
+            # mit Abraeumen nicht (Absturz-Serie in intern#303); das Warum
+            # ist noch offen.
             dlg.deleteLater()
         if self.db.sequence_data_version() != data_version:
             # intern#277: Der Figuren-Picker schreibt sofort, auch ohne Speichern.
