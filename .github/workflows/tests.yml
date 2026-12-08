@@ -25,7 +25,7 @@ jobs:
   pytest:
     runs-on: windows-latest
     # Netz fuer alles ausserhalb des Testschritts, etwa ein haengendes
-    # pip install. Laengster Lauf bisher: gut 4,5 Minuten.
+    # pip install. Laengster Lauf bisher: gut 6 Minuten.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -44,10 +44,12 @@ jobs:
         run: python -m pyflakes src tests tools installer
 
       - name: Run tests
-        # Laengster Testschritt bisher: knapp 3 Minuten. Ein haengender Test
-        # (intern#178) lief sonst bis zum GitHub-Limit von 6 Stunden.
+        # Ein haengender Test (intern#178) lief sonst bis zum GitHub-Limit von
+        # 6 Stunden. Der Testschritt dauert je nach Runner gut 2 bis knapp
+        # 5 Minuten (Dezember 2026); 5 Minuten Limit rissen einmal ohne
+        # haengenden Test, deshalb 8.
         # -v: Die letzte Test-ID ohne PASSED ist dann der haengende Test.
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: pytest -v tests/
         env:
           QT_QPA_PLATFORM: offscreen
