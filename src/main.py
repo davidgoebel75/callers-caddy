@@ -6649,7 +6649,15 @@ class P29MainWindow(QMainWindow):
         dlg = SequenceEditorDialog(self.db, self, seq_id=seq_id,
                                    on_saved=_after_save)
         data_version = self.db.sequence_data_version()
-        dlg.exec()
+        try:
+            dlg.exec()
+        finally:
+            # intern#303: Der Dialog haengt am Hauptfenster und bliebe sonst
+            # nach jedem Oeffnen samt Highlighter und Timer am Leben. Ohne
+            # Abraeumen stuerzte die App nach einigen Oeffnungen hart ab,
+            # mit Abraeumen nicht (Absturz-Serie in intern#303); das Warum
+            # ist noch offen.
+            dlg.deleteLater()
         if self.db.sequence_data_version() != data_version:
             # intern#277: Der Figuren-Picker schreibt sofort, auch ohne Speichern.
             # Die gezeigte Sequenz neu lesen, Square Flow zieht dann nach.

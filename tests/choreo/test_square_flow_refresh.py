@@ -167,6 +167,9 @@ def _editor(monkeypatch, versions):
         def exec(self):
             return 0                         # geschlossen ohne Speichern
 
+        def deleteLater(self):               # intern#303: Dialog wird abgeraeumt
+            pass
+
     monkeypatch.setattr(main, "SequenceEditorDialog", _Dialog)
     log = []
     win = _fake_window(log)
