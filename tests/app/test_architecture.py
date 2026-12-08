@@ -200,7 +200,6 @@ _KNOWN_UNOWNED_DIALOGS = {
     "dialogs_mapping_conflict.py": 2,
     "evening_planner_widget.py": 6,
     "lyrics_widget.py": 6,
-    "main.py": 1,       # _on_sequence_editor: Fix in davidgoebel75/callers-caddy#226
     "migration/migrate.py": 1,
     "notes_widget.py": 1,
     "pilot_square_widget.py": 1,

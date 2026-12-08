@@ -3835,7 +3835,7 @@ class CallMappingDialog(QDialog):
         # damit Fenster + Ladehinweis zuerst sichtbar sind.
         if not self._loaded_once:
             self._loaded_once = True
-            QTimer.singleShot(0, self._load_deferred)
+            QTimer.singleShot(0, self, self._load_deferred)
 
     def _load_deferred(self):
         """Baut Matcher + Tabelle auf. Die teure Fuzzy-Vorschlags-Schleife (~2 s)
@@ -3887,7 +3887,7 @@ class CallMappingDialog(QDialog):
         if not self._pending_texts:
             return
         self._label_info.setText(_t("call_mapping_computing"))
-        QTimer.singleShot(0, self._process_suggest_chunk)
+        QTimer.singleShot(0, self, self._process_suggest_chunk)
 
     def _process_suggest_chunk(self):
         """Ein Haeppchen (~20 ms) berechnen, sichtbare Zeilen faerben, dann per
@@ -3905,7 +3905,7 @@ class CallMappingDialog(QDialog):
         # Was der Nutzer gerade sieht, sofort einfaerben.
         self._color_visible_rows_now()
         if end < len(texts):
-            QTimer.singleShot(0, self._process_suggest_chunk)
+            QTimer.singleShot(0, self, self._process_suggest_chunk)
         else:
             # Fertig: alle Zeilen faerben (auch die nie sichtbaren, fuer Sortierung/
             # Figur-Spaltensuche) und die Info-Zeile auf die Zaehlung zuruecksetzen.

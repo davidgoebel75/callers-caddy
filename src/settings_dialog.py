@@ -1138,7 +1138,8 @@ class SettingsDialog(QDialog):
         self._fit_width()
         if self._focus_key:
             # Erst wenn die Zeilen stehen; ein Takt spaeter hat das Layout Geometrie
-            QTimer.singleShot(0, lambda k=self._focus_key: self.focus_row(k))
+            # Mit self als Kontext: faellt aus, wenn der Dialog vorher geht (intern#304)
+            QTimer.singleShot(0, self, lambda k=self._focus_key: self.focus_row(k))
         self._wire_audition_preview()
         # Mausrad-Schutz auf Fenster-Ebene: alle SpinBoxes/Combos/Date/Slider
         # ignorieren Wheel-Events. Damit sind auch zukuenftige Felder
