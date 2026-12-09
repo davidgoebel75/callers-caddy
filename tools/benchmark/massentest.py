@@ -7,12 +7,14 @@ schnellem Schliessen auftreten: harte Abstuerze (Access Violation), Python-
 Ausnahmen wie "Internal C++ object ... already deleted", Qt-Meldungen wie
 "QThread: Destroyed while thread is still running" und Haenger.
 
-Zwei Faelle:
+Drei Faelle:
   editor   Sequenz-Editor: oeffnen, Tag setzen, speichern, Info-Box schliessen,
            Editor schliessen, danach Tag-Filter an/aus (Ablauf aus intern#303).
   dialogs  Dialoge aus main.py ueber ihre echten Handler, reihum geschlossen:
            sofort (~50 ms), nach ~500 ms abbrechen, nach ~500 ms OK (wo
            harmlos). Diagnose-Center einmal mit laufendem Test F.
+  widgets  wie dialogs, aber Dialoge aus den Widgets (Abendplaner, Playlist,
+           Rules, Songdaten, Filterleisten); Songdaten mit dem ersten Song.
 
 Ein Absturz beendet den Prozess. Deshalb startet --runs N das Skript N-mal
 als eigenen Prozess und fasst die Ergebnisse zusammen.
@@ -20,6 +22,7 @@ als eigenen Prozess und fasst die Ergebnisse zusammen.
 Aufruf (mit demselben Python wie der Dev-Start, siehe run-cc-dev.bat):
     python tools/benchmark/massentest.py editor  --db "<2_Test>\\callers_caddy.db" --runs 5 --rounds 15
     python tools/benchmark/massentest.py dialogs --db "<2_Test>\\callers_caddy.db" --runs 3 --rounds 10
+    python tools/benchmark/massentest.py widgets --db "<2_Test>\\callers_caddy.db" --runs 3 --rounds 9
 
 Gegenprobe gegen einen anderen Code-Stand: Worktree des Stands anlegen und
 --repo auf ihn zeigen lassen (das Skript selbst kann aus diesem Stand laufen).
@@ -222,7 +225,7 @@ def case_editor(app, win, rounds):
         _pump(300)
 
 
-def case_dialogs(app, win, rounds):
+def case_dialogs(app, win, rounds, which="dialogs"):
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QDialog
 
@@ -261,23 +264,26 @@ def case_dialogs(app, win, rounds):
         if tests:
             tests[0]._on_start_clicked()
 
-    # (Name, Aufruf, OK erlaubt, Zusatz im offenen Dialog)
-    # Diagnose-Center mit Test F zuletzt: ein Abbruch dort verdeckt sonst den Rest.
-    cases = [
-        ("Neuer Song (Quelle)", win._on_new_song, False, None),
-        ("Lokation", win._on_location_button_clicked, True, None),
-        ("Programmwahl", win._pick_session_programs, True, None),
-        ("Programmwahl Einstellungen", lambda: win._settings_pick_programs([]), True, None),
-        ("To-Call", win._open_tocall_fill, False, None),
-        ("Genre-Manager", win._manage_genres, True, None),
-        ("Tanzprogramm-Manager", win._manage_dance_programs, True, None),
-        ("Duplikate", win._on_deduplication, True, None),
-        ("Call-Mapping", win._open_call_mapping, False, None),
-        ("Musikordner", win._manage_music_dirs, True, None),
-        ("Einstellungen", win._show_settings_dialog, True, None),
-        ("Diagnose-Center", win._open_diagnose_center, True, None),
-        ("Diagnose-Center Test F", win._open_diagnose_center, True, start_test_f),
-    ]
+    if which == "widgets":
+        cases = _widget_cases(win)
+    else:
+        # (Name, Aufruf, OK erlaubt, Zusatz im offenen Dialog)
+        # Diagnose-Center mit Test F zuletzt: ein Abbruch dort verdeckt sonst den Rest.
+        cases = [
+            ("Neuer Song (Quelle)", win._on_new_song, False, None),
+            ("Lokation", win._on_location_button_clicked, True, None),
+            ("Programmwahl", win._pick_session_programs, True, None),
+            ("Programmwahl Einstellungen", lambda: win._settings_pick_programs([]), True, None),
+            ("To-Call", win._open_tocall_fill, False, None),
+            ("Genre-Manager", win._manage_genres, True, None),
+            ("Tanzprogramm-Manager", win._manage_dance_programs, True, None),
+            ("Duplikate", win._on_deduplication, True, None),
+            ("Call-Mapping", win._open_call_mapping, False, None),
+            ("Musikordner", win._manage_music_dirs, True, None),
+            ("Einstellungen", win._show_settings_dialog, True, None),
+            ("Diagnose-Center", win._open_diagnose_center, True, None),
+            ("Diagnose-Center Test F", win._open_diagnose_center, True, start_test_f),
+        ]
     modes = ("sofort", "abbrechen", "ok")
     for name, call, ok_allowed, extra in cases:
         for rnd in range(1, rounds + 1):
@@ -297,13 +303,47 @@ def case_dialogs(app, win, rounds):
             _pump(100)
 
 
+def _widget_cases(win):
+    """Dialoge aus den Widgets (intern#304 Teil 2), ueber ihre echten Handler.
+    Die Songdaten-Dialoge brauchen einen geladenen Song: der erste der DB."""
+    from PySide6.QtWidgets import QWidget
+
+    def find(clsname):
+        hits = [w for w in win.findChildren(QWidget) if type(w).__name__ == clsname]
+        if not hits:
+            _report("SETUP", f"{clsname} nicht gefunden")
+        return hits
+
+    sd = win.song_data
+    row = win.db._conn.execute("SELECT id FROM songs ORDER BY id LIMIT 1").fetchone()
+    if row:
+        sd.load_song(win.db.get_by_id(row[0]))
+    else:
+        _report("SETUP", "keine Songs in der DB, Songdaten-Faelle laufen leer")
+    cases = []
+    for ep in find("EveningPlannerWidget")[:1]:
+        cases += [("Abendplaner Regeln", ep._show_rules, True, None),
+                  ("Abendplaner Pause", ep._add_pause, True, None),
+                  ("Abendplaner Genre-Filter", ep._open_genre_dialog, True, None)]
+    for pl in find("PlaylistManagerWidget")[:1]:
+        cases.append(("Playlist Auto-Fill", pl._on_auto_fill, True, None))
+    for rw in find("RulesWidget")[:1]:
+        # OK ohne gedrueckte Taste legt nichts an; Abbrechen reicht hier
+        cases.append(("Rules Tasten-Trigger", rw._on_create_key_trigger, False, None))
+    cases += [("Songdaten Genres", sd._edit_genres, True, None),
+              ("Songdaten Eigenschaften", sd._on_extended_data, True, None)]
+    cases += [(f"Filterleiste {i + 1}", bar._open_custom_filter_dialog, True, None)
+              for i, bar in enumerate(find("SongFilterBar"))]
+    return cases
+
+
 def run_single(args) -> None:
     app, win = _start_app(args)
     _pump(3000)                         # Sequenzen deferred laden lassen
     if args.case == "editor":
         case_editor(app, win, args.rounds)
     else:
-        case_dialogs(app, win, args.rounds)
+        case_dialogs(app, win, args.rounds, args.case)
     print(f"ALLE RUNDEN DURCH, Fehler: {len(ERRORS)}", flush=True)
     sys.stdout.flush()
     os._exit(0)                         # Abbau der App nicht mitmessen
@@ -311,7 +351,7 @@ def run_single(args) -> None:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("case", choices=("editor", "dialogs"))
+    p.add_argument("case", choices=("editor", "dialogs", "widgets"))
     p.add_argument("--db", required=True, help="DB der Testumgebung (wird in die Sandbox kopiert)")
     p.add_argument("--rounds", type=int, default=10, help="Runden je Dialog und Lauf")
     p.add_argument("--runs", type=int, default=3, help="Laeufe als eigene Prozesse")

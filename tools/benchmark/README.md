@@ -219,6 +219,7 @@ für die Läufe und weist darauf hin.
 ```bash
 python tools/benchmark/massentest.py editor  --db "<2_Test>\callers_caddy.db" --runs 5 --rounds 15
 python tools/benchmark/massentest.py dialogs --db "<2_Test>\callers_caddy.db" --runs 3 --rounds 10
+python tools/benchmark/massentest.py widgets --db "<2_Test>\callers_caddy.db" --runs 3 --rounds 9
 ```
 
 - **`editor`:** Sequenz-Editor öffnen, Tag setzen, speichern, Info-Box
@@ -227,6 +228,11 @@ python tools/benchmark/massentest.py dialogs --db "<2_Test>\callers_caddy.db" --
   schließt reihum sofort (~50 ms), nach ~500 ms mit Abbrechen und nach ~500 ms
   mit OK, wo das harmlos ist. Das Diagnose-Center läuft einmal mit gestartetem
   Test F.
+- **`widgets`:** Wie `dialogs`, aber mit Dialogen aus den Widgets (intern#304
+  Teil 2): Abendplaner (Regeln, Pause, Genre-Filter), Playlist Auto-Fill,
+  Rules-Tastentrigger, Songdaten (Genres, Eigenschaften) und die eigenen
+  Filter beider Filterleisten. Die Songdaten-Dialoge laufen mit dem ersten
+  Song der DB. Fehlt ein Widget, steht `SETUP` im Log.
 - **Gezählt:** Abbruch des Prozesses, jede Python-Ausnahme (`sys.excepthook`,
   nach dem Start gesetzt und an den Hook des Crash-Handlers weitergereicht),
   Qt-Meldungen mit „deleted“/„Destroyed“, Hänger (Dialog erscheint nicht).
