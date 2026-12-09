@@ -7,7 +7,7 @@ schnellem Schliessen auftreten: harte Abstuerze (Access Violation), Python-
 Ausnahmen wie "Internal C++ object ... already deleted", Qt-Meldungen wie
 "QThread: Destroyed while thread is still running" und Haenger.
 
-Drei Faelle:
+Vier Faelle:
   editor   Sequenz-Editor: oeffnen, Tag setzen, speichern, Info-Box schliessen,
            Editor schliessen, danach Tag-Filter an/aus (Ablauf aus intern#303).
   dialogs  Dialoge aus main.py ueber ihre echten Handler, reihum geschlossen:
@@ -15,6 +15,9 @@ Drei Faelle:
            harmlos). Diagnose-Center einmal mit laufendem Test F.
   widgets  wie dialogs, aber Dialoge aus den Widgets (Abendplaner, Playlist,
            Rules, Songdaten, Filterleisten); Songdaten mit dem ersten Song.
+  nested   Dialoge in Dialogen und Rueckfragen (Lokation > Einstellungen >
+           Programmwahl, Call-Mapping > Figurenpicker, Genre loeschen ...).
+           Unerwartete Folge-Rueckfragen bricht ein Waechter ab und zaehlt sie.
 
 Ein Absturz beendet den Prozess. Deshalb startet --runs N das Skript N-mal
 als eigenen Prozess und fasst die Ergebnisse zusammen.
@@ -23,6 +26,7 @@ Aufruf (mit demselben Python wie der Dev-Start, siehe run-cc-dev.bat):
     python tools/benchmark/massentest.py editor  --db "<2_Test>\\callers_caddy.db" --runs 5 --rounds 15
     python tools/benchmark/massentest.py dialogs --db "<2_Test>\\callers_caddy.db" --runs 3 --rounds 10
     python tools/benchmark/massentest.py widgets --db "<2_Test>\\callers_caddy.db" --runs 3 --rounds 9
+    python tools/benchmark/massentest.py nested  --db "<2_Test>\\callers_caddy.db" --runs 3 --rounds 9
 
 Gegenprobe gegen einen anderen Code-Stand: Worktree des Stands anlegen und
 --repo auf ihn zeigen lassen (das Skript selbst kann aus diesem Stand laufen).
@@ -337,11 +341,208 @@ def _widget_cases(win):
     return cases
 
 
+def case_nested(app, win, rounds):
+    """Dialoge in Dialogen und Rueckfragen (Nachtest intern#304 nach #234).
+
+    Ein Fall oeffnet den aeusseren Dialog ueber seinen echten Handler, ruft
+    darin die Handler der inneren Dialoge auf und schliesst alles wieder.
+    Loeschen, Optimieren und Verschoenern werden immer abgebrochen. Was sonst
+    modal aufgeht (Folge-Rueckfragen), bricht ein Waechter nach ~300 ms ab:
+    genau dort fiele ein Lesen nach dem with-Block auf.
+    """
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QDialog, QMessageBox
+
+    driven: set[int] = set()            # Dialoge, die gerade gefahren werden
+    seen: dict[int, int] = {}
+    followups: dict[str, int] = {}
+
+    def _close(w, mode):
+        if isinstance(w, QMessageBox):
+            w.done(0)                   # reject() ignoriert Boxen ohne Escape-Knopf
+        elif mode == "ok" and isinstance(w, QDialog):
+            w.accept()
+        else:
+            w.reject()
+
+    def guard():
+        w = app.activeModalWidget()
+        if w is None or w is win or id(w) in driven:
+            seen.clear()
+            return
+        seen[id(w)] = seen.get(id(w), 0) + 1
+        if seen[id(w)] >= 2:            # erst im zweiten Takt: der Treiber greift zuerst
+            key = f"{type(w).__name__} '{w.windowTitle()}'"
+            followups[key] = followups.get(key, 0) + 1
+            try:
+                _close(w, "abbrechen")
+            except RuntimeError as e:
+                _report("AUSNAHME", f"Waechter: {e}")
+    win._massentest_guard = QTimer()    # Referenz halten
+    win._massentest_guard.setInterval(150)
+    win._massentest_guard.timeout.connect(guard)
+    win._massentest_guard.start()
+
+    def open_and(label, call, mode, action=None):
+        """call() oeffnet einen modalen Dialog; action(dlg) laeuft darin
+        (oeffnet ggf. weitere), danach wird er nach mode geschlossen."""
+        before = app.activeModalWidget()
+        state = {"w": None}
+
+        def poll(start):
+            w = app.activeModalWidget()
+            if w is None or w is before or w is win:
+                if time.perf_counter() - start > 8:
+                    _report("HAENGER", f"{label}: Dialog nicht erschienen")
+                    return
+                QTimer.singleShot(20, lambda: poll(start))
+                return
+            driven.add(id(w))
+            state["w"] = w
+            if CURRENT["round"] == 1:
+                print(f"   offen: {label} -> {type(w).__name__}", flush=True)
+
+            def go():
+                if action:
+                    try:
+                        action(w)
+                    except Exception:
+                        _excepthook(*sys.exc_info())
+
+                def close():
+                    try:
+                        _close(w, mode)
+                    except RuntimeError as e:
+                        _report("AUSNAHME", f"beim Schliessen {label}: {e}")
+                QTimer.singleShot(50 if mode == "sofort" else 300, close)
+            QTimer.singleShot(80, go)
+
+        QTimer.singleShot(0, lambda s=time.perf_counter(): poll(s))
+        try:
+            call()
+        except Exception:
+            _excepthook(*sys.exc_info())
+        if state["w"] is not None:
+            driven.discard(id(state["w"]))
+        _pump(250)
+        gc.collect()
+
+    def no_ok(m):
+        return "abbrechen" if m == "ok" else m
+
+    sd = win.song_data
+    row = win.db._conn.execute("SELECT id FROM songs ORDER BY id LIMIT 1").fetchone()
+    if row:
+        sd.load_song(win.db.get_by_id(row[0]))
+    else:
+        _report("SETUP", "keine Songs in der DB, Songdaten-Faelle laufen leer")
+    seq_id = (win.sequences_widget.get_filtered_seq_ids() or [None])[0]
+    win._on_potential_visibility(True)  # Potential-Widget wird sonst erst beim Zeigen gebaut
+    _pump(500)
+
+    def location(m):
+        def inner(d):
+            d.list_widget.setCurrentRow(0)
+            _pump(100)
+            open_and("Lokation>Einstellungen", d._on_settings, "abbrechen",
+                     lambda s: open_and("Lokation>Einstellungen>Programmwahl",
+                                        s._on_pick_program, m))
+            open_and("Lokation>Loeschen", d._on_delete, "abbrechen")
+        open_and("Lokation", win._on_location_button_clicked, "abbrechen", inner)
+
+    def dance_programs(m):
+        def inner(d):
+            open_and("Tanzprogramme>Neu", d._on_add, no_ok(m))
+            d._table.selectRow(0)
+            _pump(100)
+            open_and("Tanzprogramme>Bearbeiten", d._on_edit, m)
+        open_and("Tanzprogramme", win._manage_dance_programs, "abbrechen", inner)
+
+    def genre_delete(m):
+        def inner(d):
+            d._list.setCurrentRow(0)
+            _pump(100)
+            open_and("Genres>Loeschen", d._delete_genre, no_ok(m))
+        open_and("Genre-Manager", win._manage_genres, "abbrechen", inner)
+
+    def call_mapping(m):
+        def inner(d):
+            t = d._table
+            if t.rowCount():
+                t.selectRow(0)
+                _pump(100)
+                open_and("Call-Mapping>Figurenpicker",
+                         lambda: d._open_figures_picker(t.model().index(0, 2)), no_ok(m))
+            open_and("Call-Mapping>Optimieren", d._on_optimize, "abbrechen")
+        open_and("Call-Mapping", win._open_call_mapping, "abbrechen", inner)
+
+    def seq_editor(m):
+        def inner(d):
+            open_and("Editor>Zeile Doppelklick",
+                     lambda: d._handle_line_dblclick("Swing Thru"), no_ok(m))
+            open_and("Editor>Vorschlaege bestaetigen",
+                     lambda: d._confirm_suggested_sets([("Swing Thru", [])]), "abbrechen")
+        if seq_id is None:
+            _report("SETUP", "keine Sequenz, Editor-Fall laeuft leer")
+            return
+        open_and("Sequenz-Editor", lambda: win._on_sequence_editor(seq_id),
+                 "abbrechen", inner)
+
+    def song_data(m):
+        def inner(d):
+            open_and("Eigenschaften>Variante Musik", lambda: d._add_variant("music"), no_ok(m))
+            open_and("Eigenschaften>Variante Text", lambda: d._add_variant("lyric"), no_ok(m))
+        open_and("Songdaten Eigenschaften", sd._on_extended_data, "abbrechen", inner)
+        open_and("Songdaten Feedback", sd._on_feedback, no_ok(m))
+        open_and("Songdaten Song loeschen", sd._on_delete_song, "abbrechen")
+
+    def questions(m):
+        from notes_widget import _NoteEditDialog
+        lw = win.lyrics_widget
+        open_and("Lyrics Dynamik-Frage", lw._ask_dynamic_mode_first_time, "abbrechen")
+        open_and("Lyrics Sync-Frage", lw._ask_sync_method, "abbrechen")
+        if win.evening_planner is not None:
+            open_and("Abendplaner Export-Frage",
+                     lambda: win.evening_planner._ask_export_mode(2, 3), "abbrechen")
+        pw = win.potential_widget
+        if pw is not None:
+            open_and("Potential Meta-Prompt", pw._on_meta_prompt, no_ok(m))
+            open_and("Potential Verschoenern", pw._on_beautify_clicked, "abbrechen")
+        open_and("Notiz bearbeiten", lambda: _NoteEditDialog.edit(win, "Test", {}), m)
+        open_and("Pilot-Square Taenzer",
+                 lambda: win.pilot_square_widget.edit_dancer(1, True, win), no_ok(m))
+
+    cases = [("Lokation verschachtelt", location),
+             ("Tanzprogramme verschachtelt", dance_programs),
+             ("Genre loeschen", genre_delete),
+             ("Call-Mapping verschachtelt", call_mapping),
+             ("Sequenz-Editor Rueckfragen", seq_editor),
+             ("Songdaten verschachtelt", song_data),
+             ("Weitere Rueckfragen", questions)]
+    modes = ("sofort", "abbrechen", "ok")
+    for name, fn in cases:
+        for rnd in range(1, rounds + 1):
+            mode = modes[(rnd - 1) % 3]
+            CURRENT.update(case=name, round=rnd, mode=mode)
+            print(f">> {name} R{rnd} {mode}", flush=True)
+            try:
+                fn(mode)
+            except Exception:
+                _excepthook(*sys.exc_info())
+            _pump(300)
+
+    print("Folge-Rueckfragen (vom Waechter abgebrochen):", flush=True)
+    for key, n in sorted(followups.items()):
+        print(f"   {n}x {key}", flush=True)
+
+
 def run_single(args) -> None:
     app, win = _start_app(args)
     _pump(3000)                         # Sequenzen deferred laden lassen
     if args.case == "editor":
         case_editor(app, win, args.rounds)
+    elif args.case == "nested":
+        case_nested(app, win, args.rounds)
     else:
         case_dialogs(app, win, args.rounds, args.case)
     print(f"ALLE RUNDEN DURCH, Fehler: {len(ERRORS)}", flush=True)
@@ -351,7 +552,7 @@ def run_single(args) -> None:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("case", choices=("editor", "dialogs", "widgets"))
+    p.add_argument("case", choices=("editor", "dialogs", "widgets", "nested"))
     p.add_argument("--db", required=True, help="DB der Testumgebung (wird in die Sandbox kopiert)")
     p.add_argument("--rounds", type=int, default=10, help="Runden je Dialog und Lauf")
     p.add_argument("--runs", type=int, default=3, help="Laeufe als eigene Prozesse")
