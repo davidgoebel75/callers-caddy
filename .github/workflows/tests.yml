@@ -33,10 +33,13 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+          # Wheels (PySide6, numpy ...) nicht bei jedem Lauf neu laden.
+          # Der Schluessel haengt an requirements.txt.
+          cache: pip
+          cache-dependency-path: installer/requirements.txt
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
           pip install -r installer/requirements.txt
           pip install pytest pyflakes
 
