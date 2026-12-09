@@ -195,6 +195,33 @@ def test_filterspalte_zuklappen_bleibt_gemerkt(widget, keep, db, settings):
     assert w2._filter_panel.isVisible()
 
 
+@pytest.mark.parametrize("start, gemerkt, offen", [
+    ("open", False, True),      # intern#299: fester Startzustand siegt
+    ("closed", True, False),
+    ("last", False, False),     # wie bisher: der gemerkte Zustand
+    (None, False, False),       # ohne Eintrag: wie bisher
+])
+def test_startzustand_der_filterspalte(keep, db, settings, start, gemerkt, offen):
+    from sequences_widget import SequencesWidget
+
+    settings.setValue("sequences/filter_panel_open", gemerkt)
+    if start is not None:
+        settings.setValue("sequences/filter_panel_start", start)
+    w = keep(SequencesWidget(db, settings=settings))
+    assert w.filter_panel_open() is offen
+
+
+def test_fester_startzustand_merkt_auf_und_zuklappen_trotzdem(keep, db, settings):
+    from sequences_widget import SequencesWidget
+
+    settings.setValue("sequences/filter_panel_start", "closed")
+    w = keep(SequencesWidget(db, settings=settings))
+    w.show()
+    w._btn_panel_expand.click()
+    assert w.filter_panel_open()
+    assert settings.value("sequences/filter_panel_open", type=bool) is True
+
+
 def test_anzahl_aktiver_filter_in_kopf_und_leiste(widget):
     widget.rule_set_difficulty("Easy")
     _pick(widget, "Swing Thru")

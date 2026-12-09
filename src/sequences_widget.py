@@ -1456,11 +1456,16 @@ class SequencesWidget(QWidget):
         self._update_selection_actions()
 
         # Filterspalte: Zustand aus der INI (intern#186, Live-Nutzung neben den
-        # Lyrics: einmal zuklappen, bleibt zu).
+        # Lyrics: einmal zuklappen, bleibt zu). intern#299: Ein fester
+        # Startzustand geht dem gemerkten vor.
         self._panel_open = True
         if self._settings is not None:
-            self._panel_open = bool(ini_keys.get(
-                self._settings, ini_keys.SEQ_FILTER_PANEL_OPEN, type=bool))
+            start = ini_keys.get(self._settings, ini_keys.SEQ_FILTER_PANEL_START)
+            if start in ("open", "closed"):
+                self._panel_open = start == "open"
+            else:
+                self._panel_open = bool(ini_keys.get(
+                    self._settings, ini_keys.SEQ_FILTER_PANEL_OPEN, type=bool))
         self._place_filter_panel()
 
         # Default-Eintraege fuer Dropdowns
