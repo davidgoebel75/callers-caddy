@@ -18,10 +18,11 @@ from PySide6.QtWidgets import (
     QTextBrowser, QTextEdit, QPlainTextEdit, QListWidget, QListWidgetItem,
     QDialogButtonBox, QToolButton, QScrollArea, QRadioButton, QButtonGroup,
 )
-from PySide6.QtCore import Qt, QTimer, QEvent, QObject
+from PySide6.QtCore import Qt, QTimer, QEvent, QObject, QByteArray
 from PySide6.QtGui import (
     QIcon, QColor, QSyntaxHighlighter, QTextCharFormat,
     QAction, QActionGroup, QFont, QFontMetrics, QKeySequence, QShortcut,
+    QPainter, QPixmap,
 )
 
 from song_db import SongDatabase
@@ -1148,9 +1149,24 @@ class SequencesWidget(QWidget):
     # ueber die Liste statt daneben (11-Zoll-Convertible, Dock schmal).
     _PANEL_WIDTH = 270
     _OVERLAY_BELOW = 560
-    # Review #224: ausblendbare Listenspalten {Spalte: (INI-Name, Textschluessel)};
-    # "Sequenz" bleibt immer sichtbar.
-    _OPTIONAL_COLUMNS = {2: ("type", "header_type"), 3: ("difficulty", "header_difficulty")}
+    # intern#300: Listenspalten, Index = logische Spalte: (Name, Textschluessel,
+    # Sortierung aus SequencesMixin._SEQ_SORT oder None). "Sequenz" bleibt immer
+    # sichtbar; Reihenfolge per Ziehen, alles in sequences/header_state.
+    _COLUMNS = (
+        ("sequence", "header_sequence", "id"),
+        ("program", "header_program", "figure"),
+        ("type", "header_type", "type"),
+        ("difficulty", "header_difficulty", "difficulty"),
+        ("figure", "header_highest_figure", "figure"),
+        ("calls", "header_call_count", "calls"),
+        ("tags", "header_tags", "tags"),
+        # Beats je Zeile in Python gerechnet: nicht sortierbar (intern#300)
+        ("beats", "header_beats", None),
+    )
+    _COL_BEATS = 7
+    _HIDDEN_AT_START = {"program", "figure", "calls", "tags", "beats"}
+    _ROLE_CALLS = Qt.UserRole + 2      # Spalte 0: Call-Texte (fuer die Beats)
+    _BEATS_CHUNK = 10                  # Zeilen je Schritt: ~2 ms, Audio-Regel
 
     def _build_ui(self):
         layout = QVBoxLayout(self)
@@ -1165,6 +1181,7 @@ class SequencesWidget(QWidget):
         # Enthaelt: gewaehlte Figuren in Wahl-Reihenfolge {entity_id: name}
         self._contains = {}
         self._sort = ("id", False)      # Kopfzeile: (Spalte, absteigend)
+        self._sort_col = 0
         self._known_types = []
         self._difficulty_order = []
         self._tag_order = []
@@ -1318,40 +1335,35 @@ class SequencesWidget(QWidget):
 
         # --- Tabelle ---
         self._table = QTableWidget()
-        self._table.setColumnCount(4)
-        self._table.setHorizontalHeaderLabels([
-            _t("header_sequence"), _t("header_level"),
-            _t("header_type"), _t("header_difficulty")
-        ])
+        self._table.setColumnCount(len(self._COLUMNS))
+        self._table.setHorizontalHeaderLabels([_t(text) for _n, text, _s in self._COLUMNS])
         self._table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self._table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self._table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         header = self._table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.Stretch)
-        # Typ-Namen sind lang ("Singer (Corner progression)"): feste, ziehbare
-        # Breite, die Sequenz behaelt den Rest.
-        header.setSectionResizeMode(2, QHeaderView.Interactive)
-        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        self._table.setColumnWidth(2, 140)
+        header.setSectionsMovable(True)       # intern#300: Reihenfolge per Ziehen
+        self._beats_todo = []                  # intern#300: Zeilen ohne Beats
+        self._beat_table = None
+        self._light_icons = {}
+        if not self._restore_header():
+            self._reset_columns(save=False)
         # intern#186: Klick auf die Kopfzeile sortiert (in der Abfrage, die Liste
         # laedt nach). Sequenz = Reihenfolge des Imports.
         header.setSectionsClickable(True)
         header.setSortIndicatorShown(True)
         header.setSortIndicator(0, Qt.AscendingOrder)
         header.sectionClicked.connect(self._on_header_clicked)
-        # Review #224: Rechtsklick auf die Kopfzeile blendet Typ/Schwierigkeit aus
+        header.sectionMoved.connect(lambda *_a: self._save_header())
+        header.sectionResized.connect(lambda *_a: self._save_header())
+        # Review #224 / intern#300: Rechtsklick auf die Kopfzeile = Spaltenliste
         header.setContextMenuPolicy(Qt.CustomContextMenu)
         header.customContextMenuRequested.connect(self._on_header_menu)
-        hidden = (ini_keys.get(self._settings, ini_keys.SEQ_HIDDEN_COLUMNS)
-                  if self._settings is not None else "")
-        for col, (key, _label) in self._OPTIONAL_COLUMNS.items():
-            self._table.setColumnHidden(col, key in str(hidden).split(","))
         # BL-166: STRG + Mausrad zoomt (intern#186: einziger Zoom-Weg)
         install_ctrl_wheel_zoom(self._table, self._on_zoom_in, self._on_zoom_out)
         zoom_reset = QShortcut(QKeySequence("Ctrl+0"), self._table)
         zoom_reset.setContext(Qt.WidgetWithChildrenShortcut)
         zoom_reset.activated.connect(lambda: self.set_zoom(100))
-        self._table.setColumnHidden(1, True)   # Level: nur intern
         self._table.verticalHeader().setVisible(False)
         self._table.verticalScrollBar().valueChanged.connect(self._on_scroll)
         self._table.cellClicked.connect(self._on_cell_clicked)
@@ -1501,13 +1513,20 @@ class SequencesWidget(QWidget):
         panel.addWidget(value_list)
 
     def _header_menu(self) -> QMenu:
-        """Rechtsklick auf die Kopfzeile: Typ und Schwierigkeit ein/aus."""
+        """Rechtsklick auf die Kopfzeile: Spalten ein/aus in der gezeigten
+        Reihenfolge, darunter "Spalten zuruecksetzen" (intern#300)."""
         menu = QMenu(self)
-        for col, (_key, label) in self._OPTIONAL_COLUMNS.items():
-            action = menu.addAction(_t(label))
+        header = self._table.horizontalHeader()
+        for visual in range(header.count()):
+            col = header.logicalIndex(visual)
+            if col == 0:
+                continue
+            action = menu.addAction(_t(self._COLUMNS[col][1]))
             action.setCheckable(True)
             action.setChecked(not self._table.isColumnHidden(col))
             action.toggled.connect(lambda on, c=col: self.set_column_visible(c, on))
+        menu.addSeparator()
+        menu.addAction(_t("seq_columns_reset"), self._reset_columns)
         return menu
 
     def _on_header_menu(self, pos):
@@ -1516,12 +1535,47 @@ class SequencesWidget(QWidget):
         menu.deleteLater()
 
     def set_column_visible(self, col: int, on: bool):
-        """Blendet eine der _OPTIONAL_COLUMNS ein/aus; bleibt in der INI."""
+        """Blendet eine Spalte ausser "Sequenz" ein/aus; bleibt in der INI."""
+        if col == 0:
+            return
         self._table.setColumnHidden(col, not on)
+        self._save_header()
+        if col == self._COL_BEATS and on:
+            self._queue_beats(0, self._table.rowCount())
+
+    def _restore_header(self) -> bool:
+        """intern#300: Kopfzeile aus der INI; False = Ausgangszustand noetig."""
+        if self._settings is None:
+            return False
+        state = ini_keys.get(self._settings, ini_keys.SEQ_HEADER_STATE)
+        return bool(state) and self._table.horizontalHeader().restoreState(
+            QByteArray.fromBase64(str(state).encode()))
+
+    def _save_header(self):
         if self._settings is not None:
-            hidden = [key for c, (key, _l) in self._OPTIONAL_COLUMNS.items()
-                      if self._table.isColumnHidden(c)]
-            self._settings.setValue(ini_keys.SEQ_HIDDEN_COLUMNS, ",".join(hidden))
+            state = self._table.horizontalHeader().saveState().toBase64()
+            self._settings.setValue(ini_keys.SEQ_HEADER_STATE, bytes(state).decode())
+
+    def _reset_columns(self, save=True):
+        """Ausgangszustand: Sequenz, Typ, Schwierigkeit in dieser Reihenfolge.
+        Ohne header_state gilt einmal noch das alte hidden_columns (Review #224)."""
+        header = self._table.horizontalHeader()
+        hidden = set(self._HIDDEN_AT_START)
+        if not save and self._settings is not None:
+            old = ini_keys.get(self._settings, ini_keys.SEQ_HIDDEN_COLUMNS)
+            hidden |= {k for k in str(old).split(",") if k}
+        for col, (name, _t_key, _s) in enumerate(self._COLUMNS):
+            header.moveSection(header.visualIndex(col), col)
+            self._table.setColumnHidden(col, col != 0 and name in hidden)
+        for col in range(1, len(self._COLUMNS)):
+            header.setSectionResizeMode(col, QHeaderView.Interactive)
+        # Typ-Namen sind lang ("Singer (Corner progression)"): feste, ziehbare
+        # Breite, die Sequenz behaelt den Rest.
+        for col, width in ((1, 90), (2, 140), (3, 80), (4, 160), (5, 60), (6, 120),
+                           (7, 80)):
+            self._table.setColumnWidth(col, width)
+        if save:
+            self._save_header()
 
     def _clear_value_list(self, value_list):
         if value_list.selected():
@@ -2085,22 +2139,25 @@ class SequencesWidget(QWidget):
 
     # ---- Sortierung (intern#186) ----
 
-    _SORT_COLUMNS = {0: "id", 2: "type", 3: "difficulty"}
-
     def _on_header_clicked(self, col):
-        sort = self._SORT_COLUMNS.get(col)
+        sort = self._COLUMNS[col][2]
         if sort is None:
+            # Beats: Kein Pfeil, die Sortierung bleibt (Qt setzt ihn beim Klick um)
+            self._set_sort(*self._sort, col=self._sort_col)
             return
         desc = self._sort == (sort, False) and sort != "id"
-        self._set_sort(sort, desc)
+        self._set_sort(sort, desc, col)
         self._loaded_count = 0
         self._load_sequences(reset=True)
         if self.on_filter_changed_detail:
             self.on_filter_changed_detail()
 
-    def _set_sort(self, sort, desc):
+    def _set_sort(self, sort, desc, col=None):
+        """col: geklickte Spalte; Programm und Hoechste Figur sortieren gleich."""
         self._sort = (sort, desc)
-        col = next(c for c, s in self._SORT_COLUMNS.items() if s == sort)
+        if col is None:
+            col = next(c for c, (_n, _t_key, s) in enumerate(self._COLUMNS) if s == sort)
+        self._sort_col = col
         self._table.horizontalHeader().setSortIndicator(
             col, Qt.DescendingOrder if desc else Qt.AscendingOrder)
 
@@ -2169,6 +2226,8 @@ class SequencesWidget(QWidget):
                         f"(offset={self._loaded_count})", _pt)
 
         if reset:
+            self._beats_todo.clear()
+            self._beat_table = None          # Timing-Tabelle frisch lesen
             self._table.setUpdatesEnabled(False)
             self._table.setRowCount(0)
             self._table.setRowCount(len(rows))
@@ -2180,6 +2239,7 @@ class SequencesWidget(QWidget):
             self._table.setRowCount(old_count + len(rows))
             self._fill_rows(old_count, rows)
             self._table.setUpdatesEnabled(True)
+        self._queue_beats(self._table.rowCount() - len(rows), self._table.rowCount())
 
         _pt = perf_split("SeqFilter._load: fill_table", _pt)
         self._loaded_count += len(rows)
@@ -2188,8 +2248,8 @@ class SequencesWidget(QWidget):
         self._loading = False
 
     def _fill_rows(self, start_idx: int, rows: list):
-        """Fuellt Tabellenzeilen ab start_idx."""
-        from sequence_mapper import get_program_label
+        """Fuellt Tabellenzeilen ab start_idx (Beats spaeter, _queue_beats)."""
+        from sequence_mapper import get_figure_label, get_program_label
         # intern#119: Sequenzen mit Call-Texten ohne Zuordnung rot (Skin-Farbe),
         # Rechtsklick oeffnet das Call-Mapping. Einmal je Block statt je Zeile.
         unmapped_fg = QColor(self._skin_mgr.color("warning", "#ef4444")
@@ -2218,20 +2278,70 @@ class SequencesWidget(QWidget):
                 tip = f"{unmapped_tip}\n\n{tip}"
                 item_seq.setData(self._ROLE_UNMAPPED, True)
             item_seq.setToolTip(tip)
+            item_seq.setData(self._ROLE_CALLS, tuple(call_texts))
             self._table.setItem(table_idx, 0, item_seq)
 
-            # Level-Spalte
+            # Programm der hoechsten Figur
             if max_to is not None:
                 level = get_program_label(max_to)
             else:
                 level = row[16] or "?"  # level_original als Fallback
-            self._table.setItem(table_idx, 1, QTableWidgetItem(level))
+            texts = (level, seq_type or "", difficulty or "",
+                     get_figure_label(max_to, row[20]), str(row[21]), row[22] or "", "")
+            for col, text in enumerate(texts, 1):
+                self._table.setItem(table_idx, col, QTableWidgetItem(text))
 
-            # Type-Spalte
-            self._table.setItem(table_idx, 2, QTableWidgetItem(seq_type or ""))
+    # ---- Beats-Spalte (intern#300) ----
 
-            # Difficulty-Spalte
-            self._table.setItem(table_idx, 3, QTableWidgetItem(difficulty or ""))
+    def _queue_beats(self, start: int, end: int):
+        """Beats der Zeilen start..end rechnen, nur bei sichtbarer Spalte. In
+        Portionen per singleShot: ~0,2 ms je Zeile reines Python, 50 am Stueck
+        laegen ueber der 5-ms-Grenze der Audio-Regel."""
+        if self._table.isColumnHidden(self._COL_BEATS) or start >= end:
+            return
+        if not self._beats_todo:
+            QTimer.singleShot(0, self, self._beats_step)
+        self._beats_todo.extend(range(start, end))
+
+    def _beats_step(self):
+        if self._table.isColumnHidden(self._COL_BEATS):
+            self._beats_todo.clear()
+        rows = self._beats_todo[:self._BEATS_CHUNK]
+        del self._beats_todo[:self._BEATS_CHUNK]
+        if not rows:
+            return
+        _t0 = perf_start()
+        if self._beat_table is None:
+            self._beat_table = beat_calc.BeatTable(self.db.get_call_timing_rows())
+        calls = {r: self._table.item(r, 0).data(self._ROLE_CALLS) or ()
+                 for r in rows if self._table.item(r, 0)}
+        figures = self.db.get_call_figures(tuple({t for c in calls.values() for t in c}))
+        for r, texts in calls.items():
+            info = beat_seq.sequence_info(self._beat_table, texts, figures,
+                                          self._table.item(r, 2).text())
+            item = self._table.item(r, self._COL_BEATS)
+            item.setText(beat_calc.fmt(info.total) if any(info.lines) else "")
+            if info.light:
+                item.setIcon(self._light_icon(info.light))
+        perf_log(f"SeqFilter._beats_step ({len(rows)} Zeilen)", _t0)
+        if self._beats_todo:
+            QTimer.singleShot(0, self, self._beats_step)
+
+    def _light_icon(self, light) -> QIcon:
+        """Ampelpunkt wie in der Kopfzeile des Sequenz-Details."""
+        if light not in self._light_icons:
+            key, fallback = _LIGHT_COLORS[light]
+            pix = QPixmap(10, 10)
+            pix.fill(Qt.transparent)
+            painter = QPainter(pix)
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(self._skin_mgr.color(key, fallback)
+                                    if self._skin_mgr and key else fallback))
+            painter.drawEllipse(0, 0, 10, 10)
+            painter.end()
+            self._light_icons[light] = QIcon(pix)
+        return self._light_icons[light]
 
     def _update_status(self):
         """Aktualisiert die Statuszeile."""

@@ -857,11 +857,25 @@ class SequencesMixin:
 
     # intern#186: Sortierung der Liste (Kopfzeile). Feste Liste, nie Nutzertext
     # ins SQL. Schwierigkeit in der Reihenfolge Easy, Medium, Hard, Rest danach.
+    # intern#300: Spalten Hoechste Figur (bei gleicher Teaching-Order die
+    # alphabetisch erste) und Anzahl Calls. Endmarken wie "(Zero Line)" zaehlen
+    # mit: sie auszunehmen kostete beim Sortieren 20-50 ms je Block, so nur der
+    # Index (Entscheidung Thomas, intern#300).
+    _FIGURE_SQL = ("(SELECT canonical_name FROM teaching_order_calls t "
+                   "WHERE t.teaching_order = sequences.max_teaching_order "
+                   "ORDER BY canonical_name LIMIT 1)")
+    _CALLS_SQL = ("(SELECT COUNT(*) FROM sequence_calls c "
+                  "WHERE c.sequence_id = sequences.id)")
+
     _SEQ_SORT = {
         "id": (),
         "type": ("type COLLATE NOCASE",),
         "difficulty": ("CASE difficulty WHEN 'Easy' THEN 0 WHEN 'Medium' THEN 1 "
                        "WHEN 'Hard' THEN 2 ELSE 3 END", "difficulty COLLATE NOCASE"),
+        # Ohne Zuordnung / ohne Tags aufsteigend zuletzt
+        "figure": ("max_teaching_order IS NULL", "max_teaching_order"),
+        "calls": (_CALLS_SQL,),
+        "tags": ("tags = ''", "tags COLLATE NOCASE"),
     }
 
     def _seq_order_by(self, sort, descending) -> str:
@@ -881,20 +895,30 @@ class SequencesMixin:
         sort/descending: Spalte aus _SEQ_SORT (intern#186).
 
         Returns:
-            [(id, field_1..15, level_original, max_teaching_order, type, difficulty), ...]
-            Indizes: 0=id, 1-15=fields, 16=level_original, 17=max_to, 18=type, 19=difficulty
+            [(id, field_1..15, level_original, max_teaching_order, type, difficulty,
+              figure, calls, tags), ...]
+            Indizes: 0=id, 1-15=fields, 16=level_original, 17=max_to, 18=type, 19=difficulty,
+            20=hoechste Figur (None ohne Zuordnung), 21=Anzahl Calls, 22=tags (intern#300)
         """
         where_sql, params = self._build_sequence_where(**filters)
-        sql = f"""SELECT id, field_1, field_2, field_3, field_4, field_5,
-                         field_6, field_7, field_8, field_9, field_10,
-                         field_11, field_12, field_13, field_14, field_15,
-                         level_original, max_teaching_order,
-                         type, difficulty
-                  FROM sequences {where_sql}
-                  ORDER BY {self._seq_order_by(sort, descending)} LIMIT ? OFFSET ?"""
-        params.extend([limit, offset])
-        cur = self._conn.execute(sql, params)
-        return cur.fetchall()
+        # Erst die Seite (nur IDs), dann deren Zeilen: Figur und Anzahl Calls
+        # nur fuer diese, sonst rechnet SQLite sie beim Sortieren fuer alle.
+        ids = [r[0] for r in self._conn.execute(
+            f"SELECT id FROM sequences {where_sql} "
+            f"ORDER BY {self._seq_order_by(sort, descending)} LIMIT ? OFFSET ?",
+            [*params, limit, offset])]
+        if not ids:
+            return []
+        rows = self._conn.execute(
+            f"""SELECT id, field_1, field_2, field_3, field_4, field_5,
+                       field_6, field_7, field_8, field_9, field_10,
+                       field_11, field_12, field_13, field_14, field_15,
+                       level_original, max_teaching_order,
+                       type, difficulty,
+                       {self._FIGURE_SQL}, {self._CALLS_SQL}, tags
+                FROM sequences WHERE id IN ({','.join('?' * len(ids))})""", ids)
+        by_id = {r[0]: r for r in rows}
+        return [by_id[i] for i in ids]
 
     def get_filtered_count(self, **filters) -> int:
         """Gibt die Anzahl gefilterter Sequenzen zurueck."""
