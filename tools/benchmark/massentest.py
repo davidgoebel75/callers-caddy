@@ -59,6 +59,9 @@ def run_series(args) -> int:
     if env.pop("QT_QPA_PLATFORM", None):
         print(f"Hinweis: QT_QPA_PLATFORM={os.environ['QT_QPA_PLATFORM']} wird fuer "
               "die Laeufe entfernt, sie laufen mit der echten Plattform.", flush=True)
+    # Log ist eine Datei: ohne das schreibt Python cp1252, und ein Pfeil
+    # (U+2192) in einem print der App bricht den Lauf ab (Playlist Auto-Fill).
+    env["PYTHONIOENCODING"] = "utf-8"
 
     aborted, with_errors = 0, 0
     for run in range(1, args.runs + 1):
@@ -120,6 +123,9 @@ def _start_app(args):
     app, win, _ = rb.boot(sandbox, False)
     # Der Modal-Waechter des Benchmarks schloesse den Ziel-Dialog selbst
     win._bench_modal_guard.stop()
+    # Die Lokations-Rueckfrage beim Start kaeme, bevor der eigene Waechter
+    # laeuft, und blockierte den Lauf je nach Wochentag und Uhrzeit.
+    win._auto_detect_location_on_startup = lambda: None
 
     # Hook erst NACH boot(): import main ruft crash_handler.setup(), das
     # sys.excepthook ueberschreibt. Der vorhandene Hook wird weitergereicht,
