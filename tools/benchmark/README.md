@@ -220,6 +220,7 @@ für die Läufe und weist darauf hin.
 python tools/benchmark/massentest.py editor  --db "<2_Test>\callers_caddy.db" --runs 5 --rounds 15
 python tools/benchmark/massentest.py dialogs --db "<2_Test>\callers_caddy.db" --runs 3 --rounds 10
 python tools/benchmark/massentest.py widgets --db "<2_Test>\callers_caddy.db" --runs 3 --rounds 9
+python tools/benchmark/massentest.py nested  --db "<2_Test>\callers_caddy.db" --runs 3 --rounds 9
 ```
 
 - **`editor`:** Sequenz-Editor öffnen, Tag setzen, speichern, Info-Box
@@ -233,6 +234,16 @@ python tools/benchmark/massentest.py widgets --db "<2_Test>\callers_caddy.db" --
   Rules-Tastentrigger, Songdaten (Genres, Eigenschaften) und die eigenen
   Filter beider Filterleisten. Die Songdaten-Dialoge laufen mit dem ersten
   Song der DB. Fehlt ein Widget, steht `SETUP` im Log.
+- **`nested`:** Dialoge in Dialogen und Rückfragen (Nachtest intern#304 nach
+  #234), 27 Dialoge: Lokation → Einstellungen → Programmwahl und Löschen,
+  Tanzprogramm-Manager → Neu/Bearbeiten, Genre löschen, Call-Mapping →
+  Figurenpicker/Optimieren, Sequenz-Editor → Zeilen-Doppelklick und
+  Vorschlags-Rückfrage, Songdaten → Eigenschaften → Variante, Feedback, Song
+  löschen, dazu einzelne Rückfragen aus Lyrics, Abendplaner, Potential, Notizen
+  und Pilot Square. Löschen, Optimieren und Verschönern werden immer
+  abgebrochen. Was sonst modal aufgeht, bricht ein Wächter nach ~300 ms ab und
+  listet es am Ende unter „Folge-Rueckfragen“; dort fiele ein Lesen nach dem
+  `with`-Block auf.
 - **Gezählt:** Abbruch des Prozesses, jede Python-Ausnahme (`sys.excepthook`,
   nach dem Start gesetzt und an den Hook des Crash-Handlers weitergereicht),
   Qt-Meldungen mit „deleted“/„Destroyed“, Hänger (Dialog erscheint nicht).
@@ -247,7 +258,8 @@ python tools/benchmark/massentest.py widgets --db "<2_Test>\callers_caddy.db" --
   „(Abbau, zaehlt nicht)“.
 - **Nicht abgedeckt:** Wege mit echter Dateiauswahl (Datei-Dialoge liefern
   hier „abgebrochen“), ZIP-Vorschau, Feedback-Dialog nach einem Song, Dialoge
-  beim Beenden.
+  beim Beenden, Beat-Snap (braucht geladenes Audio), Update-Dialog, Migration,
+  Class Designer.
 - **Gegenprobe:** Den Vergleichsstand als Worktree anlegen
   (`git worktree add --detach <ordner> <commit>`) und mit `--repo <ordner>`
   dessen `src/` testen. Relative Pfade sind erlaubt; fehlt `src/main.py`, bricht
