@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QThread, Signal, QSettings
 
 from i18n import _t, set_language, get_language
+from ui_helpers import owned_dialog
 from qt_translation import install_qt_translation
 from migration.mdb_reader import MdbReader
 from migration.sqview_reader import SqViewReader
@@ -2164,16 +2165,16 @@ class MigrationWindow(QWidget):
 
         Returns (copy_mode: bool, music_root: str) oder None bei Abbruch.
         """
-        dlg = QMessageBox(self)
-        dlg.setWindowTitle(_t("mig_copy_title"))
-        dlg.setText(_t("mig_copy_text"))
-        dlg.setIcon(QMessageBox.Question)
-        btn_copy = dlg.addButton(_t("mig_copy_btn_copy"), QMessageBox.ActionRole)
-        btn_link = dlg.addButton(_t("mig_copy_btn_link"), QMessageBox.ActionRole)
-        dlg.addButton(QMessageBox.Cancel)
-        dlg.setDefaultButton(btn_copy)
-        dlg.exec()
-        clicked = dlg.clickedButton()
+        with owned_dialog(QMessageBox(self)) as dlg:
+            dlg.setWindowTitle(_t("mig_copy_title"))
+            dlg.setText(_t("mig_copy_text"))
+            dlg.setIcon(QMessageBox.Question)
+            btn_copy = dlg.addButton(_t("mig_copy_btn_copy"), QMessageBox.ActionRole)
+            btn_link = dlg.addButton(_t("mig_copy_btn_link"), QMessageBox.ActionRole)
+            dlg.addButton(QMessageBox.Cancel)
+            dlg.setDefaultButton(btn_copy)
+            dlg.exec()
+            clicked = dlg.clickedButton()
         if clicked == btn_copy:
             copy_mode = True
         elif clicked == btn_link:

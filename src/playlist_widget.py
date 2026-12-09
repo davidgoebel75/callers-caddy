@@ -31,6 +31,7 @@ import song_types
 from caddy.songs import recommendation
 from song_types import PlayMode
 from ui_helpers import (
+    owned_dialog,
     _make_icon, _style_date_cell, _WrapButtonBar,
     _SVG_AUTOFILL, calc_auto_loop, show_loop_count_dialog,
 )
@@ -1523,8 +1524,9 @@ class PlaylistManagerWidget(QWidget):
         btn_row.addWidget(btn_cancel)
         layout.addLayout(btn_row)
 
-        if dlg.exec() != QDialog.Accepted:
-            return
+        with owned_dialog(dlg):
+            if dlg.exec() != QDialog.Accepted:
+                return
 
         n = spin_tipps.value()
         strategy = combo_strategy.currentData()

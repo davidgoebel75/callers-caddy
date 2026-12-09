@@ -52,6 +52,9 @@ def picker_double(monkeypatch):
         def setWindowTitle(self, title):
             pass
 
+        def deleteLater(self):               # intern#304: owned_dialog raeumt ab
+            pass
+
         def exec(self):
             return antwort["ergebnis"]
 

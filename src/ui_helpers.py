@@ -426,23 +426,24 @@ def show_loop_count_dialog(parent, song, paths, default_minutes=7.0,
     btn_box.addWidget(btn_cancel)
     dlg_layout.addLayout(btn_box)
 
-    if dlg.exec() == QDialog.Accepted:
-        target_min = spin_minutes.value()
-        checked_id = radio_group.checkedId()
-        if checked_id == 4:
-            return (0, 0, target_min, PlayMode.ONCE)
-        if checked_id == 2:
-            return (0, 0, target_min, PlayMode.LOOP)  # Endlos
-        desired = target_min * 60.0
-        options = calc_loop_count(desired, loop_in, loop_out, song_duration)
-        if checked_id == 3:
-            cut = _best_cut(desired, options)
-            if cut is not None:
-                return (cut[0], cut[1], target_min, PlayMode.LOOP)   # (loop_count, cut_abs_beats, min, play_mode)
-        if checked_id == 0 and len(options) >= 1:
-            return (options[0][0], 0, target_min, PlayMode.LOOP)
-        elif checked_id == 1 and len(options) >= 2:
-            return (options[1][0], 0, target_min, PlayMode.LOOP)
+    with owned_dialog(dlg):
+        if dlg.exec() == QDialog.Accepted:
+            target_min = spin_minutes.value()
+            checked_id = radio_group.checkedId()
+            if checked_id == 4:
+                return (0, 0, target_min, PlayMode.ONCE)
+            if checked_id == 2:
+                return (0, 0, target_min, PlayMode.LOOP)  # Endlos
+            desired = target_min * 60.0
+            options = calc_loop_count(desired, loop_in, loop_out, song_duration)
+            if checked_id == 3:
+                cut = _best_cut(desired, options)
+                if cut is not None:
+                    return (cut[0], cut[1], target_min, PlayMode.LOOP)   # (loop_count, cut_abs_beats, min, play_mode)
+            if checked_id == 0 and len(options) >= 1:
+                return (options[0][0], 0, target_min, PlayMode.LOOP)
+            elif checked_id == 1 and len(options) >= 2:
+                return (options[1][0], 0, target_min, PlayMode.LOOP)
     return None
 
 

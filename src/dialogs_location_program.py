@@ -16,7 +16,7 @@ from PySide6.QtCore import Qt, QTime
 from song_db import SongDatabase, Location
 from i18n import _t
 import program_selection
-from ui_helpers import _make_icon, _SVG_REMOVE_X
+from ui_helpers import _make_icon, _SVG_REMOVE_X, owned_dialog
 
 
 class LocationDialog(QDialog):
@@ -288,21 +288,22 @@ class LocationDialog(QDialog):
         chk_history = QCheckBox(_t("delete_location_history"))
         msg.setCheckBox(chk_history)
 
-        if msg.exec() == QMessageBox.Yes:
-            delete_history = chk_history.isChecked()
-            try:
-                self.db.delete_location(loc_id, delete_history=delete_history)
-                self._selected_location = None
-                self.btn_ok.setEnabled(False)
-                self.btn_rename.setEnabled(False)
-                self.btn_delete.setEnabled(False)
-                self.btn_settings.setEnabled(False)
-                self._refresh_list()
-            except Exception as e:
-                QMessageBox.warning(
-                    self, _t("error"),
-                    str(e)
-                )
+        with owned_dialog(msg):
+            if msg.exec() == QMessageBox.Yes:
+                delete_history = chk_history.isChecked()
+                try:
+                    self.db.delete_location(loc_id, delete_history=delete_history)
+                    self._selected_location = None
+                    self.btn_ok.setEnabled(False)
+                    self.btn_rename.setEnabled(False)
+                    self.btn_delete.setEnabled(False)
+                    self.btn_settings.setEnabled(False)
+                    self._refresh_list()
+                except Exception as e:
+                    QMessageBox.warning(
+                        self, _t("error"),
+                        str(e)
+                    )
 
     def _on_settings(self):
         """Oeffnet den Einstellungs-Dialog fuer die selektierte Lokation.
@@ -317,20 +318,20 @@ class LocationDialog(QDialog):
         last_id = loc.id
         while loc is not None:
             last_id = loc.id
-            dlg = _LocationSettingsDialog(self.db, loc, parent=self)
-            if dlg.exec() != QDialog.Accepted:
-                break
-            (dp_id, temp_tempo, planned_tips, break_minutes,
-             target_bpm, tempo_mode, schedules) = dlg.get_values()
-            self.db.update_location_settings(loc.id, dp_id, temp_tempo,
-                                             planned_tips, break_minutes,
-                                             target_bpm=target_bpm,
-                                             tempo_mode=tempo_mode,
-                                             schedules=schedules)
-            # MS50: Mehrfach-Programmzuordnung speichern (aktualisiert auch den
-            # Kompat-Spiegel dance_program_id).
-            self.db.set_location_program_ids(loc.id, dlg.get_program_ids())
-            switch_id = getattr(dlg, "_switch_to_location_id", None)
+            with owned_dialog(_LocationSettingsDialog(self.db, loc, parent=self)) as dlg:
+                if dlg.exec() != QDialog.Accepted:
+                    break
+                (dp_id, temp_tempo, planned_tips, break_minutes,
+                 target_bpm, tempo_mode, schedules) = dlg.get_values()
+                self.db.update_location_settings(loc.id, dp_id, temp_tempo,
+                                                 planned_tips, break_minutes,
+                                                 target_bpm=target_bpm,
+                                                 tempo_mode=tempo_mode,
+                                                 schedules=schedules)
+                # MS50: Mehrfach-Programmzuordnung speichern (aktualisiert auch den
+                # Kompat-Spiegel dance_program_id).
+                self.db.set_location_program_ids(loc.id, dlg.get_program_ids())
+                switch_id = getattr(dlg, "_switch_to_location_id", None)
             if switch_id is None:
                 loc = None
             else:
@@ -903,13 +904,13 @@ class _LocationSettingsDialog(QDialog):
                                   else _t("loc_settings_no_program"))
 
     def _on_pick_program(self):
-        dlg = _MultiProgramPickerDialog(
-            self.db, selected_ids=self._dance_program_ids, parent=self)
-        if dlg.exec() == QDialog.Accepted:
-            self._dance_program_ids = dlg.get_selected_ids()
-            self._dance_program_id = (self._dance_program_ids[0]
-                                      if self._dance_program_ids else None)
-            self._refresh_program_label()
+        with owned_dialog(_MultiProgramPickerDialog(
+                self.db, selected_ids=self._dance_program_ids, parent=self)) as dlg:
+            if dlg.exec() == QDialog.Accepted:
+                self._dance_program_ids = dlg.get_selected_ids()
+                self._dance_program_id = (self._dance_program_ids[0]
+                                          if self._dance_program_ids else None)
+                self._refresh_program_label()
 
     def _on_clear_program(self):
         self._dance_program_ids = []
@@ -1136,14 +1137,14 @@ class _DanceProgramManagerDialog(QDialog):
         return self._table.item(row, 0).data(Qt.UserRole)
 
     def _on_add(self):
-        dlg = _DanceProgramEditDialog(db=self.db, parent=self)
-        if dlg.exec() == QDialog.Accepted:
-            code, label, sort_order, target_min, seq_limit_to = dlg.get_values()
-            try:
-                self.db.insert_dance_program(code, label, sort_order, target_min, seq_limit_to)
-            except Exception as e:
-                QMessageBox.warning(self, _t("error"), _t("dance_manager_err_duplicate", err=e))
-            self._refresh()
+        with owned_dialog(_DanceProgramEditDialog(db=self.db, parent=self)) as dlg:
+            if dlg.exec() == QDialog.Accepted:
+                code, label, sort_order, target_min, seq_limit_to = dlg.get_values()
+                try:
+                    self.db.insert_dance_program(code, label, sort_order, target_min, seq_limit_to)
+                except Exception as e:
+                    QMessageBox.warning(self, _t("error"), _t("dance_manager_err_duplicate", err=e))
+                self._refresh()
 
     def _on_edit(self):
         pid = self._selected_id()
@@ -1160,16 +1161,16 @@ class _DanceProgramManagerDialog(QDialog):
             if p[0] == pid:
                 seq_limit_to = p[5] if len(p) > 5 else None
                 break
-        dlg = _DanceProgramEditDialog(code, label, sort_order, target_min,
-                                      sequence_limit_to=seq_limit_to,
-                                      db=self.db, parent=self)
-        if dlg.exec() == QDialog.Accepted:
-            code2, label2, so2, tm2, slt2 = dlg.get_values()
-            try:
-                self.db.update_dance_program(pid, code2, label2, so2, tm2, slt2)
-            except Exception as e:
-                QMessageBox.warning(self, _t("error"), _t("dance_manager_err_save", err=e))
-            self._refresh()
+        with owned_dialog(_DanceProgramEditDialog(code, label, sort_order, target_min,
+                                                  sequence_limit_to=seq_limit_to,
+                                                  db=self.db, parent=self)) as dlg:
+            if dlg.exec() == QDialog.Accepted:
+                code2, label2, so2, tm2, slt2 = dlg.get_values()
+                try:
+                    self.db.update_dance_program(pid, code2, label2, so2, tm2, slt2)
+                except Exception as e:
+                    QMessageBox.warning(self, _t("error"), _t("dance_manager_err_save", err=e))
+                self._refresh()
 
     def _on_delete(self):
         pid = self._selected_id()
@@ -1374,8 +1375,9 @@ class _GenreManagerDialog(QDialog):
             btns.rejected.connect(dlg.reject)
             dlg_layout.addWidget(btns)
 
-            if dlg.exec() != QDialog.Accepted:
-                return
+            with owned_dialog(dlg):
+                if dlg.exec() != QDialog.Accepted:
+                    return
             if rb_reassign.isChecked() and combo.currentIndex() >= 0:
                 self.db.delete_genre(gid, reassign_to_id=combo.currentData())
             else:

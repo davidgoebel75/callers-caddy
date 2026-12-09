@@ -26,7 +26,7 @@ from path_manager import PathManager
 from skin_manager import SkinManager
 from zoom_wheel import install_ctrl_wheel_zoom
 from song_db import CHECK_START_GENRE_NAME
-from ui_helpers import _WrapButtonBar, mark_toggle
+from ui_helpers import _WrapButtonBar, mark_toggle, owned_dialog
 
 from PySide6.QtCore import (
     Qt, QTimer, QEvent, QPoint, QRect,
@@ -1188,16 +1188,16 @@ class LyricsWidget(QWidget):
         if not issues:
             return html_text
         tags = ", ".join(sorted({t for t, _ in issues}))
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Warning)
-        box.setWindowTitle(_t("lyrics_html_broken_title"))
-        box.setText(_t("lyrics_html_broken_text", tags=tags))
-        b_fix = box.addButton(_t("lyrics_html_fix_now"), QMessageBox.AcceptRole)
-        box.addButton(_t("lyrics_html_fix_ignore"), QMessageBox.RejectRole)
-        box.setDefaultButton(b_fix)
-        box.exec()
-        if box.clickedButton() is not b_fix:
-            return html_text
+        with owned_dialog(QMessageBox(self)) as box:
+            box.setIcon(QMessageBox.Warning)
+            box.setWindowTitle(_t("lyrics_html_broken_title"))
+            box.setText(_t("lyrics_html_broken_text", tags=tags))
+            b_fix = box.addButton(_t("lyrics_html_fix_now"), QMessageBox.AcceptRole)
+            box.addButton(_t("lyrics_html_fix_ignore"), QMessageBox.RejectRole)
+            box.setDefaultButton(b_fix)
+            box.exec()
+            if box.clickedButton() is not b_fix:
+                return html_text
         fixed = self._fix_unclosed_inline_tags(html_text, issues)
         try:
             with open(path, "w", encoding="utf-8") as f:
@@ -2445,15 +2445,15 @@ class LyricsWidget(QWidget):
 
     def _ask_dynamic_mode_first_time(self):
         """Einmaliger Dialog: Option 1 vs. Option 2. Rueckgabe '1'/'2' oder None."""
-        box = QMessageBox(self)
-        box.setWindowTitle(_t("dynamic_mode_title"))
-        box.setIcon(QMessageBox.Question)
-        box.setText(_t("dynamic_mode_intro"))
-        btn1 = box.addButton(_t("dynamic_mode_opt1"), QMessageBox.AcceptRole)
-        btn2 = box.addButton(_t("dynamic_mode_opt2"), QMessageBox.AcceptRole)
-        box.addButton(QMessageBox.Cancel)
-        box.exec()
-        clicked = box.clickedButton()
+        with owned_dialog(QMessageBox(self)) as box:
+            box.setWindowTitle(_t("dynamic_mode_title"))
+            box.setIcon(QMessageBox.Question)
+            box.setText(_t("dynamic_mode_intro"))
+            btn1 = box.addButton(_t("dynamic_mode_opt1"), QMessageBox.AcceptRole)
+            btn2 = box.addButton(_t("dynamic_mode_opt2"), QMessageBox.AcceptRole)
+            box.addButton(QMessageBox.Cancel)
+            box.exec()
+            clicked = box.clickedButton()
         if clicked is btn1:
             return "1"
         if clicked is btn2:
@@ -3235,19 +3235,19 @@ class LyricsWidget(QWidget):
     def _ask_sync_method_with_saved(self, start: float, end: float) -> str:
         """Dialog wenn bereits Start/Ende gespeichert sind.
         Rueckgabe: 'auto_saved' | 'auto' | 'manual' | 'cancel'."""
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Question)
-        box.setWindowTitle(_t("lyric_sync_choice_title"))
-        box.setText(_t("lyric_sync_choice_text_saved").format(
-            start=self._fmt_mmss(start), end=self._fmt_mmss(end)))
-        b_saved = box.addButton(_t("lyric_sync_choice_use_saved"), QMessageBox.AcceptRole)
-        b_detect = box.addButton(_t("lyric_sync_choice_detect"), QMessageBox.ActionRole)
-        b_remeasure = box.addButton(_t("lyric_sync_choice_remeasure"), QMessageBox.ActionRole)
-        box.addButton(_t("lyric_sync_choice_manual"), QMessageBox.ActionRole)
-        b_cancel = box.addButton(QMessageBox.Cancel)
-        box.setDefaultButton(b_saved)
-        box.exec()
-        clicked = box.clickedButton()
+        with owned_dialog(QMessageBox(self)) as box:
+            box.setIcon(QMessageBox.Question)
+            box.setWindowTitle(_t("lyric_sync_choice_title"))
+            box.setText(_t("lyric_sync_choice_text_saved").format(
+                start=self._fmt_mmss(start), end=self._fmt_mmss(end)))
+            b_saved = box.addButton(_t("lyric_sync_choice_use_saved"), QMessageBox.AcceptRole)
+            b_detect = box.addButton(_t("lyric_sync_choice_detect"), QMessageBox.ActionRole)
+            b_remeasure = box.addButton(_t("lyric_sync_choice_remeasure"), QMessageBox.ActionRole)
+            box.addButton(_t("lyric_sync_choice_manual"), QMessageBox.ActionRole)
+            b_cancel = box.addButton(QMessageBox.Cancel)
+            box.setDefaultButton(b_saved)
+            box.exec()
+            clicked = box.clickedButton()
         if clicked is b_saved:
             return "auto_saved"
         if clicked is b_detect:
@@ -3261,17 +3261,17 @@ class LyricsWidget(QWidget):
     def _ask_sync_method(self) -> str:
         """Fragt beim ersten Sync, ob die Abschnitte automatisch berechnet werden
         sollen. Rueckgabe: 'auto' | 'manual' | 'cancel'."""
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Question)
-        box.setWindowTitle(_t("lyric_sync_choice_title"))
-        box.setText(_t("lyric_sync_choice_text"))
-        b_detect = box.addButton(_t("lyric_sync_choice_detect"), QMessageBox.AcceptRole)
-        b_auto = box.addButton(_t("lyric_sync_choice_auto"), QMessageBox.ActionRole)
-        box.addButton(_t("lyric_sync_choice_manual"), QMessageBox.ActionRole)
-        b_cancel = box.addButton(QMessageBox.Cancel)
-        box.setDefaultButton(b_detect)
-        box.exec()
-        clicked = box.clickedButton()
+        with owned_dialog(QMessageBox(self)) as box:
+            box.setIcon(QMessageBox.Question)
+            box.setWindowTitle(_t("lyric_sync_choice_title"))
+            box.setText(_t("lyric_sync_choice_text"))
+            b_detect = box.addButton(_t("lyric_sync_choice_detect"), QMessageBox.AcceptRole)
+            b_auto = box.addButton(_t("lyric_sync_choice_auto"), QMessageBox.ActionRole)
+            box.addButton(_t("lyric_sync_choice_manual"), QMessageBox.ActionRole)
+            b_cancel = box.addButton(QMessageBox.Cancel)
+            box.setDefaultButton(b_detect)
+            box.exec()
+            clicked = box.clickedButton()
         if clicked is b_detect:
             return "detect"
         if clicked is b_auto:
@@ -3488,10 +3488,11 @@ class LyricsWidget(QWidget):
         # Nur beim abgeleiteten Ende: optionaler Feinschliff (echtes Ende setzen).
         b_refine = (box.addButton(_t("lyric_sync_refine_end"), QMessageBox.ActionRole)
                     if derived else None)
-        box.exec()
-        if b_refine is not None and box.clickedButton() is b_refine:
-            self._enter_refine_end(start)
-            return
+        with owned_dialog(box):
+            box.exec()
+            if b_refine is not None and box.clickedButton() is b_refine:
+                self._enter_refine_end(start)
+                return
         self._label_status.setText(_t("lyric_sync_hint"))
 
     def apply_detected_body(self, result: dict):
@@ -3522,17 +3523,17 @@ class LyricsWidget(QWidget):
         text += "\n\n" + _t("lyric_sync_detect_lowconf" if ambiguous
                             else "lyric_sync_detect_confident")
 
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Warning if ambiguous else QMessageBox.Question)
-        box.setWindowTitle(_t("lyric_sync_choice_title"))
-        box.setText(text)
-        b_use = box.addButton(_t("lyric_sync_detect_use"), QMessageBox.AcceptRole)
-        b_manual = box.addButton(_t("lyric_sync_detect_manual"), QMessageBox.ActionRole)
-        box.addButton(QMessageBox.Cancel)
-        # Bei Mehrdeutigkeit ist "Selbst setzen" der sicherere Default.
-        box.setDefaultButton(b_manual if ambiguous else b_use)
-        box.exec()
-        clicked = box.clickedButton()
+        with owned_dialog(QMessageBox(self)) as box:
+            box.setIcon(QMessageBox.Warning if ambiguous else QMessageBox.Question)
+            box.setWindowTitle(_t("lyric_sync_choice_title"))
+            box.setText(text)
+            b_use = box.addButton(_t("lyric_sync_detect_use"), QMessageBox.AcceptRole)
+            b_manual = box.addButton(_t("lyric_sync_detect_manual"), QMessageBox.ActionRole)
+            box.addButton(QMessageBox.Cancel)
+            # Bei Mehrdeutigkeit ist "Selbst setzen" der sicherere Default.
+            box.setDefaultButton(b_manual if ambiguous else b_use)
+            box.exec()
+            clicked = box.clickedButton()
         if clicked is b_use:
             self._finish_auto_calc(start, end)
         elif clicked is b_manual:

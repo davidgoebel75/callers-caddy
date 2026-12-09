@@ -24,6 +24,7 @@ import program_selection
 from i18n import _t
 from perf import perf_start, perf_split
 from ui_helpers import (
+    owned_dialog,
     fmt_time, fmt_precise, _make_icon, SectionBarWidget,
     _SVG_PLAY, _SVG_PAUSE, _SVG_STOP, _SVG_FADE, _COFFEE_SVG,
 )
@@ -1861,7 +1862,7 @@ class LoopWidget(QWidget):
             from tutorial_definitions import BEAT_SNAP_DIALOG_STEPS
             engine = main_win.tutorial_engine
             steps = BEAT_SNAP_DIALOG_STEPS
-            QTimer.singleShot(300, lambda: engine.show_dialog_tutorial(
+            QTimer.singleShot(300, dlg, lambda: engine.show_dialog_tutorial(
                 dlg, "beat_snap", steps
             ))
 
@@ -1870,7 +1871,8 @@ class LoopWidget(QWidget):
             main_win._beat_snap_active = True
         if hasattr(main_win, '_suppress_play_log'):
             main_win._suppress_play_log = True
-        dlg.exec()
+        with owned_dialog(dlg):
+            dlg.exec()
         if hasattr(main_win, '_beat_snap_active'):
             main_win._beat_snap_active = False
         if hasattr(main_win, '_suppress_play_log'):
