@@ -1095,7 +1095,7 @@ class SettingsDialog(QDialog):
 
         # Deferred: Widget-Aufbau erst im naechsten Event-Loop-Tick, damit
         # der Dialog sofort erscheint und der Main-Thread nicht blockiert.
-        QTimer.singleShot(0, self._populate_groups_deferred)
+        QTimer.singleShot(0, self, self._populate_groups_deferred)
 
         scroll.setWidget(inner)
 

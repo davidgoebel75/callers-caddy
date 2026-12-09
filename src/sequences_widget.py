@@ -30,7 +30,7 @@ import sequence_import as seq_import
 from i18n import _t
 import program_selection
 from caddy.beats import calc as beat_calc, sequence as beat_seq
-from ui_helpers import mark_toggle, widen_combo_popup
+from ui_helpers import mark_toggle, owned_dialog, widen_combo_popup
 from zoom_wheel import install_ctrl_wheel_zoom
 from perf import perf_start, perf_log, perf_split
 from sequence_mapper import (CallMatcher as _CallMatcher, figure_set_lookups,
@@ -2969,15 +2969,15 @@ class SequenceEditorDialog(QDialog):
                             count=len(lines) - len(shown)))
         question = (_t("seq_editor_save_suggestions_one") if len(lines) == 1
                     else _t("seq_editor_save_suggestions", count=len(lines)))
-        box = QMessageBox(QMessageBox.Question, _t("seq_editor_title"),
-                          question + "\n\n" + "\n".join(shown),
-                          QMessageBox.Yes | QMessageBox.No, self)
-        # Call-Texte sind Nutzereingaben: '<...>' nie als Rich Text deuten
-        box.setTextFormat(Qt.PlainText)
-        box.setDefaultButton(QMessageBox.Yes)
-        if truncate:
-            box.setDetailedText("\n".join(lines))
-        return box.exec() == QMessageBox.Yes
+        with owned_dialog(QMessageBox(QMessageBox.Question, _t("seq_editor_title"),
+                                      question + "\n\n" + "\n".join(shown),
+                                      QMessageBox.Yes | QMessageBox.No, self)) as box:
+            # Call-Texte sind Nutzereingaben: '<...>' nie als Rich Text deuten
+            box.setTextFormat(Qt.PlainText)
+            box.setDefaultButton(QMessageBox.Yes)
+            if truncate:
+                box.setDetailedText("\n".join(lines))
+            return box.exec() == QMessageBox.Yes
 
     def _handle_line_dblclick(self, line: str) -> bool:
         """Doppelklick auf eine Zeile: Figuren-Picker oeffnen (BL-210.5).
@@ -3008,12 +3008,12 @@ class SequenceEditorDialog(QDialog):
         # intern#87: pro entity_id nur ein Eintrag, Label ohne [Programm] -
         # dieselbe Dedup wie im Call-Mapping-Dialog.
         entities, _labels, _min_to = self._picker_entities()
-        dlg = CallFiguresPickerDialog(entities, selected=selected, parent=self,
-                                      unknown_ids=self.db.unknown_figures(selected))
-        dlg.setWindowTitle(_t("seq_map_picker_text", text=key))
-        if dlg.exec() != QDialog.Accepted:
-            return True
-        ids = dlg.selected_entity_ids()
+        with owned_dialog(CallFiguresPickerDialog(entities, selected=selected, parent=self,
+                                                  unknown_ids=self.db.unknown_figures(selected))) as dlg:
+            dlg.setWindowTitle(_t("seq_map_picker_text", text=key))
+            if dlg.exec() != QDialog.Accepted:
+                return True
+            ids = dlg.selected_entity_ids()
         if set(ids) != set(current):
             # Nur bei geaenderter Menge schreiben: sonst wuerde aus 'auto' ein
             # 'manual' und der Cover-Cache verworfen. Leere Auswahl entfernt
@@ -3686,7 +3686,7 @@ class CallFiguresPickerDialog(QDialog):
             if it.checkState() != state:
                 it.setCheckState(state)
         self._list.blockSignals(False)
-        QTimer.singleShot(0, lambda: self._resort(scroll_to=item))
+        QTimer.singleShot(0, self, lambda: self._resort(scroll_to=item))
         self._update_selected_label()
 
     def _update_selected_label(self):
@@ -4019,7 +4019,7 @@ class CallMappingDialog(QDialog):
         # Suchfeld-Breiten an die Spaltenbreiten koppeln
         self._table.horizontalHeader().sectionResized.connect(
             lambda *_: self._sync_filter_widths())
-        QTimer.singleShot(0, self._sync_filter_widths)
+        QTimer.singleShot(0, self, self._sync_filter_widths)
 
         # Buttons
         btn_layout = QHBoxLayout()
@@ -4363,18 +4363,18 @@ class CallMappingDialog(QDialog):
         sug = self._set_cache.get(item0.data(Qt.UserRole))
         if sug and set(current) == set(self._figures(item2, Qt.UserRole + 1)):
             current = tuple(sug)   # Nutzer hat noch nichts gewaehlt -> Vorschlag anhaken
-        dlg = CallFiguresPickerDialog(self._entity_list, selected=current,
-                                      parent=self, allow_split=True,
-                                      unknown_ids=self.db.unknown_figures(current))
-        dlg.setWindowTitle(_t("seq_map_picker_text", text=item0.data(Qt.UserRole)))
-        if dlg.exec() != QDialog.Accepted:
-            return
-        # Ueber das gemerkte Item schreiben, nicht ueber den Zeilenindex: waehrend
-        # der Picker offen war, kann die Vorschlags-Einfaerbung umsortiert haben.
-        if dlg.split_requested():
-            self._show_figures(item2, [self._SPLIT])
-        else:
-            self._show_figures(item2, self._rank_figures(dlg.selected_entity_ids()))
+        with owned_dialog(CallFiguresPickerDialog(self._entity_list, selected=current,
+                                                  parent=self, allow_split=True,
+                                                  unknown_ids=self.db.unknown_figures(current))) as dlg:
+            dlg.setWindowTitle(_t("seq_map_picker_text", text=item0.data(Qt.UserRole)))
+            if dlg.exec() != QDialog.Accepted:
+                return
+            # Ueber das gemerkte Item schreiben, nicht ueber den Zeilenindex: waehrend
+            # der Picker offen war, kann die Vorschlags-Einfaerbung umsortiert haben.
+            if dlg.split_requested():
+                self._show_figures(item2, [self._SPLIT])
+            else:
+                self._show_figures(item2, self._rank_figures(dlg.selected_entity_ids()))
 
     # ----------------------------------------------------- Beispiel zeigen --
 
@@ -4567,15 +4567,15 @@ class CallMappingDialog(QDialog):
             QMessageBox.information(self, _t("call_mapping_title"),
                                     _t("call_mapping_optimize_nothing"))
             return
-        dlg = CallMappingOptimizeDialog(
-            {key: len(texts) for key, texts in groups.items()}, parent=self)
-        if dlg.exec() != QDialog.Accepted:
-            return
-        import time
-        _t_start = time.perf_counter()
-        written_sets = {ct: self._rank_figures(sug)
-                        for key in dlg.chosen_groups()
-                        for ct, sug in groups[key].items()}
+        with owned_dialog(CallMappingOptimizeDialog(
+                {key: len(texts) for key, texts in groups.items()}, parent=self)) as dlg:
+            if dlg.exec() != QDialog.Accepted:
+                return
+            import time
+            _t_start = time.perf_counter()
+            written_sets = {ct: self._rank_figures(sug)
+                            for key in dlg.chosen_groups()
+                            for ct, sug in groups[key].items()}
         if not written_sets:
             return
         # EINE Transaktion (TIC-0025: kurz genug fuer den Main-Thread)

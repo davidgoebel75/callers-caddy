@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QPushButton, QPlainTextEdit, QSizePolicy, QMessageBox)
 
 from i18n import _t
+from ui_helpers import owned_dialog
 
 
 # ── Farb-Palette (15 Farben + 1 „ohne Farbe") ────────────────────────────────
@@ -501,16 +502,16 @@ class PilotSquareWidget(QWidget):
         from caddy.choreo.pilot_dancer_dialog import PilotDancerDialog
         who = _t("square.man_placeholder") if boy else _t("square.woman_placeholder")
         title = _t("square.couple_label").format(n=int(couple)) + " · " + who
-        dlg = PilotDancerDialog(title, " ".join(box.toPlainText().split()), box.fill(),
-                                _PALETTE_COLORS, self._colors, parent or self)
-        if dlg.exec() != PilotDancerDialog.Accepted:
-            return False
-        name = dlg.result_name()
-        if name != box.toPlainText().strip():
-            box.setPlainText(name)          # meldet per textChanged
-        if dlg.result_color() != box.fill():
-            box.set_fill(dlg.result_color())
-            self._emit_colors()
+        with owned_dialog(PilotDancerDialog(title, " ".join(box.toPlainText().split()), box.fill(),
+                                            _PALETTE_COLORS, self._colors, parent or self)) as dlg:
+            if dlg.exec() != PilotDancerDialog.Accepted:
+                return False
+            name = dlg.result_name()
+            if name != box.toPlainText().strip():
+                box.setPlainText(name)          # meldet per textChanged
+            if dlg.result_color() != box.fill():
+                box.set_fill(dlg.result_color())
+                self._emit_colors()
         return True
 
     # ── Leeren ──

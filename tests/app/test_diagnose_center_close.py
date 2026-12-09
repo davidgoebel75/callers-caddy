@@ -5,10 +5,11 @@ laufender QThread als Kind riss dabei den Prozess mit (Qt bricht ab, wenn
 ein laufender Thread zerstoert wird). Der Thread wird jetzt beim Schliessen
 abgebrochen und vom Dialog geloest, ohne auf dem Main-Thread zu warten.
 """
+import threading
 import time
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent
+from PySide6.QtCore import QCoreApplication, QEvent, Qt
 from PySide6.QtWidgets import QWidget
 
 pytest.importorskip("psutil")
@@ -61,8 +62,12 @@ def test_schliessen_nach_worker_ende_vor_dessen_auswertung(qapp, keep, tmp_path)
         test_f = dlg.findChild(dc.ExternalLoadTest)
         test_f.run_test()
         thread = test_f._thread
+        worker_done = threading.Event()
+        # DirectConnection: setzt das Event im Worker-Thread, ohne dass hier
+        # Events laufen (ein langsamer Rechner liefe sonst durch den anderen Zweig)
+        test_f._worker.finished.connect(worker_done.set, Qt.DirectConnection)
         test_f._worker.cancel()
-        time.sleep(1.5)                 # Worker endet, ohne dass Events laufen
+        assert worker_done.wait(10)     # Worker endet, ohne dass Events laufen
         dlg.done(0)
     QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
