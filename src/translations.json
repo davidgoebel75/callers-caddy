@@ -3945,10 +3945,40 @@
     "en": "Permanently delete selected sequence(s)",
     "ja": "選択したシーケンスを完全に削除"
   },
+  "btn_new_sequence": {
+    "de": "Neue Sequenz anlegen",
+    "en": "Create new sequence",
+    "ja": "新しいシーケンスを作成"
+  },
+  "btn_new_sequence_tooltip": {
+    "de": "Sequenz-Editor öffnen und eine neue Sequenz anlegen",
+    "en": "Open the sequence editor and create a new sequence",
+    "ja": "シーケンスエディタを開いて新しいシーケンスを作成"
+  },
+  "btn_edit_sequence": {
+    "de": "Sequenz bearbeiten",
+    "en": "Edit sequence",
+    "ja": "シーケンスを編集"
+  },
+  "btn_edit_sequence_tooltip": {
+    "de": "Markierte Sequenz im Sequenz-Editor öffnen (genau eine markieren)",
+    "en": "Open the selected sequence in the sequence editor (select exactly one)",
+    "ja": "選択したシーケンスをシーケンスエディタで開く（1 つだけ選択）"
+  },
   "ctx_delete_sequence": {
     "de": "Diese Sequenz löschen",
     "en": "Delete this sequence",
     "ja": "このシーケンスを削除"
+  },
+  "ctx_new_sequence": {
+    "de": "Neue Sequenz anlegen",
+    "en": "Create new sequence",
+    "ja": "新しいシーケンスを作成"
+  },
+  "ctx_edit_sequence": {
+    "de": "Diese Sequenz bearbeiten",
+    "en": "Edit this sequence",
+    "ja": "このシーケンスを編集"
   },
   "ctx_delete_sequences_many": {
     "de": "{count} markierte Sequenzen löschen",

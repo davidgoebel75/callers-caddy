@@ -1112,6 +1112,8 @@ class SequencesWidget(QWidget):
         self.on_sequences_deleted = None      # callback(seq_ids) → SequenceView informieren
         self.on_open_call_mapping = None      # callback(call_texts) → Call-Mapping mit Fokus
         self.on_remap = None                  # intern#277: Remapping (Zahnrad) ueber main
+        self.on_new_sequence = None           # intern#215: callback() → Editor leer
+        self.on_edit_sequence = None          # intern#215: callback(seq_id) → Editor
         self._loading = False      # Schutz gegen Endlos-Nachladen
         # intern#119: "Auch ausgeblendete Sequenzen anzeigen" zeigt die Sequenzen ohne
         # Einstufung (rot, intern#156 sonst immer aus) und setzt die Tanzprogramm-Wahl
@@ -1434,6 +1436,18 @@ class SequencesWidget(QWidget):
         self._btn_filter_to_notes.setToolTip(_t("btn_filter_to_notes_tooltip"))
         self._btn_filter_to_notes.clicked.connect(self._on_filter_to_notes)
         bar.addWidget(self._btn_filter_to_notes)
+
+        # intern#215: Anlegen und Bearbeiten auch von hier, nicht nur ueber das
+        # Menue bzw. das Sequenz-Detail (Support-Fall: Weg nicht gefunden).
+        self._btn_new_seq = QPushButton(_t("btn_new_sequence"))
+        self._btn_new_seq.setToolTip(_t("btn_new_sequence_tooltip"))
+        self._btn_new_seq.clicked.connect(self._on_new_sequence)
+        bar.addWidget(self._btn_new_seq)
+
+        self._btn_edit_seq = QPushButton(_t("btn_edit_sequence"))
+        self._btn_edit_seq.setToolTip(_t("btn_edit_sequence_tooltip"))
+        self._btn_edit_seq.clicked.connect(self._on_edit_selected)
+        bar.addWidget(self._btn_edit_seq)
 
         self._btn_delete_seq = QPushButton(_t("btn_delete_sequence"))
         self._btn_delete_seq.setToolTip(_t("btn_delete_sequence_tooltip"))
@@ -2306,6 +2320,9 @@ class SequencesWidget(QWidget):
         id_item = self._table.item(self._table.row(item), 0) if item else None
         seq_id = id_item.data(Qt.UserRole) if id_item else None
         if seq_id is None:
+            # intern#215: Anlegen auch auf leerer Stelle / in leerer Liste
+            menu.addSeparator()
+            self._add_new_sequence_action(menu)
             menu.exec(self._table.viewport().mapToGlobal(pos))
             return
         selected_ids = self._get_selected_seq_ids()
@@ -2325,6 +2342,11 @@ class SequencesWidget(QWidget):
         act.triggered.connect(
             lambda: self.on_add_to_notes(seq_id) if self.on_add_to_notes else None)
         menu.addSeparator()
+        # intern#215: direkt ueber "Loeschen": Neu, Bearbeiten (nur bei einer)
+        self._add_new_sequence_action(menu)
+        if len(selected_ids) == 1 and self.on_edit_sequence:
+            act_edit = menu.addAction(_t("ctx_edit_sequence"))
+            act_edit.triggered.connect(lambda: self.on_edit_sequence(seq_id))
         del_label = (_t("ctx_delete_sequence")
                      if len(selected_ids) == 1
                      else _t("ctx_delete_sequences_many", count=len(selected_ids)))
@@ -2332,6 +2354,23 @@ class SequencesWidget(QWidget):
         del_act.triggered.connect(
             lambda: self._delete_sequences_with_confirm(selected_ids))
         menu.exec(self._table.viewport().mapToGlobal(pos))
+
+    def _add_new_sequence_action(self, menu):
+        """intern#215: Rechtsklick-Eintrag "Neue Sequenz anlegen"."""
+        if self.on_new_sequence:
+            act = menu.addAction(_t("ctx_new_sequence"))
+            act.triggered.connect(lambda *_: self._on_new_sequence())
+
+    def _on_new_sequence(self):
+        """intern#215: Sequenz-Editor leer oeffnen (wie Menue → Sequenz-Editor)."""
+        if self.on_new_sequence:
+            self.on_new_sequence()
+
+    def _on_edit_selected(self):
+        """intern#215: markierte Sequenz im Editor oeffnen (nur bei genau einer)."""
+        ids = self._get_selected_seq_ids()
+        if len(ids) == 1 and self.on_edit_sequence:
+            self.on_edit_sequence(ids[0])
 
     def _open_call_mapping_for_sequence(self, seq_id):
         """intern#119: Call-Mapping oeffnen, gefiltert auf die Call-Texte dieser
@@ -2361,6 +2400,7 @@ class SequencesWidget(QWidget):
         """intern#186: +Notiz und Loeschen nur mit Markierung, mit Zaehler."""
         n = len(self._get_selected_seq_ids())
         self._btn_delete_seq.setEnabled(n > 0)
+        self._btn_edit_seq.setEnabled(n == 1)
         self._btn_seq_to_notes.setEnabled(n > 0)
         self._label_selected.setText(_t("seq_selected_count", count=n) if n else "")
         self._wrap_bar()
