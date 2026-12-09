@@ -254,3 +254,32 @@ def test_spalten_zuruecksetzen(fenster, keep, wdb, settings):
         _t("header_sequence"), _t("header_type"), _t("header_difficulty")]
     w2 = _fenster(keep, wdb, settings)
     assert not _haken(w2)[_t("header_tags")]
+
+
+@pytest.mark.parametrize("sort, letzte", [("figure", "offen"), ("tags", "fold")])
+def test_ohne_figur_oder_tags_auch_absteigend_zuletzt(db, sort, letzte):
+    ids = [r[0] for r in db.get_filtered_sequences(limit=50, sort=sort, descending=True)]
+    assert ids[-1] == db.ids[letzte]
+
+
+def test_programm_nach_figur_startet_aufsteigend(fenster):
+    from i18n import _t
+
+    _menue_aktion(fenster, _t("header_program"))
+    _menue_aktion(fenster, _t("header_highest_figure"))
+    header = _table(fenster).horizontalHeader()
+    header.sectionClicked.emit(_col(fenster, "header_highest_figure"))
+    header.sectionClicked.emit(_col(fenster, "header_program"))
+    assert fenster._sort == ("figure", False)
+    assert header.sortIndicatorSection() == _col(fenster, "header_program")
+
+
+def test_gemerkte_kopfzeile_mit_anderer_spaltenzahl_gilt_nicht(keep, wdb, settings):
+    from i18n import _t
+
+    w = _fenster(keep, wdb, settings)
+    _menue_aktion(w, _t("header_tags"))
+    state = settings.value("sequences/header_state")
+    anzahl, _sep, rest = state.partition(":")
+    settings.setValue("sequences/header_state", f"{int(anzahl) - 1}:{rest}")
+    assert not _haken(_fenster(keep, wdb, settings))[_t("header_tags")]

@@ -872,11 +872,12 @@ class SequencesMixin:
         "type": ("type COLLATE NOCASE",),
         "difficulty": ("CASE difficulty WHEN 'Easy' THEN 0 WHEN 'Medium' THEN 1 "
                        "WHEN 'Hard' THEN 2 ELSE 3 END", "difficulty COLLATE NOCASE"),
-        # Ohne Zuordnung / ohne Tags aufsteigend zuletzt
-        "figure": ("max_teaching_order IS NULL", "max_teaching_order"),
+        "figure": ("max_teaching_order",),
         "calls": (_CALLS_SQL,),
-        "tags": ("tags = ''", "tags COLLATE NOCASE"),
+        "tags": ("tags COLLATE NOCASE",),
     }
+    # Ohne Zuordnung / ohne Tags immer zuletzt, auch absteigend (vor der Richtung)
+    _SEQ_SORT_LAST = {"figure": "max_teaching_order IS NULL", "tags": "tags = ''"}
 
     def _seq_order_by(self, sort, descending) -> str:
         if sort not in self._SEQ_SORT:
@@ -884,7 +885,10 @@ class SequencesMixin:
         direction = " DESC" if descending else ""
         if sort == "id":
             return "id" + direction
-        return ", ".join(k + direction for k in self._SEQ_SORT[sort]) + ", id"
+        keys = [k + direction for k in self._SEQ_SORT[sort]]
+        if sort in self._SEQ_SORT_LAST:
+            keys.insert(0, self._SEQ_SORT_LAST[sort])
+        return ", ".join(keys) + ", id"
 
     def get_filtered_sequences(self, limit: int = 50, offset: int = 0,
                                sort: str = "id", descending: bool = False,
