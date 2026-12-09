@@ -273,7 +273,10 @@ def test_schmal_liegt_die_spalte_ueber_der_liste(widget):
     widget.resize(900, 500)
     assert not widget.overlaying()
     assert table.geometry().x() >= widget._filter_panel.geometry().right()   # daneben
-    widget.resize(450, 500)
+    # intern#215: erst an der Mindestbreite der Knopfzeile stehen bleiben,
+    # dann brechen die Knopfgruppen um (wie test_leiste_bricht_um_...)
+    for _ in range(3):
+        widget.resize(450, 500)
     # die Spalte zaehlt nicht zur Mindestbreite (sonst bliebe sie >= 560)
     assert widget.width() < widget._OVERLAY_BELOW
     assert widget.overlaying()
@@ -462,9 +465,10 @@ def test_statustext_wird_nicht_abgeschnitten_sondern_umgebrochen(widget):
     abgeschnitten ("688 von 11..."). Umbrechen, sobald er nicht mehr ganz passt."""
     status = widget._label_status
     status.setText("688 von 11 234 Sequenzen")
-    info, actions = widget._bar_info, widget._bar_actions
-    knapp = 12 + info.minimumSize().width() + 6 + actions.minimumSize().width()
-    voll = 12 + info.sizeHint().width() + 6 + actions.minimumSize().width()
+    info = widget._bar_info
+    # intern#215: alle Knoepfe in einer Zeile, auch wenn sie gerade umbrechen
+    knapp = 12 + info.minimumSize().width() + 6 + widget.actions_row_width()
+    voll = 12 + info.sizeHint().width() + 6 + widget.actions_row_width()
     assert voll - knapp > 40
     widget.resize((knapp + voll) // 2, 500)          # Knoepfe passen, Text nicht ganz
     assert widget._bar.direction() == widget._bar.Direction.TopToBottom
@@ -480,7 +484,9 @@ def test_mindestbreite_im_dock_deckt_spalte_und_knoepfe(widget, quelltext):
 
     breite = widget.dock_minimum_width()
     assert breite >= widget._PANEL_WIDTH + 12
-    assert breite >= widget._bar_actions.minimumSize().width() + 12
+    # intern#215: die Knopfgruppen rutschen notfalls untereinander
+    for gruppe in (widget._bar_notes, widget._bar_edit):
+        assert breite >= gruppe.minimumSize().width() + 12
     assert breite < widget._OVERLAY_BELOW                # Ueberlagern bleibt erreichbar
     assert quelltext.code("self.sequences_widget.setMinimumWidth("
                           "self.sequences_widget.dock_minimum_width())") in \

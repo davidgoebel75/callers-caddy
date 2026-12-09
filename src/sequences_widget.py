@@ -1423,9 +1423,15 @@ class SequencesWidget(QWidget):
         self._label_selected = QLabel("")
         self._label_selected.setStyleSheet(f"font-size: 11px; color: {dim};")
         bar.addWidget(self._label_selected)
-        bar = self._bar_actions = QHBoxLayout()
+        # intern#215: Die Knoepfe in zwei Gruppen, die bei schmalem Fenster
+        # ihrerseits untereinander rutschen (_wrap_bar). Sonst haelt die
+        # laengere Knopfzeile das Dock ueber _OVERLAY_BELOW.
+        self._bar_actions = QBoxLayout(QBoxLayout.LeftToRight)
+        self._bar_actions.setSpacing(6)
+        self._bar.addLayout(self._bar_actions)
+        bar = self._bar_notes = QHBoxLayout()
         bar.setSpacing(6)
-        self._bar.addLayout(bar)
+        self._bar_actions.addLayout(bar)
 
         self._btn_seq_to_notes = QPushButton(_t("btn_to_notes"))
         self._btn_seq_to_notes.setToolTip(_t("btn_to_notes_tooltip_seq"))
@@ -1436,6 +1442,10 @@ class SequencesWidget(QWidget):
         self._btn_filter_to_notes.setToolTip(_t("btn_filter_to_notes_tooltip"))
         self._btn_filter_to_notes.clicked.connect(self._on_filter_to_notes)
         bar.addWidget(self._btn_filter_to_notes)
+
+        bar = self._bar_edit = QHBoxLayout()
+        bar.setSpacing(6)
+        self._bar_actions.addLayout(bar)
 
         # intern#215: Anlegen und Bearbeiten auch von hier, nicht nur ueber das
         # Menue bzw. das Sequenz-Detail (Support-Fall: Weg nicht gefunden).
@@ -1448,6 +1458,11 @@ class SequencesWidget(QWidget):
         self._btn_edit_seq.setToolTip(_t("btn_edit_sequence_tooltip"))
         self._btn_edit_seq.clicked.connect(self._on_edit_selected)
         bar.addWidget(self._btn_edit_seq)
+        # Kurzer Text plus Icon (Wunsch David): die Leiste bleibt schmal genug
+        # fuers Ueberlagern, der volle Text steht im Tooltip und im Rechtsklick.
+        if skin_dir:
+            self._btn_new_seq.setIcon(QIcon(f"{skin_dir}/plus.svg"))
+            self._btn_edit_seq.setIcon(QIcon(f"{skin_dir}/pencil.svg"))
 
         self._btn_delete_seq = QPushButton(_t("btn_delete_sequence"))
         self._btn_delete_seq.setToolTip(_t("btn_delete_sequence_tooltip"))
@@ -1587,8 +1602,15 @@ class SequencesWidget(QWidget):
         das nur 50 px verlangt): so breit wie die ueberlagernde Filterspalte
         bzw. die umgebrochene Knopfzeile, damit keins davon abgeschnitten wird."""
         m = self.layout().contentsMargins()
-        return m.left() + m.right() + max(self._PANEL_WIDTH,
-                                          self._bar_actions.minimumSize().width())
+        groups = (self._bar_notes, self._bar_edit)
+        return m.left() + m.right() + max(
+            self._PANEL_WIDTH, *(g.minimumSize().width() for g in groups))
+
+    def actions_row_width(self) -> int:
+        """intern#215: Breite aller Knoepfe in einer Zeile (beide Gruppen
+        nebeneinander), unabhaengig davon, ob sie gerade umgebrochen sind."""
+        return (self._bar_notes.minimumSize().width() + self._bar_actions.spacing()
+                + self._bar_edit.minimumSize().width())
 
     def _wrap_bar(self):
         """Review #224: Passt die Leiste nicht mehr nebeneinander, rutschen die
@@ -1598,14 +1620,20 @@ class SequencesWidget(QWidget):
         Statustext darf zwar schrumpfen, soll aber nicht abgeschnitten werden,
         solange die zweite Zeile ihn retten kann. Umbruch schon bei genau der
         Mindestbreite (<=): an ihr bleibt das Dock beim Ziehen stehen, erst
-        danach kann es schmaler werden."""
+        danach kann es schmaler werden.
+
+        intern#215: Reicht auch die zweite Zeile nicht fuer alle Knoepfe,
+        rutscht die zweite Knopfgruppe in eine dritte Zeile."""
         m = self.layout().contentsMargins()
+        row = self.actions_row_width()
         need = (m.left() + self._bar_info.sizeHint().width() + self._bar.spacing()
-                + self._bar_actions.minimumSize().width() + m.right())
-        direction = (QBoxLayout.TopToBottom if self.width() <= need
-                     else QBoxLayout.LeftToRight)
-        if self._bar.direction() != direction:
-            self._bar.setDirection(direction)
+                + row + m.right())
+        wrapped = self.width() <= need
+        actions_wrapped = wrapped and self.width() <= m.left() + row + m.right()
+        for lay, wrap in ((self._bar, wrapped), (self._bar_actions, actions_wrapped)):
+            direction = QBoxLayout.TopToBottom if wrap else QBoxLayout.LeftToRight
+            if lay.direction() != direction:
+                lay.setDirection(direction)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

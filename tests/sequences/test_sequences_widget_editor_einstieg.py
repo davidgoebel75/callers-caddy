@@ -89,8 +89,22 @@ def _rechtsklick(table, monkeypatch, row=None, waehle=None):
 
 # ----------------------------------------------------------- Knoepfe --
 
+def test_schmal_rutschen_die_knopfgruppen_untereinander(widget):
+    """Die zwei neuen Knoepfe machen die Knopfzeile breiter als die Schwelle
+    zum Ueberlagern der Filterspalte; die Gruppen brechen deshalb selbst um."""
+    m = widget.layout().contentsMargins()
+    assert widget.dock_minimum_width() < widget._OVERLAY_BELOW
+    widget.resize(widget.actions_row_width() + m.left() + m.right() + 40, 500)
+    widget.show()                        # Umbruch haengt an resizeEvent
+    assert widget._bar_actions.direction() == widget._bar_actions.Direction.LeftToRight
+    for _ in range(3):                   # erst stehen bleiben, dann umbrechen
+        widget.resize(widget.dock_minimum_width(), 500)
+    assert widget._bar_actions.direction() == widget._bar_actions.Direction.TopToBottom
+    for knopf in (widget._btn_new_seq, widget._btn_edit_seq, widget._btn_delete_seq):
+        assert knopf.geometry().right() <= widget.width()   # nichts abgeschnitten
+
 def test_knoepfe_stehen_direkt_vor_loeschen(widget):
-    bar = widget._bar_actions
+    bar = widget._bar_edit               # zweite Knopfgruppe (bricht notfalls um)
     texte = [bar.itemAt(i).widget().text() for i in range(bar.count())
              if bar.itemAt(i).widget() is not None]
     i = texte.index(_t("btn_delete_sequence"))

@@ -3946,9 +3946,9 @@
     "ja": "選択したシーケンスを完全に削除"
   },
   "btn_new_sequence": {
-    "de": "Neue Sequenz anlegen",
-    "en": "Create new sequence",
-    "ja": "新しいシーケンスを作成"
+    "de": "Neu",
+    "en": "New",
+    "ja": "新規"
   },
   "btn_new_sequence_tooltip": {
     "de": "Sequenz-Editor öffnen und eine neue Sequenz anlegen",
@@ -3956,9 +3956,9 @@
     "ja": "シーケンスエディタを開いて新しいシーケンスを作成"
   },
   "btn_edit_sequence": {
-    "de": "Sequenz bearbeiten",
-    "en": "Edit sequence",
-    "ja": "シーケンスを編集"
+    "de": "Bearbeiten",
+    "en": "Edit",
+    "ja": "編集"
   },
   "btn_edit_sequence_tooltip": {
     "de": "Markierte Sequenz im Sequenz-Editor öffnen (genau eine markieren)",
