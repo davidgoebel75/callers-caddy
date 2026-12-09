@@ -6,6 +6,7 @@ Loop-Count-Dialog, Transport-/Icon-SVGs samt _make_icon, _make_dock und die
 _PlayBarrier. Abhaengigkeiten nur auf Blatt-/Fremdmodule (perf, i18n, song_types, PySide6).
 """
 
+import contextlib
 import math
 import os
 
@@ -20,6 +21,21 @@ from PySide6.QtWidgets import (
 from i18n import _t
 from perf import perf_start, perf_split
 from song_types import PlayMode, has_loop_points
+
+
+@contextlib.contextmanager
+def owned_dialog(dlg):
+    """Dialog fuer einen with-Block: danach per deleteLater() abgeraeumt.
+
+    Ein Dialog mit Parent bleibt nach exec() sonst am Parent haengen, samt
+    Kindern, Timern und Python-Verweisen; davon stuerzte die App ab
+    (intern#303). Werte im with-Block lesen, danach ist der Dialog weg,
+    auch nach einer Ausnahme (intern#304).
+    """
+    try:
+        yield dlg
+    finally:
+        dlg.deleteLater()
 
 
 def tinted_icon(skin_mgr, svg_name: str, color_key: str, px: int = 36) -> QIcon:

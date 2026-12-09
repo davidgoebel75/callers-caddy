@@ -133,3 +133,103 @@ def test_wiederholung_in_der_rechnung(table):
 def test_cloverleaf_mit_gruppe_vier_aktive(table):
     assert lb(table, ["call_cloverleaf"], "Cloverleaf")[:2] == (8, 8)
     assert lb(table, ["call_cloverleaf"], "Outsides Cloverleaf")[:2] == (6, 6)
+
+
+# ---- Luecken aus Mutation Testing, dritte Runde (intern#209) ----
+# Kuenstliche Tabelle: Werte so gewaehlt, dass jede Rechenregel ein eigenes Ergebnis hat.
+
+def _row(ids, typ="fest", beats="", bis="", regel="", std="", chart="MS", **extra):
+    return dict(entity_ids=ids, typ=typ, beats=str(beats), beats_bis=str(bis),
+                variante_regel=regel, standard=std, programm=chart, **extra)
+
+
+def mini(*rows):
+    return calc.BeatTable(rows)
+
+
+def test_leere_zeile_hat_null_beats(table):
+    assert lb(table, [], "Foo") == (0, 0, {calc.UNKNOWN})
+    assert calc._value({"beats": ""}) == (0, 0)
+    assert calc._value({}) == (0, 0)
+
+
+def test_unbekannter_call_bricht_die_zeile_nicht_ab():
+    t = mini(_row("b", beats=3))
+    assert lb(t, ["gibt_es_nicht", "b"], "x") == (3, 3, {calc.UNKNOWN})
+
+
+def test_dynamischer_einzelcall():
+    t = mini(_row("d", typ="dynamisch", beats=6, bis=8))
+    assert lb(t, ["d"], "x") == (6, 8, {calc.DYNAMIC})
+
+
+def test_minus_pass_thru_haelt_pass_thru_aus_dem_mapping_und_null_als_untergrenze():
+    t = mini(_row("call_pass_thru", beats=2),
+             _row("s", beats=1, regel="minus_pass_thru"))
+    assert lb(t, ["s"], "Separate")[:2] == (0, 0)                     # 1 - 2, nicht unter 0
+    assert lb(t, ["call_pass_thru", "s"], "PT, Separate")[:2] == (3, 3)   # Pass Thru im Mapping
+
+
+def test_parts_ungerade_und_gerade_mit_bereich():
+    t = mini(_row("e", beats=20, std="1"),
+             _row("e", variante="odd part", beats=2, bis=3, regel="parts"),
+             _row("e", variante="even part", beats=4, bis=6, regel="parts"))
+    assert lb(t, ["e"], "Eight Chain 3")[:2] == (2 + 4 + 2, 3 + 6 + 3)
+
+
+def test_parts_nur_eine_zeile_gilt_auch_fuer_gerade_teile():
+    t = mini(_row("e", beats=20, std="1"),
+             _row("e", variante="part", beats=2, bis=3, regel="parts"))
+    assert lb(t, ["e"], "Eight Chain 4")[:2] == (8, 12)
+
+
+def test_drei_mal():
+    assert calc.repeat_factor("Circulate 3 Times") == 3
+    assert calc.repeat_factor("Circulate Three Times") == 3
+
+
+def test_kombination_passende_chart_und_laengste_zuerst():
+    t = mini(_row("a+b", beats=4, chart="MS"), _row("a+b", beats=6, chart="Plus"))
+    assert lb(t, ["a", "b"], "x", chart="Plus")[:2] == (6, 6)
+    t = mini(_row("a+b", beats=3), _row("a+b+c", beats=10), _row("c", beats=1))
+    assert lb(t, ["a", "b", "c"], "x")[:2] == (10, 10)
+
+
+def test_zwei_kombinationen_in_einer_zeile():
+    t = mini(_row("a+b", beats=3), _row("c+d", beats=5),
+             _row("c", beats=100), _row("d", beats=100))
+    assert lb(t, ["a", "b", "c", "d"], "x")[:2] == (8, 8)
+
+
+def test_zuschlag_auf_denselben_call():
+    # plus_call mit zwei Zeilen: Zuschlag auf die Basis-Zeile; der folgende Call zaehlt weiter
+    t = mini(_row("x", beats=5, std="1"), _row("x", typ="plus_call", beats=2, regel="ss"),
+             _row("y", beats=1))
+    assert lb(t, ["x", "y"], "Heads X")[:2] == (8, 8)
+
+
+def test_konzept_mit_mehreren_zeilen_bleibt_huelle():
+    t = mini(_row("concept_y", typ="call_plus", beats=2, std="1"),
+             _row("concept_y", beats=9, regel="home"), _row("z", beats=4))
+    assert lb(t, ["concept_y", "z"], "Z")[:2] == (6, 6)
+
+
+def test_call_plus_bindet_vor_max():
+    # max(4, 1 + 2) = 4; andersherum waere es max(4, 1) + 2 = 6
+    t = mini(_row("m", typ="max", beats=4), _row("p", typ="call_plus", beats=2),
+             _row("b", beats=1))
+    assert lb(t, ["m", "p", "b"], "x")[:2] == (4, 4)
+
+
+def test_ampel_grenzen():
+    B = calc.Beats
+    assert calc.traffic_light(B(64, 64)) == calc.GREEN
+    assert calc.traffic_light(B(65, 65)) == calc.YELLOW
+    assert calc.traffic_light(B(68, 68)) == calc.YELLOW
+
+
+def test_abweichung_grenzen_und_ohne_wert():
+    b = calc.Beats(6, 8)
+    assert calc.deviation(b, 6) == 0 and calc.deviation(b, 8) == 0
+    assert calc.deviation(b, None) == 0
+    assert calc.deviation(calc.Beats(6, 8, frozenset({calc.TAMINATIONS})), 20) == 0

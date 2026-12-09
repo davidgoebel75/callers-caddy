@@ -217,6 +217,7 @@ from ui_helpers import (
     _PlayBarrier,
     opens_combo_popup,
     widen_combo_popup,
+    owned_dialog,
 )
 
 
@@ -1785,17 +1786,17 @@ class P29MainWindow(QMainWindow):
             last_dir = os.path.expanduser("~")
 
         # 1) Quelle zuerst: Datei / Ordner / ZIP
-        src_dlg = QMessageBox(self)
-        src_dlg.setWindowTitle(_t("import_source_title"))
-        src_dlg.setText(_t("import_source_text"))
-        src_dlg.setIcon(QMessageBox.Question)
-        btn_files = src_dlg.addButton(_t("import_source_files"), QMessageBox.ActionRole)
-        btn_folder = src_dlg.addButton(_t("import_source_folder"), QMessageBox.ActionRole)
-        btn_zip = src_dlg.addButton(_t("import_source_zip"), QMessageBox.ActionRole)
-        src_dlg.addButton(QMessageBox.Cancel)
-        src_dlg.setDefaultButton(btn_files)
-        src_dlg.exec()
-        src_clicked = src_dlg.clickedButton()
+        with owned_dialog(QMessageBox(self)) as src_dlg:
+            src_dlg.setWindowTitle(_t("import_source_title"))
+            src_dlg.setText(_t("import_source_text"))
+            src_dlg.setIcon(QMessageBox.Question)
+            btn_files = src_dlg.addButton(_t("import_source_files"), QMessageBox.ActionRole)
+            btn_folder = src_dlg.addButton(_t("import_source_folder"), QMessageBox.ActionRole)
+            btn_zip = src_dlg.addButton(_t("import_source_zip"), QMessageBox.ActionRole)
+            src_dlg.addButton(QMessageBox.Cancel)
+            src_dlg.setDefaultButton(btn_files)
+            src_dlg.exec()
+            src_clicked = src_dlg.clickedButton()
 
         # 1a) ZIP: direkt ins Preview, keine weiteren Vorab-Dialoge
         if src_clicked == btn_zip:
@@ -1880,18 +1881,18 @@ class P29MainWindow(QMainWindow):
                        danach der jeweils normale Ablauf.
         """
         if audio_files and zip_paths:
-            mix_dlg = QMessageBox(self)
-            mix_dlg.setWindowTitle(_t("import_mixed_title"))
-            mix_dlg.setText(_t("import_mixed_text",
-                               mp3=len(audio_files), zip=len(zip_paths)))
-            mix_dlg.setIcon(QMessageBox.Question)
-            btn_mp3 = mix_dlg.addButton(_t("import_mixed_mp3"), QMessageBox.ActionRole)
-            btn_zip = mix_dlg.addButton(_t("import_mixed_zip"), QMessageBox.ActionRole)
-            btn_both = mix_dlg.addButton(_t("import_mixed_both"), QMessageBox.ActionRole)
-            mix_dlg.addButton(QMessageBox.Cancel)
-            mix_dlg.setDefaultButton(btn_both)
-            mix_dlg.exec()
-            clicked = mix_dlg.clickedButton()
+            with owned_dialog(QMessageBox(self)) as mix_dlg:
+                mix_dlg.setWindowTitle(_t("import_mixed_title"))
+                mix_dlg.setText(_t("import_mixed_text",
+                                   mp3=len(audio_files), zip=len(zip_paths)))
+                mix_dlg.setIcon(QMessageBox.Question)
+                btn_mp3 = mix_dlg.addButton(_t("import_mixed_mp3"), QMessageBox.ActionRole)
+                btn_zip = mix_dlg.addButton(_t("import_mixed_zip"), QMessageBox.ActionRole)
+                btn_both = mix_dlg.addButton(_t("import_mixed_both"), QMessageBox.ActionRole)
+                mix_dlg.addButton(QMessageBox.Cancel)
+                mix_dlg.setDefaultButton(btn_both)
+                mix_dlg.exec()
+                clicked = mix_dlg.clickedButton()
             if clicked == btn_mp3:
                 zip_paths = []
             elif clicked == btn_zip:
@@ -1963,16 +1964,16 @@ class P29MainWindow(QMainWindow):
             offer_genre: True = Genre-Zuweisungsdialog anbieten (Ordner-Import).
         """
         # 1) Kopieren oder am Ort belassen?
-        copy_dlg = QMessageBox(self)
-        copy_dlg.setWindowTitle(_t("import_copy_title"))
-        copy_dlg.setText(_t("import_copy_text"))
-        copy_dlg.setIcon(QMessageBox.Question)
-        btn_copy = copy_dlg.addButton(_t("import_copy_btn"), QMessageBox.ActionRole)
-        btn_leave = copy_dlg.addButton(_t("import_leave_btn"), QMessageBox.ActionRole)
-        copy_dlg.addButton(QMessageBox.Cancel)
-        copy_dlg.setDefaultButton(btn_copy)
-        copy_dlg.exec()
-        copy_clicked = copy_dlg.clickedButton()
+        with owned_dialog(QMessageBox(self)) as copy_dlg:
+            copy_dlg.setWindowTitle(_t("import_copy_title"))
+            copy_dlg.setText(_t("import_copy_text"))
+            copy_dlg.setIcon(QMessageBox.Question)
+            btn_copy = copy_dlg.addButton(_t("import_copy_btn"), QMessageBox.ActionRole)
+            btn_leave = copy_dlg.addButton(_t("import_leave_btn"), QMessageBox.ActionRole)
+            copy_dlg.addButton(QMessageBox.Cancel)
+            copy_dlg.setDefaultButton(btn_copy)
+            copy_dlg.exec()
+            copy_clicked = copy_dlg.clickedButton()
         if copy_clicked == btn_copy:
             copy_mode = True
         elif copy_clicked == btn_leave:
@@ -1981,18 +1982,18 @@ class P29MainWindow(QMainWindow):
             return  # Abbruch
 
         # 2) Songtyp ganz am Ende (Pattern / Singing / Both / Other)
-        type_dlg = QMessageBox(self)
-        type_dlg.setWindowTitle(_t("import_type_title"))
-        type_dlg.setText(_t("import_type_text"))
-        type_dlg.setIcon(QMessageBox.Question)
-        btn_pattern = type_dlg.addButton(_t("import_type_pattern"), QMessageBox.ActionRole)
-        btn_singing = type_dlg.addButton(_t("import_type_singing"), QMessageBox.ActionRole)
-        btn_both = type_dlg.addButton(_t("import_type_both"), QMessageBox.ActionRole)
-        btn_other = type_dlg.addButton(_t("import_type_other"), QMessageBox.ActionRole)
-        type_dlg.addButton(QMessageBox.Cancel)
-        type_dlg.setDefaultButton(btn_both)
-        type_dlg.exec()
-        type_clicked = type_dlg.clickedButton()
+        with owned_dialog(QMessageBox(self)) as type_dlg:
+            type_dlg.setWindowTitle(_t("import_type_title"))
+            type_dlg.setText(_t("import_type_text"))
+            type_dlg.setIcon(QMessageBox.Question)
+            btn_pattern = type_dlg.addButton(_t("import_type_pattern"), QMessageBox.ActionRole)
+            btn_singing = type_dlg.addButton(_t("import_type_singing"), QMessageBox.ActionRole)
+            btn_both = type_dlg.addButton(_t("import_type_both"), QMessageBox.ActionRole)
+            btn_other = type_dlg.addButton(_t("import_type_other"), QMessageBox.ActionRole)
+            type_dlg.addButton(QMessageBox.Cancel)
+            type_dlg.setDefaultButton(btn_both)
+            type_dlg.exec()
+            type_clicked = type_dlg.clickedButton()
         if type_clicked == btn_pattern:
             self._import_is_pattern, self._import_is_singing = 1, 0
         elif type_clicked == btn_singing:
@@ -2010,10 +2011,10 @@ class P29MainWindow(QMainWindow):
         # werden allen Songs des Imports additiv zugewiesen.
         import_genre_ids = None
         if offer_genre:
-            genre_dlg = _ImportGenreDialog(self.db, self)
-            if genre_dlg.exec() != QDialog.Accepted:
-                return  # Abbruch
-            import_genre_ids = genre_dlg.selected_genre_ids()
+            with owned_dialog(_ImportGenreDialog(self.db, self)) as genre_dlg:
+                if genre_dlg.exec() != QDialog.Accepted:
+                    return  # Abbruch
+                import_genre_ids = genre_dlg.selected_genre_ids()
 
         # 4) Import
         self._import_files(filepaths, copy_mode=copy_mode,
@@ -2402,15 +2403,15 @@ class P29MainWindow(QMainWindow):
                 for g in multi:
                     g.use_split = split
                 result.refresh_bundles()
-            dlg = ZipImportPreviewDialog(
-                result, lists, self._zip_lists_path(), self,
-                audition_cb=self._audition_zip_play,
-                dup_lookup=self._zip_dup_title,
-                linked_lookup=self._zip_linked_title)
-            accepted = dlg.exec() == QDialog.Accepted
-            self._stop_zip_audition()  # vor Commit/Cleanup Probehören stoppen
-            if accepted:
-                self._import_zip_bundles(result, dlg.get_decisions())
+            with owned_dialog(ZipImportPreviewDialog(
+                    result, lists, self._zip_lists_path(), self,
+                    audition_cb=self._audition_zip_play,
+                    dup_lookup=self._zip_dup_title,
+                    linked_lookup=self._zip_linked_title)) as dlg:
+                accepted = dlg.exec() == QDialog.Accepted
+                self._stop_zip_audition()  # vor Commit/Cleanup Probehören stoppen
+                if accepted:
+                    self._import_zip_bundles(result, dlg.get_decisions())
         finally:
             self._stop_zip_audition()
             zip_import.cleanup(result)
@@ -2635,18 +2636,21 @@ class P29MainWindow(QMainWindow):
     def _on_location_button_clicked(self, location_id=None):
         """Oeffnet den Lokation-Auswahl-Dialog."""
         current_id = location_id or self.session.location_id
-        dialog = LocationDialog(self.db, current_location_id=current_id, parent=self)
-        # Tutorial beim ersten Oeffnen anzeigen (Timer laeuft innerhalb exec())
-        if hasattr(self, 'tutorial_engine') and self.tutorial_engine:
-            from tutorial_definitions import LOCATION_DIALOG_STEPS
-            engine = self.tutorial_engine
-            steps = LOCATION_DIALOG_STEPS
-            QTimer.singleShot(300, lambda: engine.show_dialog_tutorial(
-                dialog, "location_dialog", steps
-            ))
-        if dialog.exec() == QDialog.Accepted:
-            location = dialog.get_selected_location()
-            self._set_current_location(location)
+        with owned_dialog(LocationDialog(
+                self.db, current_location_id=current_id, parent=self)) as dialog:
+            # Tutorial beim ersten Oeffnen anzeigen (Timer laeuft innerhalb exec())
+            if hasattr(self, 'tutorial_engine') and self.tutorial_engine:
+                from tutorial_definitions import LOCATION_DIALOG_STEPS
+                engine = self.tutorial_engine
+                steps = LOCATION_DIALOG_STEPS
+                # intern#304: dialog als Kontext, damit der Timer mit dem
+                # Dialog stirbt, wenn der vor Ablauf schon zu ist
+                QTimer.singleShot(300, dialog, lambda: engine.show_dialog_tutorial(
+                    dialog, "location_dialog", steps
+                ))
+            if dialog.exec() == QDialog.Accepted:
+                location = dialog.get_selected_location()
+                self._set_current_location(location)
 
     def _toggle_dock(self, dock, open_position="centered"):
         """Echtes Show/Hide-Toggle fuer ein Dock-Widget.
@@ -2761,20 +2765,20 @@ class P29MainWindow(QMainWindow):
 
     def _pick_session_programs(self):
         """Player-Button: session-globale Tanzprogramm-Wahl aendern (ohne Lokation)."""
-        dlg = _MultiProgramPickerDialog(
-            self.db, selected_ids=self.session.program_ids, parent=self)
-        if dlg.exec() == QDialog.Accepted:
-            self.session.set_program_ids(dlg.get_selected_ids())
+        with owned_dialog(_MultiProgramPickerDialog(
+                self.db, selected_ids=self.session.program_ids, parent=self)) as dlg:
+            if dlg.exec() == QDialog.Accepted:
+                self.session.set_program_ids(dlg.get_selected_ids())
 
     def _settings_pick_programs(self, current_ids, parent_widget=None):
         """Callback fuers Settings-Fenster: oeffnet den Picker, gibt neue IDs zurueck
         (oder None bei Abbruch). Persistenz/Anwendung macht das Settings-Fenster
         ueber den INI-Write + _on_settings_applied."""
-        dlg = _MultiProgramPickerDialog(
-            self.db, selected_ids=list(current_ids or []),
-            parent=(parent_widget.window() if parent_widget is not None else self))
-        if dlg.exec() == QDialog.Accepted:
-            return dlg.get_selected_ids()
+        parent = parent_widget.window() if parent_widget is not None else self
+        with owned_dialog(_MultiProgramPickerDialog(
+                self.db, selected_ids=list(current_ids or []), parent=parent)) as dlg:
+            if dlg.exec() == QDialog.Accepted:
+                return dlg.get_selected_ids()
         return None
 
     def _set_current_location(self, location: Location):
@@ -3375,32 +3379,33 @@ class P29MainWindow(QMainWindow):
         if (feedback_on and not in_audition and not suppress_break_feedback
                 and self.session.song):
             loc_id = self.session.location_id
-            dlg = FeedbackDialog(self.session.song, self, location_id=loc_id)
-            result = dlg.exec()
-            # Session-Suppression wirkt unabhaengig von Accept/Cancel
-            if dlg.suppress_session:
-                self._feedback_suppressed_session = True
-            if result == QDialog.Accepted:
-                new_q = dlg.quality
-                new_e = dlg.err
-                if new_q != self.session.song.quality:
-                    self.db.update_song_simple_field(
-                        self.session.song.id, 'quality', new_q)
-                    self.session.song.quality = new_q
-                    self.song_data.spin_quality.blockSignals(True)
-                    self.song_data.spin_quality.setValue(new_q)
-                    self.song_data.spin_quality.blockSignals(False)
-                if new_e != self.session.song.err:
-                    self.db.update_song_simple_field(
-                        self.session.song.id, 'err', new_e)
-                    self.session.song.err = new_e
-                    self.song_data.combo_err.blockSignals(True)
-                    idx = self.song_data.combo_err.findData(new_e)
-                    if idx >= 0:
-                        self.song_data.combo_err.setCurrentIndex(idx)
-                    self.song_data.combo_err.blockSignals(False)
-                if dlg.note_text and loc_id is not None:
-                    self._save_feedback_note(dlg.note_text, loc_id)
+            with owned_dialog(FeedbackDialog(
+                    self.session.song, self, location_id=loc_id)) as dlg:
+                result = dlg.exec()
+                # Session-Suppression wirkt unabhaengig von Accept/Cancel
+                if dlg.suppress_session:
+                    self._feedback_suppressed_session = True
+                if result == QDialog.Accepted:
+                    new_q = dlg.quality
+                    new_e = dlg.err
+                    if new_q != self.session.song.quality:
+                        self.db.update_song_simple_field(
+                            self.session.song.id, 'quality', new_q)
+                        self.session.song.quality = new_q
+                        self.song_data.spin_quality.blockSignals(True)
+                        self.song_data.spin_quality.setValue(new_q)
+                        self.song_data.spin_quality.blockSignals(False)
+                    if new_e != self.session.song.err:
+                        self.db.update_song_simple_field(
+                            self.session.song.id, 'err', new_e)
+                        self.session.song.err = new_e
+                        self.song_data.combo_err.blockSignals(True)
+                        idx = self.song_data.combo_err.findData(new_e)
+                        if idx >= 0:
+                            self.song_data.combo_err.setCurrentIndex(idx)
+                        self.song_data.combo_err.blockSignals(False)
+                    if dlg.note_text and loc_id is not None:
+                        self._save_feedback_note(dlg.note_text, loc_id)
         if in_audition:
             # Im Audition-Modus (Loop-Finder-Audition, Player-Audition BL-074):
             # keine song_stopped-Rules feuern. Auto-Advance, Warn-Reset etc.
@@ -5268,25 +5273,25 @@ class P29MainWindow(QMainWindow):
         if not active_label and progs:
             active_label = progs[0][2] or progs[0][1]
 
-        dlg = ToCallFillDialog(self.db, progs, active_label, self)
-        if dlg.exec() != QDialog.Accepted:
-            return
-        selected = dlg.selected_calls()
-        if dlg.action == "fill":
-            self.to_call_widget.fill(selected)
-            self.dock_to_call.setVisible(True)
-            self.dock_to_call.raise_()
-        elif dlg.action == "notes":
-            import call_selection as cs
-            from shortcode_parser import shortcode_text
-            if not self._notes_require_location():
+        with owned_dialog(ToCallFillDialog(self.db, progs, active_label, self)) as dlg:
+            if dlg.exec() != QDialog.Accepted:
                 return
-            self._notes_ensure_init()
-            params = cs.build_shortcode_params(
-                dlg.program_label, dlg.all_names, [n for _, n in selected])
-            self.notes_widget.add_note(shortcode_text("to_call", params))
-            self.dock_notes.setVisible(True)
-            self.dock_notes.raise_()
+            selected = dlg.selected_calls()
+            if dlg.action == "fill":
+                self.to_call_widget.fill(selected)
+                self.dock_to_call.setVisible(True)
+                self.dock_to_call.raise_()
+            elif dlg.action == "notes":
+                import call_selection as cs
+                from shortcode_parser import shortcode_text
+                if not self._notes_require_location():
+                    return
+                self._notes_ensure_init()
+                params = cs.build_shortcode_params(
+                    dlg.program_label, dlg.all_names, [n for _, n in selected])
+                self.notes_widget.add_note(shortcode_text("to_call", params))
+                self.dock_notes.setVisible(True)
+                self.dock_notes.raise_()
 
     def _notes_require_location(self) -> bool:
         """Prueft ob eine Lokation gewaehlt ist. Zeigt Warnung wenn nicht. True = OK."""
@@ -6478,8 +6483,8 @@ class P29MainWindow(QMainWindow):
         """Oeffnet das Diagnose-Center (Strang 3)."""
         try:
             from diagnose_center import DiagnoseCenterDialog
-            dlg = DiagnoseCenterDialog(self._app_dir, parent=self)
-            dlg.exec()
+            with owned_dialog(DiagnoseCenterDialog(self._app_dir, parent=self)) as dlg:
+                dlg.exec()
         except Exception as e:
             QMessageBox.warning(
                 self, _t("diag_window_title"),
@@ -6513,8 +6518,8 @@ class P29MainWindow(QMainWindow):
 
     def _manage_genres(self):
         """Oeffnet den Genre-Manager-Dialog."""
-        dlg = _GenreManagerDialog(self.db, parent=self)
-        dlg.exec()
+        with owned_dialog(_GenreManagerDialog(self.db, parent=self)) as dlg:
+            dlg.exec()
         # Songlist und Planner nach Aenderungen aktualisieren
         self.playlist_manager.refresh_genres()
         self.playlist_manager.refresh()
@@ -6525,8 +6530,8 @@ class P29MainWindow(QMainWindow):
 
     def _manage_dance_programs(self):
         """Oeffnet den Tanzprogramm-Manager-Dialog."""
-        dlg = _DanceProgramManagerDialog(self.db, parent=self)
-        dlg.exec()
+        with owned_dialog(_DanceProgramManagerDialog(self.db, parent=self)) as dlg:
+            dlg.exec()
 
     def _get_current_target_duration(self) -> float:
         """BL-085: Gibt target_duration_min des aktiven Tanzprogramms zurueck (Fallback 7.0)."""
@@ -6648,21 +6653,19 @@ class P29MainWindow(QMainWindow):
                     idx = self.sequences_widget.get_current_seq_idx()
                     self.sequence_view_widget.set_sequence(self.db, seq_ids, idx)
 
-        dlg = SequenceEditorDialog(
-            self.db, self, seq_id=seq_id, on_saved=_after_save,
-            # intern#219: Hinweis "ausgeblendet" nur, wenn die Liste sie nicht
-            # dauerhaft zeigt (nach _after_save gefragt)
-            keeps_hidden_shown=lambda: self.sequences_widget.keeps_hidden_shown)
-        data_version = self.db.sequence_data_version()
-        try:
+        # intern#303: Der Dialog haengt am Hauptfenster und bliebe sonst
+        # nach jedem Oeffnen samt Highlighter und Timer am Leben. Ohne
+        # Abraeumen stuerzte die App nach einigen Oeffnungen hart ab,
+        # mit Abraeumen nicht (Absturz-Serie in intern#303); das Warum
+        # ist noch offen.
+        with owned_dialog(SequenceEditorDialog(
+                self.db, self, seq_id=seq_id, on_saved=_after_save,
+                # intern#219: Hinweis "ausgeblendet" nur, wenn die Liste sie
+                # nicht dauerhaft zeigt (nach _after_save gefragt)
+                keeps_hidden_shown=lambda: self.sequences_widget.keeps_hidden_shown)
+                ) as dlg:
+            data_version = self.db.sequence_data_version()
             dlg.exec()
-        finally:
-            # intern#303: Der Dialog haengt am Hauptfenster und bliebe sonst
-            # nach jedem Oeffnen samt Highlighter und Timer am Leben. Ohne
-            # Abraeumen stuerzte die App nach einigen Oeffnungen hart ab,
-            # mit Abraeumen nicht (Absturz-Serie in intern#303); das Warum
-            # ist noch offen.
-            dlg.deleteLater()
         if self.db.sequence_data_version() != data_version:
             # intern#277: Der Figuren-Picker schreibt sofort, auch ohne Speichern.
             # Die gezeigte Sequenz neu lesen, Square Flow zieht dann nach.
@@ -6672,16 +6675,16 @@ class P29MainWindow(QMainWindow):
 
     def _on_deduplication(self):
         """Menue: Duplikate-Dialog oeffnen."""
-        dlg = DeduplicationDialog(self.db, self)
-        dlg.exec()
-        if dlg.deleted_count() > 0:
-            # Wie beim Loeschen: War das Duplikat das letzte seines gefilterten
-            # Typs, faellt der Typfilter auf "Alle" zurueck (Review zu #215).
-            self.sequences_widget._populate_dropdowns()
-            self.sequences_widget.load_sequences()
-            # intern#288: wie beim Loeschen in der Liste das Detail informieren,
-            # sonst zeigt es weiter eine geloeschte Sequenz
-            self._on_sequences_deleted(dlg.deleted_ids())
+        with owned_dialog(DeduplicationDialog(self.db, self)) as dlg:
+            dlg.exec()
+            if dlg.deleted_count() > 0:
+                # Wie beim Loeschen: War das Duplikat das letzte seines gefilterten
+                # Typs, faellt der Typfilter auf "Alle" zurueck (Review zu #215).
+                self.sequences_widget._populate_dropdowns()
+                self.sequences_widget.load_sequences()
+                # intern#288: wie beim Loeschen in der Liste das Detail informieren,
+                # sonst zeigt es weiter eine geloeschte Sequenz
+                self._on_sequences_deleted(dlg.deleted_ids())
 
     def _on_call_mapping(self):
         """Menue: Call-Mapping-Dialog oeffnen."""
@@ -6701,22 +6704,22 @@ class P29MainWindow(QMainWindow):
         # intern#177: Das Sequenz-Detail soll danach dieselbe Sequenz mit der
         # neuen Zuordnung zeigen (das Neuladen der Liste stellt es sonst um).
         shown = self.sequence_view_widget.shown_state()
-        dlg = CallMappingDialog(self.db, self, focus_texts=focus_texts)
-        if dlg.exec() == QDialog.Accepted:
-            # intern#278: Ebene und Figuren der betroffenen Sequenzen zieht schon
-            # die DB-Schicht nach; global neu rechnen nur nach einer Teilung am
-            # Komma (aendert die Sequenzen selbst)
-            if dlg.split_done:
-                self.sequences_widget._do_remapping()
-            else:
-                self.sequences_widget.refresh_after_mapping()
-            self.sequence_view_widget.restore_shown(shown)
-        elif dlg.wrote_assignments:
-            # "Optimieren" (intern#97) hat schon geschrieben und die Baender
-            # nachgerechnet -> bei Abbrechen nur die Sequenzansicht neu laden,
-            # nicht noch einmal rechnen (~120 ms auf dem Main-Thread).
-            self.sequences_widget.load_sequences()
-            self.sequence_view_widget.restore_shown(shown)
+        with owned_dialog(CallMappingDialog(self.db, self, focus_texts=focus_texts)) as dlg:
+            if dlg.exec() == QDialog.Accepted:
+                # intern#278: Ebene und Figuren der betroffenen Sequenzen zieht schon
+                # die DB-Schicht nach; global neu rechnen nur nach einer Teilung am
+                # Komma (aendert die Sequenzen selbst)
+                if dlg.split_done:
+                    self.sequences_widget._do_remapping()
+                else:
+                    self.sequences_widget.refresh_after_mapping()
+                self.sequence_view_widget.restore_shown(shown)
+            elif dlg.wrote_assignments:
+                # "Optimieren" (intern#97) hat schon geschrieben und die Baender
+                # nachgerechnet -> bei Abbrechen nur die Sequenzansicht neu laden,
+                # nicht noch einmal rechnen (~120 ms auf dem Main-Thread).
+                self.sequences_widget.load_sequences()
+                self.sequence_view_widget.restore_shown(shown)
 
     def _remap_keeping_shown(self):
         """Remapping ausserhalb des Call-Mapping-Dialogs (Mapping-Import, Zahnrad):
@@ -6799,10 +6802,11 @@ class P29MainWindow(QMainWindow):
 
     def _on_import_sequences_universal(self):
         """Universeller Sequenz-Import (BL-098): erkennt MDB/JSON/CSDS/Freitext."""
-        dlg = SequenceImportDialog(self.db, self._settings, parent=self)
-        if dlg.exec() != QDialog.Accepted:
-            return
-        inserted, skipped = dlg.get_summary()
+        with owned_dialog(SequenceImportDialog(
+                self.db, self._settings, parent=self)) as dlg:
+            if dlg.exec() != QDialog.Accepted:
+                return
+            inserted, skipped = dlg.get_summary()
         # Tabelle + Dropdowns aktualisieren
         self.sequences_widget._populate_dropdowns()
         self.sequences_widget.load_sequences()
@@ -6831,79 +6835,79 @@ class P29MainWindow(QMainWindow):
         )
         from path_manager import MUSIC_DIR_SLOTS
 
-        dlg = QDialog(self)
-        dlg.setWindowTitle(_t("music_dirs_title"))
-        dlg.setMinimumWidth(560)
+        with owned_dialog(QDialog(self)) as dlg:
+            dlg.setWindowTitle(_t("music_dirs_title"))
+            dlg.setMinimumWidth(560)
 
-        main_layout = QVBoxLayout(dlg)
-        main_layout.setSpacing(8)
+            main_layout = QVBoxLayout(dlg)
+            main_layout.setSpacing(8)
 
-        line_edits = []
+            line_edits = []
 
-        for slot in range(1, MUSIC_DIR_SLOTS + 1):
-            if slot == 1:
-                label_text = _t("music_dirs_slot1_label")
-            else:
-                label_text = _t("music_dirs_slot_label", slot=slot)
+            for slot in range(1, MUSIC_DIR_SLOTS + 1):
+                if slot == 1:
+                    label_text = _t("music_dirs_slot1_label")
+                else:
+                    label_text = _t("music_dirs_slot_label", slot=slot)
 
-            label = QLabel(label_text)
-            main_layout.addWidget(label)
+                label = QLabel(label_text)
+                main_layout.addWidget(label)
 
-            row = QHBoxLayout()
-            row.setSpacing(4)
+                row = QHBoxLayout()
+                row.setSpacing(4)
 
-            edit = QLineEdit()
-            edit.setReadOnly(True)
-            edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            current_path = self.paths.get_music_dir_raw(slot)
-            edit.setText(current_path)
-            row.addWidget(edit)
+                edit = QLineEdit()
+                edit.setReadOnly(True)
+                edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+                current_path = self.paths.get_music_dir_raw(slot)
+                edit.setText(current_path)
+                row.addWidget(edit)
 
-            btn_browse = QPushButton(_t("music_dirs_browse"))
-            btn_browse.setObjectName("fileBtn")
-            btn_browse.setFixedWidth(36)
-            btn_browse.setToolTip(_t("music_dirs_dialog_title", slot=slot))
+                btn_browse = QPushButton(_t("music_dirs_browse"))
+                btn_browse.setObjectName("fileBtn")
+                btn_browse.setFixedWidth(36)
+                btn_browse.setToolTip(_t("music_dirs_dialog_title", slot=slot))
 
-            def _make_browse(s, ed):
-                def _browse():
-                    start = ed.text() or self.paths.app_dir
-                    chosen = QFileDialog.getExistingDirectory(
-                        dlg, _t("music_dirs_dialog_title", slot=s), start
-                    )
-                    if chosen:
-                        ed.setText(chosen)
-                return _browse
+                def _make_browse(s, ed):
+                    def _browse():
+                        start = ed.text() or self.paths.app_dir
+                        chosen = QFileDialog.getExistingDirectory(
+                            dlg, _t("music_dirs_dialog_title", slot=s), start
+                        )
+                        if chosen:
+                            ed.setText(chosen)
+                    return _browse
 
-            btn_browse.clicked.connect(_make_browse(slot, edit))
-            row.addWidget(btn_browse)
+                btn_browse.clicked.connect(_make_browse(slot, edit))
+                row.addWidget(btn_browse)
 
-            if slot > 1:
-                btn_clear = QPushButton(_t("music_dirs_clear"))
-                btn_clear.setFixedWidth(60)
+                if slot > 1:
+                    btn_clear = QPushButton(_t("music_dirs_clear"))
+                    btn_clear.setFixedWidth(60)
 
-                def _make_clear(ed):
-                    def _clear():
-                        ed.clear()
-                    return _clear
+                    def _make_clear(ed):
+                        def _clear():
+                            ed.clear()
+                        return _clear
 
-                btn_clear.clicked.connect(_make_clear(edit))
-                row.addWidget(btn_clear)
+                    btn_clear.clicked.connect(_make_clear(edit))
+                    row.addWidget(btn_clear)
 
-            main_layout.addLayout(row)
-            line_edits.append(edit)
+                main_layout.addLayout(row)
+                line_edits.append(edit)
 
-        main_layout.addSpacing(8)
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.accepted.connect(dlg.accept)
-        buttons.rejected.connect(dlg.reject)
-        main_layout.addWidget(buttons)
+            main_layout.addSpacing(8)
+            buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+            buttons.accepted.connect(dlg.accept)
+            buttons.rejected.connect(dlg.reject)
+            main_layout.addWidget(buttons)
 
-        if dlg.exec() == QDialog.Accepted:
-            for slot, edit in enumerate(line_edits, start=1):
-                self.paths.set_music_dir(edit.text().strip(), slot=slot)
-            QMessageBox.information(
-                self, _t("music_dirs_title"), _t("music_dirs_saved")
-            )
+            if dlg.exec() == QDialog.Accepted:
+                for slot, edit in enumerate(line_edits, start=1):
+                    self.paths.set_music_dir(edit.text().strip(), slot=slot)
+                QMessageBox.information(
+                    self, _t("music_dirs_title"), _t("music_dirs_saved")
+                )
 
     def _change_import_dir(self):
         """Aendert das Import-Verzeichnis per Dialog."""
@@ -7369,16 +7373,16 @@ class P29MainWindow(QMainWindow):
     # ---- Einstellungen-Dialog (BL-129) ----
 
     def _show_settings_dialog(self, focus_key=None):
-        dlg = SettingsDialog(
-            self,
-            self._settings,
-            skin_mgr=self.skin_mgr,
-            on_apply=self._on_settings_applied,
-            program_picker_cb=self._settings_pick_programs,
-            program_label_cb=self._program_codes_label,
-            focus_key=focus_key,
-        )
-        dlg.exec()
+        with owned_dialog(SettingsDialog(
+                self,
+                self._settings,
+                skin_mgr=self.skin_mgr,
+                on_apply=self._on_settings_applied,
+                program_picker_cb=self._settings_pick_programs,
+                program_label_cb=self._program_codes_label,
+                focus_key=focus_key,
+        )) as dlg:
+            dlg.exec()
 
     def _on_settings_applied(self, changed_keys: list):
         """Live-Apply soweit moeglich nach Einstellungs-Aenderungen."""
@@ -8419,35 +8423,35 @@ def _show_language_dialog() -> str:
     """
     QApplication.restoreOverrideCursor()
     QApplication.setOverrideCursor(Qt.ArrowCursor)
-    dlg = QDialog()
-    dlg.setWindowTitle("Callers Caddy")
-    dlg.setFixedSize(420, 140)
-    layout = QVBoxLayout(dlg)
-    layout.setSpacing(16)
+    with owned_dialog(QDialog()) as dlg:
+        dlg.setWindowTitle("Callers Caddy")
+        dlg.setFixedSize(420, 140)
+        layout = QVBoxLayout(dlg)
+        layout.setSpacing(16)
 
-    lbl = QLabel("Please select your language:\nBitte waehlen Sie Ihre Sprache:\n言語を選択してください:")
-    lbl.setAlignment(Qt.AlignCenter)
-    lbl.setStyleSheet("font-size: 14px;")
-    layout.addWidget(lbl)
+        lbl = QLabel("Please select your language:\nBitte waehlen Sie Ihre Sprache:\n言語を選択してください:")
+        lbl.setAlignment(Qt.AlignCenter)
+        lbl.setStyleSheet("font-size: 14px;")
+        layout.addWidget(lbl)
 
-    btn_layout = QHBoxLayout()
-    btn_en = QPushButton("Start in English")
-    btn_en.setMinimumHeight(36)
-    btn_de = QPushButton("In Deutsch starten")
-    btn_de.setMinimumHeight(36)
-    btn_ja = QPushButton("日本語で開始")
-    btn_ja.setMinimumHeight(36)
-    btn_layout.addWidget(btn_en)
-    btn_layout.addWidget(btn_de)
-    btn_layout.addWidget(btn_ja)
-    layout.addLayout(btn_layout)
+        btn_layout = QHBoxLayout()
+        btn_en = QPushButton("Start in English")
+        btn_en.setMinimumHeight(36)
+        btn_de = QPushButton("In Deutsch starten")
+        btn_de.setMinimumHeight(36)
+        btn_ja = QPushButton("日本語で開始")
+        btn_ja.setMinimumHeight(36)
+        btn_layout.addWidget(btn_en)
+        btn_layout.addWidget(btn_de)
+        btn_layout.addWidget(btn_ja)
+        layout.addLayout(btn_layout)
 
-    chosen = ["de"]  # Mutable default
-    btn_en.clicked.connect(lambda: (chosen.__setitem__(0, "en"), dlg.accept()))
-    btn_de.clicked.connect(lambda: (chosen.__setitem__(0, "de"), dlg.accept()))
-    btn_ja.clicked.connect(lambda: (chosen.__setitem__(0, "ja"), dlg.accept()))
+        chosen = ["de"]  # Mutable default
+        btn_en.clicked.connect(lambda: (chosen.__setitem__(0, "en"), dlg.accept()))
+        btn_de.clicked.connect(lambda: (chosen.__setitem__(0, "de"), dlg.accept()))
+        btn_ja.clicked.connect(lambda: (chosen.__setitem__(0, "ja"), dlg.accept()))
 
-    dlg.exec()
+        dlg.exec()
     QApplication.restoreOverrideCursor()
     return chosen[0]
 
@@ -8460,12 +8464,12 @@ def _report_db_update_problems(parent, problems: list, settings):
     Dialog bei jedem Start."""
     _crash_handler.report_once(
         settings, "Datenbank-Update unvollstaendig (intern#145)", problems)
-    msg = QMessageBox(parent)
-    msg.setWindowTitle(_t("db_update_problem_title"))
-    msg.setIcon(QMessageBox.Warning)
-    msg.setText(_t("db_update_problem_text"))
-    msg.setDetailedText("\n".join(problems))
-    msg.exec()
+    with owned_dialog(QMessageBox(parent)) as msg:
+        msg.setWindowTitle(_t("db_update_problem_title"))
+        msg.setIcon(QMessageBox.Warning)
+        msg.setText(_t("db_update_problem_text"))
+        msg.setDetailedText("\n".join(problems))
+        msg.exec()
 
 
 def _show_crash_log_notice(parent, crash_logs: list, settings):
@@ -8476,16 +8480,16 @@ def _show_crash_log_notice(parent, crash_logs: list, settings):
     count = len(crash_logs)
     newest = crash_logs[0]
     _crash_handler.mark_notified(settings, newest)
-    msg = QMessageBox(parent)
-    msg.setWindowTitle(_t("crash_notice_title"))
-    msg.setIcon(QMessageBox.Information)
-    msg.setText(_t("crash_notice_text", count=count))
-    msg.setInformativeText(os.path.basename(newest))
-    btn_show = msg.addButton(_t("crash_notice_btn_show"), QMessageBox.ActionRole)
-    btn_folder = msg.addButton(_t("crash_notice_btn_folder"), QMessageBox.ActionRole)
-    msg.addButton(_t("crash_notice_btn_dismiss"), QMessageBox.RejectRole)
-    msg.exec()
-    clicked = msg.clickedButton()
+    with owned_dialog(QMessageBox(parent)) as msg:
+        msg.setWindowTitle(_t("crash_notice_title"))
+        msg.setIcon(QMessageBox.Information)
+        msg.setText(_t("crash_notice_text", count=count))
+        msg.setInformativeText(os.path.basename(newest))
+        btn_show = msg.addButton(_t("crash_notice_btn_show"), QMessageBox.ActionRole)
+        btn_folder = msg.addButton(_t("crash_notice_btn_folder"), QMessageBox.ActionRole)
+        msg.addButton(_t("crash_notice_btn_dismiss"), QMessageBox.RejectRole)
+        msg.exec()
+        clicked = msg.clickedButton()
     if clicked == btn_show:
         try:
             os.startfile(newest)

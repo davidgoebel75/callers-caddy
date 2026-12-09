@@ -36,6 +36,9 @@ SEQ_HIDDEN_MODE = "sequences/hidden_sequences_mode"
 SEQ_HIDDEN_MODES = ("off", "on_start", "always")
 # intern#186: Filterspalte im Sequenzen-Widget ausgeklappt
 SEQ_FILTER_PANEL_OPEN = "sequences/filter_panel_open"
+# intern#299: Startzustand der Filterspalte: last (wie zuletzt) | open | closed
+SEQ_FILTER_PANEL_START = "sequences/filter_panel_start"
+SEQ_FILTER_PANEL_STARTS = ("last", "open", "closed")
 # Review #224: ausgeblendete Listenspalten, mit Komma getrennt (type, difficulty)
 SEQ_HIDDEN_COLUMNS = "sequences/hidden_columns"
 # intern#247: Square Flow (Choreo-Engine)
@@ -96,6 +99,7 @@ _ENTRIES = (
     # intern#258 (vorher #205 als Bool show_hidden_on_start): Ausgeblendete
     # Sequenzen off | on_start | always
     _k(SEQ_HIDDEN_MODE, str, "off", True),
+    _k(SEQ_FILTER_PANEL_START, str, "last", True),
     _k(SEQ_FILTER_PANEL_OPEN, bool, True),
     _k(SEQ_HIDDEN_COLUMNS, str, ""),
     # intern#164: Etiketten im Sequenz-Detail (nur Rechtsklick, nicht im Dialog;
