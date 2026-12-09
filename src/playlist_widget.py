@@ -1527,9 +1527,8 @@ class PlaylistManagerWidget(QWidget):
         with owned_dialog(dlg):
             if dlg.exec() != QDialog.Accepted:
                 return
-
-        n = spin_tipps.value()
-        strategy = combo_strategy.currentData()
+            n = spin_tipps.value()
+            strategy = combo_strategy.currentData()
 
         # Bei Zufalls-Sortierung vor jedem Auto-Fill neu mischen: sonst liefert
         # der Ziehungs-Cache bei jedem Klick dieselbe Playlist.

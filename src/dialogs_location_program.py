@@ -1378,8 +1378,11 @@ class _GenreManagerDialog(QDialog):
             with owned_dialog(dlg):
                 if dlg.exec() != QDialog.Accepted:
                     return
-            if rb_reassign.isChecked() and combo.currentIndex() >= 0:
-                self.db.delete_genre(gid, reassign_to_id=combo.currentData())
+                reassign_to = (combo.currentData()
+                               if rb_reassign.isChecked() and combo.currentIndex() >= 0
+                               else None)
+            if reassign_to is not None:
+                self.db.delete_genre(gid, reassign_to_id=reassign_to)
             else:
                 self.db.delete_genre(gid)
         else:

@@ -193,7 +193,6 @@ _EXEC_NOT_A_DIALOG = {"QApplication", "QCoreApplication", "QGuiApplication",
                       "QEventLoop", "QMenu", "QDrag"}
 
 
-
 def _class_name(call: ast.Call):
     func = call.func
     return getattr(func, "id", None) or getattr(func, "attr", None)
