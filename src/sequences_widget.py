@@ -2014,6 +2014,14 @@ class SequencesWidget(QWidget):
         """intern#258: Stufe "immer anzeigen" gerade wirksam?"""
         return self._include_hidden
 
+    @property
+    def keeps_hidden_shown(self) -> bool:
+        """intern#219: Bleiben ausgeblendete Sequenzen ueber den naechsten
+        Filterwechsel hinaus in der Liste? Stufe "immer anzeigen" oder per
+        Rechtsklick eingeblendet. Das kurze Einblenden nach dem Speichern im
+        Editor zaehlt nicht: der naechste Filterwechsel beendet es."""
+        return self._include_hidden or (self._show_hidden and self._keep_hidden)
+
     def set_including_hidden(self, on: bool):
         """intern#258: Rote Sequenzen dauerhaft in der Liste (Stufe 3) an/aus.
 
@@ -2739,15 +2747,22 @@ class SequenceEditorDialog(QDialog):
         parent: Eltern-Widget
         seq_id: Falls gesetzt, wird diese bestehende Sequenz geladen (Bearbeiten).
         on_saved: Callback on_saved(seq_id, was_new) nach erfolgreichem Speichern.
+        keeps_hidden_shown: Callable -> bool (intern#219): zeigt die Sequenzliste
+            ausgeblendete Sequenzen dauerhaft? Dann entfaellt der Hinweis, dass
+            die gespeicherte bzw. gefundene Sequenz ausgeblendet ist.
     """
 
     MAX_CALLS = 15
+    # intern#219: so viele Zeilen ohne Zuordnung nennt der Hinweis, dann "..."
+    _HIDDEN_LINES = 10
 
-    def __init__(self, db, parent=None, seq_id: int = None, on_saved=None):
+    def __init__(self, db, parent=None, seq_id: int = None, on_saved=None,
+                 keeps_hidden_shown=None):
         super().__init__(parent)
         self.db = db
         self._seq_id = seq_id              # None = Neuanlage
         self._on_saved = on_saved
+        self._keeps_hidden_shown = keeps_hidden_shown
         self._map_cache = {}               # call_text -> 'gruen'|'gelb'|None
         self._matcher = None               # CallMatcher (lazy)
         self._lookups = None               # (exact_lookup, rest_lookup), lazy
@@ -3123,8 +3138,40 @@ class SequenceEditorDialog(QDialog):
             QMessageBox.information(self, _t("seq_editor_btn_dup"),
                                     _t("seq_editor_dup_none"))
         else:
-            QMessageBox.warning(self, _t("seq_editor_btn_dup"),
-                                _t("seq_editor_dup_found", id=dup_id))
+            # intern#219: ausgeblendet? Sonst glaubt man an einen Fehler.
+            text = html.escape(_t("seq_editor_dup_found", id=dup_id))
+            if self._hidden_unmapped(dup_id):
+                text += "<br><br>" + html.escape(_t("seq_editor_dup_hidden"))
+            QMessageBox.warning(self, _t("seq_editor_btn_dup"), f"<p>{text}</p>")
+
+    def _hidden_unmapped(self, seq_id: int) -> list:
+        """intern#219: Zeilen ohne Zuordnung, wenn die Sequenz deshalb in der
+        Liste ausgeblendet ist; leer, wenn sie dort zu sehen ist (alles
+        zugeordnet oder die Liste zeigt ausgeblendete dauerhaft)."""
+        if self._keeps_hidden_shown is not None and self._keeps_hidden_shown():
+            return []
+        return self.db.get_unmapped_call_texts_of_sequence(seq_id)
+
+    def _saved_message(self, seq_id: int) -> str:
+        """intern#219: Text nach dem Speichern. Ist die Sequenz ausgeblendet,
+        nennt er die Zeilen ohne Zuordnung und die Wege, sie zu sehen.
+
+        Als Rich Text mit escapten Call-Texten: die statische Meldung raeumt
+        sich selbst ab, kennt aber kein PlainText, und '<' im Call-Text darf
+        nicht als Tag gelten."""
+        texts = self._hidden_unmapped(seq_id)
+        if not texts:
+            return _t("seq_editor_saved")
+        shown = texts[:self._HIDDEN_LINES]
+        lines = [html.escape(t) for t in shown]
+        if len(texts) > len(shown):
+            lines.append(html.escape(_t("seq_editor_save_suggestions_more",
+                                        count=len(texts) - len(shown))))
+        parts = [html.escape(_t(key)).replace("\n", "<br>") for key in (
+            "seq_editor_saved", "seq_editor_saved_hidden",
+            "seq_editor_saved_hidden_howto")]
+        return (f"<p>{parts[0]}</p><p>{parts[1]}</p>"
+                f"<p>{'<br>'.join(lines)}</p><p>{parts[2]}</p>")
 
     def _on_save(self):
         """Speichert die Sequenz (Neuanlage oder Update)."""
@@ -3168,7 +3215,7 @@ class SequenceEditorDialog(QDialog):
             self._on_saved(new_id, was_new)
 
         QMessageBox.information(self, _t("seq_editor_title"),
-                                _t("seq_editor_saved"))
+                                self._saved_message(new_id))
         # Nach Neuanlage gleich fuer den naechsten Datensatz leeren
         if was_new:
             self._combo_type.setCurrentText(seq_type)

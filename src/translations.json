@@ -3286,14 +3286,14 @@
     "ja": "{count} Calls が入力されましたが、最大は {max} です。短くしてください。"
   },
   "seq_editor_save_suggestions": {
-    "de": "{count} Call-Texte haben Vorschläge mit noch fehlenden Figuren – jetzt übernehmen?",
-    "en": "{count} call texts have suggestions with figures still missing – adopt them as assignments now?",
-    "ja": "{count} 件のコールテキストにまだ割り当てられていないフィギュアの提案があります。今すぐ適用しますか？"
+    "de": "Für {count} Zeilen kennt CC die gemeinten Figuren noch nicht vollständig. Vorschläge übernehmen?\n\nDein Text bleibt genau so, wie du ihn eingegeben hast. Festgelegt wird nur, welche Figuren mit den Zeilen gemeint sind (Zuordnung). Sequenzen mit Zeilen ohne Zuordnung werden in der Liste ausgeblendet.",
+    "en": "For {count} lines, CC does not yet know all the figures they mean. Adopt the suggestions?\n\nYour text stays exactly as you typed it. This only sets which figures the lines means (assignment). Sequences with lines that have no assignment are hidden in the list.",
+    "ja": "{count} 行について、意味するフィギュアがまだすべて分かっていません。提案を適用しますか？\n\n入力したテキストはそのまま変わりません。これらの行がどのフィギュアを意味するか（割り当て）だけを決めます。割り当てのない行を含むシーケンスはリストで非表示になります。"
   },
   "seq_editor_save_suggestions_one": {
-    "de": "Ein Call-Text hat einen Vorschlag mit noch fehlenden Figuren – jetzt übernehmen?",
-    "en": "One call text has a suggestion with figures still missing – adopt it as an assignment now?",
-    "ja": "1 件のコールテキストにまだ割り当てられていないフィギュアの提案があります。今すぐ適用しますか？"
+    "de": "Für eine Zeile kennt CC die gemeinten Figuren noch nicht vollständig. Vorschlag übernehmen?\n\nDein Text bleibt genau so, wie du ihn eingegeben hast. Festgelegt wird nur, welche Figuren mit der Zeile gemeint sind (Zuordnung). Sequenzen mit Zeilen ohne Zuordnung werden in der Liste ausgeblendet.",
+    "en": "For one line, CC does not yet know all the figures it means. Adopt the suggestion?\n\nYour text stays exactly as you typed it. This only sets which figures the line means (assignment). Sequences with lines that have no assignment are hidden in the list.",
+    "ja": "1 行について、意味するフィギュアがまだすべて分かっていません。提案を適用しますか？\n\n入力したテキストはそのまま変わりません。この行がどのフィギュアを意味するか（割り当て）だけを決めます。割り当てのない行を含むシーケンスはリストで非表示になります。"
   },
   "seq_editor_save_suggestions_more": {
     "de": "… und {count} weitere",
@@ -3305,6 +3305,16 @@
     "en": "Sequence saved.",
     "ja": "シーケンスを保存しました。"
   },
+  "seq_editor_saved_hidden": {
+    "de": "In der Sequenzliste wird sie aber ausgeblendet, weil diese Zeilen keine Zuordnung haben:",
+    "en": "However, it is hidden in the sequence list because these lines have no assignment:",
+    "ja": "ただし、次の行に割り当てがないため、シーケンスリストでは非表示になります："
+  },
+  "seq_editor_saved_hidden_howto": {
+    "de": "So wird sie sichtbar:\n• Zeilen zuordnen: im Editor Doppelklick auf die Zeile\n• Rechtsklick in der Sequenzliste: „Auch ausgeblendete Sequenzen anzeigen“\n• dauerhaft: Einstellung „Ausgeblendete Sequenzen“ auf „Immer anzeigen“",
+    "en": "To see it:\n• Assign the lines: double-click the line in the editor\n• Right-click in the sequence list: “Also show hidden sequences”\n• Permanently: set “Hidden sequences” to “Always show” in the settings",
+    "ja": "表示するには：\n• 行を割り当てる：エディタで行をダブルクリック\n• シーケンスリストで右クリック：「非表示のシーケンスも表示」\n• 常に表示：設定の「非表示のシーケンス」を「常に表示」にする"
+  },
   "seq_editor_dup_none": {
     "de": "Keine identische Sequenz gefunden.",
     "en": "No identical sequence found.",
@@ -3314,6 +3324,11 @@
     "de": "Achtung: Eine identische Sequenz existiert bereits (#{id}).",
     "en": "Warning: an identical sequence already exists (#{id}).",
     "ja": "注意: 同一のシーケンスがすでに存在します (#{id})。"
+  },
+  "seq_editor_dup_hidden": {
+    "de": "Sie ist in der Sequenzliste ausgeblendet, weil Zeilen keine Zuordnung haben. Rechtsklick in der Liste „Auch ausgeblendete Sequenzen anzeigen“ zeigt sie.",
+    "en": "It is hidden in the sequence list because some lines have no assignment. Right-click in the list and choose “Also show hidden sequences” to see it.",
+    "ja": "割り当てのない行があるため、シーケンスリストでは非表示になっています。リストで右クリックして「非表示のシーケンスも表示」を選ぶと表示されます。"
   },
   "menu_deduplication": {
     "de": "Duplikate entfernen...",

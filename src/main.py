@@ -6648,8 +6648,11 @@ class P29MainWindow(QMainWindow):
                     idx = self.sequences_widget.get_current_seq_idx()
                     self.sequence_view_widget.set_sequence(self.db, seq_ids, idx)
 
-        dlg = SequenceEditorDialog(self.db, self, seq_id=seq_id,
-                                   on_saved=_after_save)
+        dlg = SequenceEditorDialog(
+            self.db, self, seq_id=seq_id, on_saved=_after_save,
+            # intern#219: Hinweis "ausgeblendet" nur, wenn die Liste sie nicht
+            # dauerhaft zeigt (nach _after_save gefragt)
+            keeps_hidden_shown=lambda: self.sequences_widget.keeps_hidden_shown)
         data_version = self.db.sequence_data_version()
         try:
             dlg.exec()
