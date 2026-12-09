@@ -113,6 +113,34 @@ def _no_modal_dialog(monkeypatch):
     monkeypatch.setattr(QDialog, "exec", _blocked("QDialog.exec"))
 
 
+@pytest.fixture(scope="session")
+def _db_vorlage(tmp_path_factory):
+    """Eine fertig angelegte, leere DB fuer die ganze Sitzung."""
+    from song_db import SongDatabase
+    path = str(tmp_path_factory.mktemp("db-vorlage") / "vorlage.db")
+    SongDatabase(path).close()
+    return path
+
+
+@pytest.fixture(autouse=True)
+def _neue_db_aus_vorlage(request, monkeypatch, _db_vorlage):
+    """Eine neue DB anzulegen (Schema, Referenzdaten) kostet rund 65 ms, eine
+    Kopie der Vorlage oeffnen rund 11 ms. Bei gut 400 Test-DBs spart das lokal
+    etwa 20 s der vollen Suite. Nicht in tests/db/: dort wird das Anlegen
+    selbst geprueft."""
+    if request.node.path.parent.name == "db":
+        return
+    import shutil
+    from song_db import SongDatabase
+    original = SongDatabase.__init__
+
+    def _init(self, db_path=None, *args, **kwargs):
+        if db_path and db_path != ":memory:" and not os.path.exists(db_path):
+            shutil.copyfile(_db_vorlage, db_path)
+        original(self, db_path, *args, **kwargs)
+    monkeypatch.setattr(SongDatabase, "__init__", _init)
+
+
 @pytest.fixture
 def quelltext():
     """Verdrahtungswachen (intern#289): Quelltext ueber den AST normiert, damit
