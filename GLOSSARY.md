@@ -323,6 +323,12 @@ zu werden. Eine Sequenz liegt darunter, wenn jede Figur jeder ihrer Zuordnungen 
 _Synonym_: Figuren-Grenze
 _Avoid_: Grenze (allein), Programm-Grenze (ist etwas anderes)
 
+**Höchste Figur**:
+Die Figur einer Sequenz mit der höchsten Teaching-Order. An ihr entscheidet sich,
+ob die Sequenz unter dem Limit liegt; ihr Programm ist das Programm der Sequenz.
+_EN_: Highest Figure
+_Avoid_: Level (allein)
+
 **Nur-Filter**:
 Zeigt nur Sequenzen, die das oberste gewaehlte Programm wirklich brauchen, also mit
 den tieferen Programmen der Tanzprogramm-Wahl allein nicht tanzbar sind. Ohne

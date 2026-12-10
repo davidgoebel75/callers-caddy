@@ -41,6 +41,9 @@ SEQ_FILTER_PANEL_START = "sequences/filter_panel_start"
 SEQ_FILTER_PANEL_STARTS = ("last", "open", "closed")
 # Review #224: ausgeblendete Listenspalten, mit Komma getrennt (type, difficulty)
 SEQ_HIDDEN_COLUMNS = "sequences/hidden_columns"
+# intern#300: Reihenfolge, Breiten und Sichtbarkeit der Listenspalten (Qt-saveState, Base64);
+# ersetzt hidden_columns, das nur noch einmal uebernommen wird.
+SEQ_HEADER_STATE = "sequences/header_state"
 # intern#247: Square Flow (Choreo-Engine)
 SQUARE_FLOW_ENABLED = "square_flow/enabled"
 SQUARE_FLOW_FRAME_RATE = "square_flow/frame_rate"
@@ -102,6 +105,7 @@ _ENTRIES = (
     _k(SEQ_FILTER_PANEL_START, str, "last", True),
     _k(SEQ_FILTER_PANEL_OPEN, bool, True),
     _k(SEQ_HIDDEN_COLUMNS, str, ""),
+    _k(SEQ_HEADER_STATE, str, ""),
     # intern#164: Etiketten im Sequenz-Detail (nur Rechtsklick, nicht im Dialog;
     # erst beim Umschalten geschrieben): off | inline | below
     _k(SEQ_DETAIL_LABELS, str, "inline"),

@@ -689,6 +689,18 @@ def get_program_label(teaching_order: Optional[float]) -> str:
     return "?"
 
 
+def get_figure_label(teaching_order: Optional[float], name: Optional[str]) -> str:
+    """intern#300: Figur mit Nummer im Programm, z. B. 10.0001 → "01 Circle Left".
+
+    Nachkommastellen 1-4 = Position, 5-6 = Abwandlung (Circle Right 10.000101
+    traegt die Nummer der Grundform, wie die CALLERLAB-Liste).
+    """
+    if teaching_order is None or not name:
+        return ""
+    pos = round((teaching_order - int(teaching_order)) * 1_000_000) // 100
+    return f"{pos:02d} {name}"
+
+
 def get_all_calls_sorted(db) -> list[tuple]:
     """Alle Calls aus der DB sortiert nach Teaching Order.
 
