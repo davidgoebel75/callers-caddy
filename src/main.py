@@ -1026,6 +1026,9 @@ class P29MainWindow(QMainWindow):
         self.sequences_widget.on_sequences_deleted = self._on_sequences_deleted
         self.sequences_widget.on_open_call_mapping = self._open_call_mapping
         self.sequences_widget.on_remap = self._remap_keeping_shown   # intern#277
+        # intern#215: Anlegen/Bearbeiten direkt aus dem Sequenzen-Fenster
+        self.sequences_widget.on_new_sequence = self._on_sequence_editor
+        self.sequences_widget.on_edit_sequence = self._on_sequence_editor
         self.sequence_view_widget.on_open_call_mapping = self._open_call_mapping
         self.sequence_view_widget.on_add_to_notes = self._notes_insert_sequence_shortcode
         self.sequence_view_widget.on_edit_sequence = self._on_sequence_editor
@@ -6642,7 +6645,11 @@ class P29MainWindow(QMainWindow):
                 self.sequences_widget.select_sequence(saved_id)
             else:
                 seq_ids = self.sequences_widget.get_filtered_seq_ids()
-                if seq_ids:
+                if saved_id in seq_ids:
+                    # intern#215: Das Neuladen hebt die Markierung auf; ohne
+                    # das sprang das Detail auf die erste Sequenz der Liste.
+                    self.sequences_widget.select_sequence(saved_id)
+                elif seq_ids:
                     idx = self.sequences_widget.get_current_seq_idx()
                     self.sequence_view_widget.set_sequence(self.db, seq_ids, idx)
 
@@ -6651,8 +6658,12 @@ class P29MainWindow(QMainWindow):
         # Abraeumen stuerzte die App nach einigen Oeffnungen hart ab,
         # mit Abraeumen nicht (Absturz-Serie in intern#303); das Warum
         # ist noch offen.
-        with owned_dialog(SequenceEditorDialog(self.db, self, seq_id=seq_id,
-                                               on_saved=_after_save)) as dlg:
+        with owned_dialog(SequenceEditorDialog(
+                self.db, self, seq_id=seq_id, on_saved=_after_save,
+                # intern#219: Hinweis "ausgeblendet" nur, wenn die Liste sie
+                # nicht dauerhaft zeigt (nach _after_save gefragt)
+                keeps_hidden_shown=lambda: self.sequences_widget.keeps_hidden_shown)
+                ) as dlg:
             data_version = self.db.sequence_data_version()
             dlg.exec()
         if self.db.sequence_data_version() != data_version:

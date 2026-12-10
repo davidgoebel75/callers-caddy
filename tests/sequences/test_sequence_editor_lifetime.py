@@ -91,14 +91,16 @@ def test_editor_dialog_wird_auch_nach_dem_speichern_abgeraeumt(qapp, keep, tmp_p
     win.sequences_widget = SimpleNamespace(
         _do_remapping=lambda: log.append("remap"),
         get_filtered_seq_ids=lambda: [seq_id],
-        get_current_seq_idx=lambda: 0)
+        get_current_seq_idx=lambda: 0,
+        # intern#215: bearbeitete Sequenz wird wieder markiert
+        select_sequence=lambda sid: log.append(("select", sid)))
     win.sequence_view_widget = SimpleNamespace(
         set_sequence=lambda _db, ids, idx: log.append(("set", ids, idx)))
 
     win._on_sequence_editor(seq_id)
     QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
-    assert log == ["remap", ("set", [seq_id], 0)]
+    assert log == ["remap", ("select", seq_id)]
     assert len(erzeugt) == 1
     assert not shiboken6.isValid(erzeugt[0])
     assert win.findChildren(echt) == []

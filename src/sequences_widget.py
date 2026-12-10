@@ -1113,6 +1113,8 @@ class SequencesWidget(QWidget):
         self.on_sequences_deleted = None      # callback(seq_ids) → SequenceView informieren
         self.on_open_call_mapping = None      # callback(call_texts) → Call-Mapping mit Fokus
         self.on_remap = None                  # intern#277: Remapping (Zahnrad) ueber main
+        self.on_new_sequence = None           # intern#215: callback() → Editor leer
+        self.on_edit_sequence = None          # intern#215: callback(seq_id) → Editor
         self._loading = False      # Schutz gegen Endlos-Nachladen
         # intern#119: "Auch ausgeblendete Sequenzen anzeigen" zeigt die Sequenzen ohne
         # Einstufung (rot, intern#156 sonst immer aus) und setzt die Tanzprogramm-Wahl
@@ -1437,9 +1439,15 @@ class SequencesWidget(QWidget):
         self._label_selected = QLabel("")
         self._label_selected.setStyleSheet(f"font-size: 11px; color: {dim};")
         bar.addWidget(self._label_selected)
-        bar = self._bar_actions = QHBoxLayout()
+        # intern#215: Die Knoepfe in zwei Gruppen, die bei schmalem Fenster
+        # ihrerseits untereinander rutschen (_wrap_bar). Sonst haelt die
+        # laengere Knopfzeile das Dock ueber _OVERLAY_BELOW.
+        self._bar_actions = QBoxLayout(QBoxLayout.LeftToRight)
+        self._bar_actions.setSpacing(6)
+        self._bar.addLayout(self._bar_actions)
+        bar = self._bar_notes = QHBoxLayout()
         bar.setSpacing(6)
-        self._bar.addLayout(bar)
+        self._bar_actions.addLayout(bar)
 
         self._btn_seq_to_notes = QPushButton(_t("btn_to_notes"))
         self._btn_seq_to_notes.setToolTip(_t("btn_to_notes_tooltip_seq"))
@@ -1450,6 +1458,27 @@ class SequencesWidget(QWidget):
         self._btn_filter_to_notes.setToolTip(_t("btn_filter_to_notes_tooltip"))
         self._btn_filter_to_notes.clicked.connect(self._on_filter_to_notes)
         bar.addWidget(self._btn_filter_to_notes)
+
+        bar = self._bar_edit = QHBoxLayout()
+        bar.setSpacing(6)
+        self._bar_actions.addLayout(bar)
+
+        # intern#215: Anlegen und Bearbeiten auch von hier, nicht nur ueber das
+        # Menue bzw. das Sequenz-Detail (Support-Fall: Weg nicht gefunden).
+        self._btn_new_seq = QPushButton(_t("btn_new_sequence"))
+        self._btn_new_seq.setToolTip(_t("btn_new_sequence_tooltip"))
+        self._btn_new_seq.clicked.connect(self._on_new_sequence)
+        bar.addWidget(self._btn_new_seq)
+
+        self._btn_edit_seq = QPushButton(_t("btn_edit_sequence"))
+        self._btn_edit_seq.setToolTip(_t("btn_edit_sequence_tooltip"))
+        self._btn_edit_seq.clicked.connect(self._on_edit_selected)
+        bar.addWidget(self._btn_edit_seq)
+        # Kurzer Text plus Icon (Wunsch David): die Leiste bleibt schmal genug
+        # fuers Ueberlagern, der volle Text steht im Tooltip und im Rechtsklick.
+        if skin_dir:
+            self._btn_new_seq.setIcon(QIcon(f"{skin_dir}/plus.svg"))
+            self._btn_edit_seq.setIcon(QIcon(f"{skin_dir}/pencil.svg"))
 
         self._btn_delete_seq = QPushButton(_t("btn_delete_sequence"))
         self._btn_delete_seq.setToolTip(_t("btn_delete_sequence_tooltip"))
@@ -1636,8 +1665,15 @@ class SequencesWidget(QWidget):
         das nur 50 px verlangt): so breit wie die ueberlagernde Filterspalte
         bzw. die umgebrochene Knopfzeile, damit keins davon abgeschnitten wird."""
         m = self.layout().contentsMargins()
-        return m.left() + m.right() + max(self._PANEL_WIDTH,
-                                          self._bar_actions.minimumSize().width())
+        groups = (self._bar_notes, self._bar_edit)
+        return m.left() + m.right() + max(
+            self._PANEL_WIDTH, *(g.minimumSize().width() for g in groups))
+
+    def actions_row_width(self) -> int:
+        """intern#215: Breite aller Knoepfe in einer Zeile (beide Gruppen
+        nebeneinander), unabhaengig davon, ob sie gerade umgebrochen sind."""
+        return (self._bar_notes.minimumSize().width() + self._bar_actions.spacing()
+                + self._bar_edit.minimumSize().width())
 
     def _wrap_bar(self):
         """Review #224: Passt die Leiste nicht mehr nebeneinander, rutschen die
@@ -1647,14 +1683,20 @@ class SequencesWidget(QWidget):
         Statustext darf zwar schrumpfen, soll aber nicht abgeschnitten werden,
         solange die zweite Zeile ihn retten kann. Umbruch schon bei genau der
         Mindestbreite (<=): an ihr bleibt das Dock beim Ziehen stehen, erst
-        danach kann es schmaler werden."""
+        danach kann es schmaler werden.
+
+        intern#215: Reicht auch die zweite Zeile nicht fuer alle Knoepfe,
+        rutscht die zweite Knopfgruppe in eine dritte Zeile."""
         m = self.layout().contentsMargins()
+        row = self.actions_row_width()
         need = (m.left() + self._bar_info.sizeHint().width() + self._bar.spacing()
-                + self._bar_actions.minimumSize().width() + m.right())
-        direction = (QBoxLayout.TopToBottom if self.width() <= need
-                     else QBoxLayout.LeftToRight)
-        if self._bar.direction() != direction:
-            self._bar.setDirection(direction)
+                + row + m.right())
+        wrapped = self.width() <= need
+        actions_wrapped = wrapped and self.width() <= m.left() + row + m.right()
+        for lay, wrap in ((self._bar, wrapped), (self._bar_actions, actions_wrapped)):
+            direction = QBoxLayout.TopToBottom if wrap else QBoxLayout.LeftToRight
+            if lay.direction() != direction:
+                lay.setDirection(direction)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -2034,6 +2076,17 @@ class SequencesWidget(QWidget):
     def including_hidden(self) -> bool:
         """intern#258: Stufe "immer anzeigen" gerade wirksam?"""
         return self._include_hidden
+
+    @property
+    def keeps_hidden_shown(self) -> bool:
+        """intern#219: Bleiben ausgeblendete Sequenzen ueber den naechsten
+        Filterwechsel hinaus in der Liste? Stufe "immer anzeigen" oder per
+        Rechtsklick eingeblendet. Das kurze Einblenden nach dem Speichern im
+        Editor zaehlt nicht, ebenso wenig die Stufe "Beim Start anzeigen":
+        beide blenden ohne `keep` ein, der naechste Filterwechsel beendet es.
+        Dann kommt der Hinweis bewusst, auch wenn die Sequenz gerade zu
+        sehen ist."""
+        return self._include_hidden or (self._show_hidden and self._keep_hidden)
 
     def set_including_hidden(self, on: bool):
         """intern#258: Rote Sequenzen dauerhaft in der Liste (Stufe 3) an/aus.
@@ -2437,6 +2490,9 @@ class SequencesWidget(QWidget):
         id_item = self._table.item(self._table.row(item), 0) if item else None
         seq_id = id_item.data(Qt.UserRole) if id_item else None
         if seq_id is None:
+            # intern#215: Anlegen auch auf leerer Stelle / in leerer Liste
+            menu.addSeparator()
+            self._add_new_sequence_action(menu)
             menu.exec(self._table.viewport().mapToGlobal(pos))
             return
         selected_ids = self._get_selected_seq_ids()
@@ -2456,6 +2512,11 @@ class SequencesWidget(QWidget):
         act.triggered.connect(
             lambda: self.on_add_to_notes(seq_id) if self.on_add_to_notes else None)
         menu.addSeparator()
+        # intern#215: direkt ueber "Loeschen": Neu, Bearbeiten (nur bei einer)
+        self._add_new_sequence_action(menu)
+        if len(selected_ids) == 1 and self.on_edit_sequence:
+            act_edit = menu.addAction(_t("ctx_edit_sequence"))
+            act_edit.triggered.connect(lambda: self.on_edit_sequence(seq_id))
         del_label = (_t("ctx_delete_sequence")
                      if len(selected_ids) == 1
                      else _t("ctx_delete_sequences_many", count=len(selected_ids)))
@@ -2463,6 +2524,23 @@ class SequencesWidget(QWidget):
         del_act.triggered.connect(
             lambda: self._delete_sequences_with_confirm(selected_ids))
         menu.exec(self._table.viewport().mapToGlobal(pos))
+
+    def _add_new_sequence_action(self, menu):
+        """intern#215: Rechtsklick-Eintrag "Neue Sequenz anlegen"."""
+        if self.on_new_sequence:
+            act = menu.addAction(_t("ctx_new_sequence"))
+            act.triggered.connect(lambda *_: self._on_new_sequence())
+
+    def _on_new_sequence(self):
+        """intern#215: Sequenz-Editor leer oeffnen (wie Menue → Sequenz-Editor)."""
+        if self.on_new_sequence:
+            self.on_new_sequence()
+
+    def _on_edit_selected(self):
+        """intern#215: markierte Sequenz im Editor oeffnen (nur bei genau einer)."""
+        ids = self._get_selected_seq_ids()
+        if len(ids) == 1 and self.on_edit_sequence:
+            self.on_edit_sequence(ids[0])
 
     def _open_call_mapping_for_sequence(self, seq_id):
         """intern#119: Call-Mapping oeffnen, gefiltert auf die Call-Texte dieser
@@ -2492,6 +2570,7 @@ class SequencesWidget(QWidget):
         """intern#186: +Notiz und Loeschen nur mit Markierung, mit Zaehler."""
         n = len(self._get_selected_seq_ids())
         self._btn_delete_seq.setEnabled(n > 0)
+        self._btn_edit_seq.setEnabled(n == 1)
         self._btn_seq_to_notes.setEnabled(n > 0)
         self._label_selected.setText(_t("seq_selected_count", count=n) if n else "")
         self._wrap_bar()
@@ -2778,6 +2857,18 @@ class _CallListEdit(QPlainTextEdit):
         super().mouseDoubleClickEvent(event)
 
 
+def _shorten_lines(lines: list, limit: int) -> list:
+    """Kuerzt eine Zeilenliste fuer Meldungen auf `limit` Zeilen plus
+    "... und N weitere" (intern#219).
+
+    Gekuerzt wird erst ab zwei ueberzaehligen Zeilen: "... und 1 weitere"
+    waere so lang wie die Zeile selbst, dann steht sie lieber ganz da."""
+    if len(lines) <= limit + 1:
+        return list(lines)
+    return list(lines[:limit]) + [
+        _t("seq_editor_save_suggestions_more", count=len(lines) - limit)]
+
+
 class SequenceEditorDialog(QDialog):
     """Editor zum Erstellen und Bearbeiten von Sequenzen (BL-015).
 
@@ -2802,15 +2893,22 @@ class SequenceEditorDialog(QDialog):
         parent: Eltern-Widget
         seq_id: Falls gesetzt, wird diese bestehende Sequenz geladen (Bearbeiten).
         on_saved: Callback on_saved(seq_id, was_new) nach erfolgreichem Speichern.
+        keeps_hidden_shown: Callable -> bool (intern#219): zeigt die Sequenzliste
+            ausgeblendete Sequenzen dauerhaft? Dann entfaellt der Hinweis, dass
+            die gespeicherte bzw. gefundene Sequenz ausgeblendet ist.
     """
 
     MAX_CALLS = 15
+    # intern#219: so viele Zeilen ohne Zuordnung nennt der Hinweis, dann "..."
+    _HIDDEN_LINES = 10
 
-    def __init__(self, db, parent=None, seq_id: int = None, on_saved=None):
+    def __init__(self, db, parent=None, seq_id: int = None, on_saved=None,
+                 keeps_hidden_shown=None):
         super().__init__(parent)
         self.db = db
         self._seq_id = seq_id              # None = Neuanlage
         self._on_saved = on_saved
+        self._keeps_hidden_shown = keeps_hidden_shown
         self._map_cache = {}               # call_text -> 'gruen'|'gelb'|None
         self._matcher = None               # CallMatcher (lazy)
         self._lookups = None               # (exact_lookup, rest_lookup), lazy
@@ -3086,13 +3184,7 @@ class SequenceEditorDialog(QDialog):
         _entities, names, _min_to = self._picker_entities()
         lines =[f"{key}  →  + {', '.join(names.get(e, e) for e in eids)}"
                  for key, eids in added]
-        # Gekuerzt erst ab zwei ueberzaehligen Zeilen: "... und 1 weitere"
-        # waere so lang wie die Zeile selbst
-        truncate = len(lines) > self._SUGGESTION_LINES + 1
-        shown = lines[:self._SUGGESTION_LINES] if truncate else list(lines)
-        if truncate:
-            shown.append(_t("seq_editor_save_suggestions_more",
-                            count=len(lines) - len(shown)))
+        shown = _shorten_lines(lines, self._SUGGESTION_LINES)
         question = (_t("seq_editor_save_suggestions_one") if len(lines) == 1
                     else _t("seq_editor_save_suggestions", count=len(lines)))
         with owned_dialog(QMessageBox(QMessageBox.Question, _t("seq_editor_title"),
@@ -3101,7 +3193,7 @@ class SequenceEditorDialog(QDialog):
             # Call-Texte sind Nutzereingaben: '<...>' nie als Rich Text deuten
             box.setTextFormat(Qt.PlainText)
             box.setDefaultButton(QMessageBox.Yes)
-            if truncate:
+            if len(shown) < len(lines):      # gekuerzt: alle im Detailbereich
                 box.setDetailedText("\n".join(lines))
             return box.exec() == QMessageBox.Yes
 
@@ -3186,8 +3278,44 @@ class SequenceEditorDialog(QDialog):
             QMessageBox.information(self, _t("seq_editor_btn_dup"),
                                     _t("seq_editor_dup_none"))
         else:
-            QMessageBox.warning(self, _t("seq_editor_btn_dup"),
-                                _t("seq_editor_dup_found", id=dup_id))
+            # intern#219: ausgeblendet? Sonst glaubt man an einen Fehler.
+            text = html.escape(_t("seq_editor_dup_found", id=dup_id))
+            if self._unmapped_texts_if_hidden(dup_id):
+                text += "<br><br>" + html.escape(_t(
+                    "seq_editor_dup_hidden",
+                    show_hidden=_t("ctx_show_hidden_sequences")))
+            QMessageBox.warning(self, _t("seq_editor_btn_dup"), f"<p>{text}</p>")
+
+    def _unmapped_texts_if_hidden(self, seq_id: int) -> list:
+        """intern#219: Zeilen ohne Zuordnung, wenn die Sequenz deshalb in der
+        Liste ausgeblendet ist; leer, wenn sie dort zu sehen ist (alles
+        zugeordnet oder die Liste zeigt ausgeblendete dauerhaft)."""
+        if self._keeps_hidden_shown is not None and self._keeps_hidden_shown():
+            return []
+        return self.db.get_unmapped_call_texts_of_sequence(seq_id)
+
+    def _saved_message(self, seq_id: int) -> str:
+        """intern#219: Text nach dem Speichern. Ist die Sequenz ausgeblendet,
+        nennt er die Zeilen ohne Zuordnung und die Wege, sie zu sehen.
+
+        Als Rich Text mit escapten Call-Texten: die statische Meldung raeumt
+        sich selbst ab, kennt aber kein PlainText, und '<' im Call-Text darf
+        nicht als Tag gelten."""
+        texts = self._unmapped_texts_if_hidden(seq_id)
+        if not texts:
+            return _t("seq_editor_saved")
+        lines = [html.escape(t)
+                 for t in _shorten_lines(texts, self._HIDDEN_LINES)]
+        # Beschriftungen aus ihren eigenen Keys: benennt jemand sie um,
+        # bleibt der Hinweis von selbst richtig
+        howto = _t("seq_editor_saved_hidden_howto",
+                   show_hidden=_t("ctx_show_hidden_sequences"),
+                   setting=_t("setting_label_sequences_hidden_sequences_mode"),
+                   always=_t("hidden_sequences_mode_always"))
+        parts = [html.escape(text).replace("\n", "<br>") for text in (
+            _t("seq_editor_saved"), _t("seq_editor_saved_hidden"), howto)]
+        return (f"<p>{parts[0]}</p><p>{parts[1]}</p>"
+                f"<p>{'<br>'.join(lines)}</p><p>{parts[2]}</p>")
 
     def _on_save(self):
         """Speichert die Sequenz (Neuanlage oder Update)."""
@@ -3231,7 +3359,7 @@ class SequenceEditorDialog(QDialog):
             self._on_saved(new_id, was_new)
 
         QMessageBox.information(self, _t("seq_editor_title"),
-                                _t("seq_editor_saved"))
+                                self._saved_message(new_id))
         # Nach Neuanlage gleich fuer den naechsten Datensatz leeren
         if was_new:
             self._combo_type.setCurrentText(seq_type)

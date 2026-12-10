@@ -13,6 +13,8 @@ from PySide6.QtGui import QColor, QTextCursor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog, QPlainTextEdit
 
+from i18n import _t
+
 
 CHASE_RIGHT = "call_chase_right"                  # fruehestens 39.0029
 ANYTHING_AND_ROLL = "concept_anything_and_roll"   # fruehestens 39.0012
@@ -437,9 +439,9 @@ def test_rueckfrage_listet_call_texte_mit_den_dazukommenden_figuren(
 
     # je Call-Text einmal, nur die Figuren, die zur bisherigen Menge dazukommen
     (frage,) = fragen
+    # intern#219: Frage mit Erklaerung (Text bleibt, nur Zuordnung)
     assert frage["text"] == (
-        "2 Call-Texte haben Vorschläge mit noch fehlenden Figuren – "
-        "jetzt übernehmen?\n\n"
+        _t("seq_editor_save_suggestions", count=2) + "\n\n"
         "Heads Touch 1/4 & Roll  →  + (Anything) & Roll\n"
         "Heads Touch 1/4 & Spread  →  + Touch a Quarter")
 
@@ -453,8 +455,7 @@ def test_rueckfrage_zu_einem_call_text_im_singular(editor, speichern, db):
 
     (frage,) = fragen
     assert frage["text"] == (
-        "Ein Call-Text hat einen Vorschlag mit noch fehlenden Figuren – "
-        "jetzt übernehmen?\n\n"
+        _t("seq_editor_save_suggestions_one") + "\n\n"
         "Heads Touch 1/4 & Roll  →  + (Anything) & Roll")
     assert frage["details"] == ""
 
@@ -475,7 +476,8 @@ def test_rueckfrage_zeigt_elf_call_texte_ungekuerzt(editor, speichern, db):
 
     (frage,) = fragen
     zeilen = frage["text"].split("\n")
-    assert len(zeilen) == 2 + 11   # Frage, Leerzeile, elf Texte
+    frage_zeilen = len(_t("seq_editor_save_suggestions", count=11).split("\n"))
+    assert len(zeilen) == frage_zeilen + 1 + 11   # Frage, Leerzeile, elf Texte
     assert zeilen[-1] == "Dosado & Spread  →  + Dosado, (Anything) & Spread"
     assert frage["details"] == ""
 
@@ -488,7 +490,8 @@ def test_rueckfrage_kuerzt_ab_zwoelf_call_texten(editor, speichern, db):
 
     (frage,) = fragen
     zeilen = frage["text"].split("\n")
-    assert len(zeilen) == 2 + 10 + 1   # Frage, Leerzeile, zehn Texte, Rest
+    frage_zeilen = len(_t("seq_editor_save_suggestions", count=12).split("\n"))
+    assert len(zeilen) == frage_zeilen + 1 + 10 + 1   # Frage, Leerzeile, zehn, Rest
     assert zeilen[-2:] == ["Zoom & Spread  →  + Zoom, (Anything) & Spread",
                            "… und 2 weitere"]
     assert "Dosado & Spread" not in frage["text"]
