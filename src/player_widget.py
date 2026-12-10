@@ -483,17 +483,7 @@ class PlayerWidget(QWidget):
         self.btn_program.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.btn_program.setToolTip(_t("dance_btn_tooltip"))
         self.btn_program.clicked.connect(self._on_program_btn_clicked)
-        # intern#309: Hat der Club mehrere Lokationen (History-Verbund), wird der
-        # Button geteilt: je Lokation ein Teil-Button. Der Container haelt den
-        # normalen Button und die Teile; immer ist nur eines davon sichtbar.
-        self._program_box = QWidget()
-        self._program_box.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        _pbox = QHBoxLayout(self._program_box)
-        _pbox.setContentsMargins(0, 0, 0, 0)
-        _pbox.setSpacing(2)
-        _pbox.addWidget(self.btn_program)
-        self._club_buttons = []
-        info_grid.addWidget(self._program_box, 1, 3)
+        info_grid.addWidget(self.btn_program, 1, 3)
 
         # Kaffeetasse (einfarbig, flach) als eigene Spalte am Ende -> Break-Widget
         self.btn_break = QPushButton()
@@ -512,6 +502,18 @@ class PlayerWidget(QWidget):
         info_grid.addWidget(self.btn_break, 0, 4, 2, 1)
 
         layout.addWidget(self._info_frame)
+
+        # intern#309: Hat der Club mehrere Lokationen (History-Verbund), steht
+        # unter dem Info-Streifen eine eigene Zeile: je Lokation ein Button mit
+        # ihrem Programm. Ohne Verbund ist die Zeile ausgeblendet.
+        self._club_row = QWidget()
+        self._club_row.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        _crow = QHBoxLayout(self._club_row)
+        _crow.setContentsMargins(0, 0, 0, 0)
+        _crow.setSpacing(4)
+        self._club_row.setVisible(False)
+        self._club_buttons = []
+        layout.addWidget(self._club_row)
         _pb1 = perf_split("      Player._build_ui: info strip", _pb0)
 
         # ── Player-Karte ─────────────────────────────────────────────────────
@@ -885,8 +887,8 @@ class PlayerWidget(QWidget):
         return ids
 
     def _refresh_club_buttons(self):
-        """Teilt den Tanzprogramm-Button, wenn die aktuelle Lokation zu einem
-        Club-Verbund (geteilte History) mit 2+ Lokationen gehoert."""
+        """Zeigt die Zeile mit je einem Button pro Lokation, wenn die aktuelle
+        Lokation zu einem Club-Verbund (geteilte History) mit 2+ Lokationen gehoert."""
         segments = []
         loc = getattr(self, "_location", None)
         if self._db is not None and self._session is not None and loc is not None:
@@ -902,7 +904,7 @@ class PlayerWidget(QWidget):
         if segments == self._club_segments:
             return                      # nichts geaendert: Buttons stehen lassen
         self._club_segments = segments
-        layout = self._program_box.layout()
+        layout = self._club_row.layout()
         for btn in self._club_buttons:
             # sofort aus dem Layout, sonst teilen sich alte und neue Teile die
             # Breite, bis deleteLater greift
@@ -914,12 +916,7 @@ class PlayerWidget(QWidget):
             btn = QPushButton(seg.label)
             btn.setCheckable(True)
             btn.setChecked(seg.is_active)
-            # Teile sind schmal: nur den Innenabstand verkleinern, Farben und
-            # :checked kommen weiter aus dem Skin
-            btn.setStyleSheet("padding: 0px 2px;")
             btn.setMinimumWidth(0)
-            btn.setMinimumHeight(0)
-            btn.setMaximumHeight(24)
             btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             codes = ", ".join(seg.codes) or "—"
             btn.setToolTip(_t("dance_btn_club_tooltip_active" if seg.is_active
@@ -929,7 +926,7 @@ class PlayerWidget(QWidget):
                 lambda _c=False, s=seg, b=btn: self._on_club_segment_clicked(s, b))
             layout.addWidget(btn)
             self._club_buttons.append(btn)
-        self.btn_program.setVisible(not segments)
+        self._club_row.setVisible(bool(segments))
 
     def _on_club_segment_clicked(self, segment, button):
         """Aktiver Teil -> Programm-Picker wie bisher; anderer Teil -> Lokation

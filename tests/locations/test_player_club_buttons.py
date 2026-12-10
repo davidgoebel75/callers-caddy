@@ -1,7 +1,7 @@
 """Geteilter Tanzprogramm-Button im Player (intern#309), mit echter Sandbox-DB.
 
-Zwei Lokationen teilen die History (Club-Verbund). Der Player zeigt je Lokation
-einen Teil-Button; ein Klick auf den anderen Teil wechselt die Lokation ueber
+Zwei Lokationen teilen die History (Club-Verbund). Der Player zeigt in einer eigenen
+Zeile je Lokation einen Button; ein Klick auf den anderen Teil wechselt die Lokation ueber
 die Sitzung, ein Klick auf den aktiven Teil oeffnet den Programm-Picker.
 """
 import pytest
@@ -48,7 +48,8 @@ def test_verbund_teilt_den_button(setup):
     labels = [b.text() for b in player._club_buttons]
     assert labels == ["BASIC1", "MS"]          # nach Name sortiert: Class, Mainstream
     assert [b.isChecked() for b in player._club_buttons] == [False, True]
-    assert player.btn_program.isHidden()
+    assert not player._club_row.isHidden()     # eigene Zeile unter dem Info-Streifen
+    assert player.btn_program.text() == "MS"   # normaler Button bleibt oben
 
 
 def test_klick_auf_anderen_teil_wechselt_lokation(setup):
@@ -76,5 +77,5 @@ def test_einzellokation_behaelt_normalen_button(setup):
     player, session, locs = setup
     session.set_location(locs["Anderer Club"])
     assert player._club_buttons == []
-    assert not player.btn_program.isHidden()
+    assert player._club_row.isHidden()
     assert player.btn_program.text() == "MS"
