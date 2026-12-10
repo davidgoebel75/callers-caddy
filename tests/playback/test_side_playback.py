@@ -193,3 +193,19 @@ def test_nebenwiedergabe_ausser_wartemusik(ablauf, erwartet):
     (_end_break_on_manual_play)."""
     state, _ = lauf(*ablauf)
     assert state.side_playback_besides_break is erwartet
+
+
+def test_still_ohne_nebenwiedergabe_meldet_nichts():
+    _, ereignisse = lauf(SongStopped(silent=True))
+    assert ereignisse == []
+
+
+def test_loop_finder_sperre_wird_nur_einmal_freigegeben():
+    """Nach dem Song-Ende gibt ein weiteres Song-Ende nichts mehr frei; ein
+    neues Vorhoeren sperrt wieder (jedes suspend() genau ein resume())."""
+    state, _ = lauf(Enter(LOOP_FINDER_AUDITION), Leave(LOOP_FINDER_AUDITION),
+                    SongStopped())
+    state, ereignisse = lauf(SongStopped(), state=state)
+    assert not any(isinstance(e, ResumeRules) for e in ereignisse)
+    _, ereignisse = lauf(Enter(LOOP_FINDER_AUDITION), state=state)
+    assert ereignisse == [SuspendRules(LOOP_FINDER_AUDITION)]
