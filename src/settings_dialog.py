@@ -61,6 +61,7 @@ _EXCLUDED_KEYS: dict[str, set] = {
         "detail_labels",  # intern#164: nur per Rechtsklick im Sequenz-Detail
         "filter_panel_open",  # intern#186: Knopf unten im Sequenzen-Fenster
         "hidden_columns",     # Review #224: Rechtsklick auf die Kopfzeile
+        "header_state",       # intern#300: Kopfzeile (Spalten, Reihenfolge, Breiten)
     },
     "display": {"date_format"},  # eigener Toggle im Design-Menu
     "audio": set(),  # primary/secondary_device werden als device_combo angezeigt
@@ -1095,7 +1096,7 @@ class SettingsDialog(QDialog):
 
         # Deferred: Widget-Aufbau erst im naechsten Event-Loop-Tick, damit
         # der Dialog sofort erscheint und der Main-Thread nicht blockiert.
-        QTimer.singleShot(0, self._populate_groups_deferred)
+        QTimer.singleShot(0, self, self._populate_groups_deferred)
 
         scroll.setWidget(inner)
 

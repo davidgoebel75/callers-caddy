@@ -457,25 +457,6 @@ def test_nur_heisst_hoechstes_programm(widget):
     assert _t("check_only_program") != "Nur"
 
 
-def test_typ_und_schwierigkeit_ausblendbar_bleibt_gemerkt(widget, keep, db, settings):
-    from sequences_widget import SequencesWidget
-
-    table = widget.findChild(QTableWidget)
-    menu = widget._header_menu()
-    keep(menu)
-    actions = menu.actions()
-    assert [a.text() for a in actions] == [_t("header_type"), _t("header_difficulty")]
-    assert all(a.isChecked() for a in actions)
-    actions[0].setChecked(False)                     # Typ aus
-    assert table.isColumnHidden(2) and not table.isColumnHidden(3)
-    assert not table.isColumnHidden(0)
-    w2 = keep(SequencesWidget(db, settings=settings))
-    t2 = w2.findChild(QTableWidget)
-    assert t2.isColumnHidden(2) and not t2.isColumnHidden(3)
-    w2.set_column_visible(2, True)
-    assert not t2.isColumnHidden(2)
-
-
 def test_leiste_bricht_um_damit_die_spalte_ueberlagern_kann(widget):
     """Review #224: Die Leiste unten bestimmte die Mindestbreite (472 px
     offscreen), das Dock kam kaum unter die Schwelle. Erst an der

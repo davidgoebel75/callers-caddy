@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import _t, set_language
+from ui_helpers import owned_dialog
 from qt_translation import install_qt_translation
 from zoom_wheel import install_ctrl_wheel_zoom
 
@@ -776,11 +777,11 @@ class FigureEditDialog(QDialog):
                      if n != own and (n not in existing or n == curr_name)]
         if not available:
             return
-        dlg = _PrereqPickDialog(available, initial_name=curr_name,
-                                initial_delay=curr_delay, parent=self)
-        if dlg.exec() == QDialog.Accepted:
-            item.setText(0, dlg.result_name)
-            item.setText(1, str(dlg.result_delay))
+        with owned_dialog(_PrereqPickDialog(available, initial_name=curr_name,
+                                            initial_delay=curr_delay, parent=self)) as dlg:
+            if dlg.exec() == QDialog.Accepted:
+                item.setText(0, dlg.result_name)
+                item.setText(1, str(dlg.result_delay))
 
     def _add_prereq(self):
         existing = {self._prereq_list.topLevelItem(i).text(0)
@@ -791,9 +792,9 @@ class FigureEditDialog(QDialog):
             QMessageBox.information(self, _t("cd.dialog_figure_title"),
                                     _t("cd.no_more_prereqs"))
             return
-        dlg = _PrereqPickDialog(available, parent=self)
-        if dlg.exec() == QDialog.Accepted:
-            self._add_prereq_row(dlg.result_name, dlg.result_delay)
+        with owned_dialog(_PrereqPickDialog(available, parent=self)) as dlg:
+            if dlg.exec() == QDialog.Accepted:
+                self._add_prereq_row(dlg.result_name, dlg.result_delay)
 
     def _add_prereq_row(self, name: str, delay: int):
         it = QTreeWidgetItem([name, str(delay)])
@@ -1338,11 +1339,11 @@ class Col2Widget(QWidget):
             self._insert_after_selected(make_figure_item(name.strip()))
 
     def _on_add_info(self):
-        dlg = FigureEditDialog(make_info_item(""), self.all_item_names(), parent=self)
-        if dlg.exec() == QDialog.Accepted:
-            new_data = dlg.result_data()
-            if new_data["name"]:
-                self._insert_after_selected(new_data)
+        with owned_dialog(FigureEditDialog(make_info_item(""), self.all_item_names(), parent=self)) as dlg:
+            if dlg.exec() == QDialog.Accepted:
+                new_data = dlg.result_data()
+                if new_data["name"]:
+                    self._insert_after_selected(new_data)
 
     def _rename_prereq_refs(self, old_name: str, new_name: str):
         """Aktualisiert Voraussetzungs-Referenzen in allen anderen Elementen."""
@@ -1372,14 +1373,14 @@ class Col2Widget(QWidget):
         data = it.data(0, _ROLE)
         if data is None:
             return
-        dlg = FigureEditDialog(data, self.all_item_names(), parent=self)
-        if dlg.exec() == QDialog.Accepted:
-            new_data = dlg.result_data()
-            old_name = data.get("name", "")
-            new_name = new_data.get("name", "")
-            if old_name and new_name and old_name != new_name:
-                self._rename_prereq_refs(old_name, new_name)
-            self._refresh_item(it, new_data)
+        with owned_dialog(FigureEditDialog(data, self.all_item_names(), parent=self)) as dlg:
+            if dlg.exec() == QDialog.Accepted:
+                new_data = dlg.result_data()
+                old_name = data.get("name", "")
+                new_name = new_data.get("name", "")
+                if old_name and new_name and old_name != new_name:
+                    self._rename_prereq_refs(old_name, new_name)
+                self._refresh_item(it, new_data)
 
     def _on_move_up(self):
         it = self._selected_top()
@@ -2333,16 +2334,16 @@ class ClassDesignerWindow(QMainWindow):
         if not items:
             return
 
-        msg = QMessageBox(self)
-        msg.setWindowTitle(_t("cd.btn_copy_to_plan"))
-        msg.setText(_t("cd.confirm_copy").format(n=len(items)))
-        btn_replace = msg.addButton(_t("cd.copy_mode_replace"), QMessageBox.AcceptRole)
-        btn_append  = msg.addButton(_t("cd.copy_mode_append"),  QMessageBox.AcceptRole)
-        msg.addButton(_t("cd.btn_cancel"), QMessageBox.RejectRole)
-        msg.setDefaultButton(btn_replace)
-        msg.exec()
+        with owned_dialog(QMessageBox(self)) as msg:
+            msg.setWindowTitle(_t("cd.btn_copy_to_plan"))
+            msg.setText(_t("cd.confirm_copy").format(n=len(items)))
+            btn_replace = msg.addButton(_t("cd.copy_mode_replace"), QMessageBox.AcceptRole)
+            btn_append  = msg.addButton(_t("cd.copy_mode_append"),  QMessageBox.AcceptRole)
+            msg.addButton(_t("cd.btn_cancel"), QMessageBox.RejectRole)
+            msg.setDefaultButton(btn_replace)
+            msg.exec()
 
-        clicked = msg.clickedButton()
+            clicked = msg.clickedButton()
         if clicked == btn_replace:
             self._col2.set_items(items)
         elif clicked == btn_append:

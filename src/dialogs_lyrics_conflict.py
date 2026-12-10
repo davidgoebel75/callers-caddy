@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import _t
+from ui_helpers import owned_dialog
 import lyrics_files
 from lyrics_files import (
     REPLACE, KEEP_BOTH, USE_EXISTING, NEWER, OLDER, LyricsConflict,
@@ -66,8 +67,9 @@ def ask_lyrics_conflict(parent, conflict: LyricsConflict):
     preferred = default_decision(conflict)
     msg.setDefaultButton(
         next(b for b, d in buttons.items() if d == preferred))
-    msg.exec()
-    return buttons.get(msg.clickedButton())
+    with owned_dialog(msg):
+        msg.exec()
+        return buttons.get(msg.clickedButton())
 
 
 class LyricsConflictDialog(QDialog):
@@ -185,16 +187,16 @@ def resolve_with_dialog(parent, conflicts: list) -> list:
     names = [c.name for c in conflicts]
     if not conflicts:
         return names
-    dlg = LyricsConflictDialog(conflicts, parent)
-    if dlg.exec() != QDialog.Accepted:
-        return names
-    failed = []
-    for i, (conflict, decision) in enumerate(zip(conflicts, dlg.decisions())):
-        try:
-            names[i] = lyrics_files.resolve(conflict, decision)
-        except OSError as e:
-            print(f"[Lyrics] {conflict.name}: {decision} fehlgeschlagen: {e}")
-            failed.append(f"{conflict.name}: {e}")
+    with owned_dialog(LyricsConflictDialog(conflicts, parent)) as dlg:
+        if dlg.exec() != QDialog.Accepted:
+            return names
+        failed = []
+        for i, (conflict, decision) in enumerate(zip(conflicts, dlg.decisions())):
+            try:
+                names[i] = lyrics_files.resolve(conflict, decision)
+            except OSError as e:
+                print(f"[Lyrics] {conflict.name}: {decision} fehlgeschlagen: {e}")
+                failed.append(f"{conflict.name}: {e}")
     if failed:
         QMessageBox.warning(
             parent, _t("lyrics_conflict_title"),

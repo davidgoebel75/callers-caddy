@@ -118,6 +118,7 @@ class _TightLabel(QLabel):
             y += lh
 
 from i18n import _t
+from ui_helpers import owned_dialog
 
 _BTN_H = 26  # Hoehe fuer sekundaere Toolbar-Buttons
 
@@ -656,9 +657,9 @@ class _NoteEditDialog(QDialog):
     @staticmethod
     def edit(parent, text: str, colors: dict) -> "str | None":
         """Zeigt den Dialog. Gibt neuen Text oder None (bei Cancel) zurueck."""
-        dlg = _NoteEditDialog(parent, text, colors)
-        if dlg.exec() == QDialog.Accepted:
-            return dlg.text()
+        with owned_dialog(_NoteEditDialog(parent, text, colors)) as dlg:
+            if dlg.exec() == QDialog.Accepted:
+                return dlg.text()
         return None
 
 

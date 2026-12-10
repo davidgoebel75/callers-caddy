@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 import zip_import
 from i18n import _t
+from ui_helpers import owned_dialog
 
 
 class _ReorderTableWidget(QTableWidget):
@@ -577,13 +578,13 @@ class ZipImportPreviewDialog(QDialog):
                     it.setText(_PLAY_GLYPH)
 
     def _edit_lists(self):
-        dlg = ImportListsDialog(self._lists, self._lists_path, self)
-        if dlg.exec() == QDialog.Accepted:
-            # Aktualisierte Modifier fuer die Anzeige uebernehmen. Die geaenderten
-            # Listen wirken voll beim naechsten Import (keine Re-Analyse noetig).
-            self._modmap = self._lists.modifiers.effective()
-            QMessageBox.information(self, _t("zip_lists_title"),
-                                    _t("zip_lists_saved"))
+        with owned_dialog(ImportListsDialog(self._lists, self._lists_path, self)) as dlg:
+            if dlg.exec() == QDialog.Accepted:
+                # Aktualisierte Modifier fuer die Anzeige uebernehmen. Die geaenderten
+                # Listen wirken voll beim naechsten Import (keine Re-Analyse noetig).
+                self._modmap = self._lists.modifiers.effective()
+                QMessageBox.information(self, _t("zip_lists_title"),
+                                        _t("zip_lists_saved"))
 
     def get_decisions(self) -> list:
         """Liefert die finalen Import-Entscheidungen je Bundle."""
@@ -650,8 +651,9 @@ def ask_split(parent, groups) -> "bool | None":
     btn_merge = dlg.addButton(_t("zip_split_merged"), QMessageBox.ActionRole)
     dlg.addButton(QMessageBox.Cancel)
     dlg.setDefaultButton(btn_split)
-    dlg.exec()
-    clicked = dlg.clickedButton()
+    with owned_dialog(dlg):
+        dlg.exec()
+        clicked = dlg.clickedButton()
     if clicked == btn_split:
         return True
     if clicked == btn_merge:

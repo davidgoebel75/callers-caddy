@@ -1295,10 +1295,10 @@
     "en": "Sequence",
     "ja": "シーケンス"
   },
-  "header_level": {
-    "de": "Level",
-    "en": "Level",
-    "ja": "レベル"
+  "header_program": {
+    "de": "Programm",
+    "en": "Program",
+    "ja": "プログラム"
   },
   "no_sequences_loaded": {
     "de": "Keine Sequenzen geladen",
@@ -1339,6 +1339,31 @@
     "de": "Schwierigkeit",
     "en": "Difficulty",
     "ja": "難易度"
+  },
+  "header_highest_figure": {
+    "de": "Höchste Figur",
+    "en": "Highest Figure",
+    "ja": "最上位フィギュア"
+  },
+  "header_call_count": {
+    "de": "Calls",
+    "en": "Calls",
+    "ja": "コール数"
+  },
+  "header_tags": {
+    "de": "Tags",
+    "en": "Tags",
+    "ja": "タグ"
+  },
+  "header_beats": {
+    "de": "Beats",
+    "en": "Beats",
+    "ja": "ビート"
+  },
+  "seq_columns_reset": {
+    "de": "Spalten zurücksetzen",
+    "en": "Reset columns",
+    "ja": "列をリセット"
   },
   "label_tags": {
     "de": "Tags:",

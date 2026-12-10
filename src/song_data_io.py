@@ -31,6 +31,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 
 from i18n import _t
+from ui_helpers import owned_dialog
 
 FORMAT_TAG = "callers-caddy-songdata"
 FORMAT_VERSION = 1
@@ -664,10 +665,10 @@ def export_songs_interactive(parent, db, songs, default_dir=""):
         return
 
     fields = available_fields(db, songs)
-    dlg = FieldSelectDialog(fields, parent)
-    if dlg.exec() != QDialog.Accepted:
-        return
-    selected = dlg.selected()
+    with owned_dialog(FieldSelectDialog(fields, parent)) as dlg:
+        if dlg.exec() != QDialog.Accepted:
+            return
+        selected = dlg.selected()
 
     default_name = f"songdata_export_{datetime.now():%Y-%m-%d}.json"
     start = os.path.join(default_dir, default_name) if default_dir else default_name
@@ -723,10 +724,10 @@ def import_songs_interactive(parent, db):
         QMessageBox.information(parent, _t("sdio_import_title"), msg)
         return
 
-    dlg = ImportPreviewDialog(plan, parent)
-    if dlg.exec() != QDialog.Accepted:
-        return
-    chosen = dlg.selected_changes()
+    with owned_dialog(ImportPreviewDialog(plan, parent)) as dlg:
+        if dlg.exec() != QDialog.Accepted:
+            return
+        chosen = dlg.selected_changes()
     if not chosen:
         return
 
