@@ -25,6 +25,15 @@ Wichtig: Auch die Spinbox-/Combobox-Pfeile sitzen auf der farbigen Button-Fläch
 (`QSpinBox::up-button`/`QComboBox::drop-down` = `button_bg`), daher `icon_color` —
 nicht die Eingabefeld-Farbe.
 
+**Flache Knöpfe** (`setAutoRaise(True)`, transparenter Hintergrund) haben keine
+Button-Fläche; ihr Icon sitzt auf `widget_bg`/`window_bg`. Das Cache-Icon in
+`icon_color` wäre dort je nach Theme unsichtbar (Win11/Light: weiß auf hell,
+Elegant: dunkel auf dunkel). Solche Icons über `ui_helpers.tinted_icon(skin_mgr,
+"<name>.svg", "text")` in Textfarbe einfärben (z. B. Pfeil und Trichter der
+Filterspalte, intern#312). Links auf dem Widget-Hintergrund nutzen `focus_border`;
+`tests/settings/test_skin_contrast.py` prüft für `text` und `focus_border`
+mindestens 4,5:1 auf `widget_bg`.
+
 ## Semantische Akzentfarben
 
 Farben mit fester Bedeutung bleiben literal in der SVG und werden vom Theme nicht
