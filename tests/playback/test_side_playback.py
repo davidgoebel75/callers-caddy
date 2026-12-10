@@ -1,17 +1,17 @@
 """Nebenwiedergabe als Reducer (intern#306): Tabellentests ohne qapp.
 
-Die Tabelle aus issues/nebenwiedergabe/spec.md haelt das Verhalten am
-Song-Ende je Grund fest (PR 1: 1:1 zum alten Code mit Flags).
+Die Tabelle SONG_ENDE haelt das Verhalten am Song-Ende je Grund fest, wie es
+der alte Code mit sechs Flags im Hauptfenster hatte (PR 1: 1:1).
 """
 import pytest
 
 from caddy.playback.side_playback import (
-    BEAT_SNAP, BREAK_MUSIC, FEEDBACK, LOOP_FINDER, LYRIC_SYNC,
-    PLAYER_AUDITION, SONG_STOPPED, ZIP, Enter, Leave, SidePlaybackState,
+    BEAT_SNAP, BREAK_MUSIC, FEEDBACK, LOOP_FINDER_AUDITION, LYRIC_SYNC,
+    PLAYER_AUDITION, SONG_STOPPED, ZIP_AUDITION, Enter, Leave, SidePlaybackState,
     ResumeRules, SongStopped, SuppressFeedbackForSession, SuspendRules, reduce,
 )
 
-ALLE_GRUENDE = (PLAYER_AUDITION, LOOP_FINDER, ZIP, LYRIC_SYNC, BEAT_SNAP,
+ALLE_GRUENDE = (PLAYER_AUDITION, LOOP_FINDER_AUDITION, ZIP_AUDITION, LYRIC_SYNC, BEAT_SNAP,
                 BREAK_MUSIC)
 
 
@@ -41,11 +41,11 @@ def test_endet_ein_grund_bleibt_der_andere_wirksam():
     """Ueberlappung: Sync-Modus aktiv, Loop-Finder-Vorhoeren gestoppt. Frueher
     setzte jeder Grund den einen Boolean auf False, der naechste Play landete
     in der Historie."""
-    state, _ = lauf(Enter(LYRIC_SYNC), Enter(LOOP_FINDER), Leave(LOOP_FINDER))
+    state, _ = lauf(Enter(LYRIC_SYNC), Enter(LOOP_FINDER_AUDITION), Leave(LOOP_FINDER_AUDITION))
     assert not state.logs_history
 
 
-@pytest.mark.parametrize("grund", (ZIP, LYRIC_SYNC, BREAK_MUSIC))
+@pytest.mark.parametrize("grund", (ZIP_AUDITION, LYRIC_SYNC, BREAK_MUSIC))
 def test_rules_gesperrt_solange_der_grund_aktiv_ist(grund):
     _, ereignisse = lauf(Enter(grund), Leave(grund))
     assert ereignisse == [SuspendRules(grund), ResumeRules(grund)]
@@ -60,8 +60,8 @@ def test_grund_ohne_rule_sperre(grund):
 def test_zweimal_betreten_sperrt_einmal():
     """Jedes suspend() braucht genau ein resume() (Nested-Counter der
     Rule-Engine): ein zweites Enter darf nicht noch einmal sperren."""
-    _, ereignisse = lauf(Enter(ZIP), Enter(ZIP), Leave(ZIP), Leave(ZIP))
-    assert ereignisse == [SuspendRules(ZIP), ResumeRules(ZIP)]
+    _, ereignisse = lauf(Enter(ZIP_AUDITION), Enter(ZIP_AUDITION), Leave(ZIP_AUDITION), Leave(ZIP_AUDITION))
+    assert ereignisse == [SuspendRules(ZIP_AUDITION), ResumeRules(ZIP_AUDITION)]
 
 
 def test_verlassen_ohne_betreten_gibt_nichts_frei():
@@ -72,17 +72,17 @@ def test_verlassen_ohne_betreten_gibt_nichts_frei():
 def test_loop_finder_sperrt_bis_song_ende():
     """Das Stoppen des Loop-Finder-Vorhoerens gibt die Rules nicht frei: der
     song_stopped-Trigger, den das Stoppen ausloest, soll noch gesperrt sein."""
-    state, ereignisse = lauf(Enter(LOOP_FINDER), Leave(LOOP_FINDER))
-    assert ereignisse == [SuspendRules(LOOP_FINDER)]
+    state, ereignisse = lauf(Enter(LOOP_FINDER_AUDITION), Leave(LOOP_FINDER_AUDITION))
+    assert ereignisse == [SuspendRules(LOOP_FINDER_AUDITION)]
     _, ereignisse = lauf(SongStopped(), state=state)
-    assert ResumeRules(LOOP_FINDER) in ereignisse
+    assert ResumeRules(LOOP_FINDER_AUDITION) in ereignisse
 
 
 def test_loop_finder_nach_player_vorhoeren_sperrt_trotzdem():
     """Frueher verhinderte der gemeinsame Audition-Latch das Sperren, wenn
     vorher der Player vorhoerte."""
-    _, ereignisse = lauf(Enter(PLAYER_AUDITION), Enter(LOOP_FINDER))
-    assert ereignisse == [SuspendRules(LOOP_FINDER)]
+    _, ereignisse = lauf(Enter(PLAYER_AUDITION), Enter(LOOP_FINDER_AUDITION))
+    assert ereignisse == [SuspendRules(LOOP_FINDER_AUDITION)]
 
 
 def test_song_ende_nach_player_vorhoeren_gibt_fremde_sperre_nicht_frei():
@@ -110,9 +110,9 @@ SONG_ENDE = [
     # Grund, Ablauf bis zum Song-Ende, Feedback, song_stopped, Rules gesperrt
     ("Player-Vorhoeren", (Enter(PLAYER_AUDITION), Leave(PLAYER_AUDITION)),
      False, False, False),
-    ("Loop-Finder-Vorhoeren", (Enter(LOOP_FINDER), Leave(LOOP_FINDER)),
+    ("Loop-Finder-Vorhoeren", (Enter(LOOP_FINDER_AUDITION), Leave(LOOP_FINDER_AUDITION)),
      False, False, True),
-    ("ZIP-Vorhoeren", (Enter(ZIP),), True, True, True),
+    ("ZIP_AUDITION-Vorhoeren", (Enter(ZIP_AUDITION),), True, True, True),
     ("Sync-Modus", (Enter(LYRIC_SYNC),), True, True, True),
     ("Wartemusik", (Enter(BREAK_MUSIC),), False, True, True),
 ]
@@ -172,9 +172,9 @@ def test_feedback_fuer_heute_aus():
 def test_still_nur_aufraeumen():
     """Song geloescht (intern#212): kein Feedback, kein song_stopped, aber
     Latch verbraucht und Loop-Finder-Sperre frei."""
-    state, _ = lauf(Enter(LOOP_FINDER), Leave(LOOP_FINDER))
+    state, _ = lauf(Enter(LOOP_FINDER_AUDITION), Leave(LOOP_FINDER_AUDITION))
     state, ereignisse = lauf(SongStopped(silent=True), state=state)
-    assert ereignisse == [ResumeRules(LOOP_FINDER)]
+    assert ereignisse == [ResumeRules(LOOP_FINDER_AUDITION)]
     _, ereignisse = lauf(SongStopped(), state=state)
     assert FEEDBACK in ereignisse and SONG_STOPPED in ereignisse
 
@@ -183,10 +183,10 @@ def test_still_nur_aufraeumen():
     ((), False),
     ((Enter(BREAK_MUSIC),), False),
     ((Enter(LYRIC_SYNC),), True),
-    ((Enter(BREAK_MUSIC), Enter(ZIP)), True),
+    ((Enter(BREAK_MUSIC), Enter(ZIP_AUDITION)), True),
     # Vorhoeren beendet, Lauf aber noch markiert
     ((Enter(PLAYER_AUDITION), Leave(PLAYER_AUDITION)), True),
-], ids=["nichts", "nur Wartemusik", "Sync-Modus", "Wartemusik und ZIP",
+], ids=["nichts", "nur Wartemusik", "Sync-Modus", "Wartemusik und ZIP_AUDITION",
         "Vorhoeren-Lauf"])
 def test_nebenwiedergabe_ausser_wartemusik(ablauf, erwartet):
     """Ein Play waehrend Vorhoeren oder Testlauf beendet keine Pause

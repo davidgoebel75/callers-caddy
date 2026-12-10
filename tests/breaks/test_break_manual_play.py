@@ -133,7 +133,7 @@ def test_manuelles_play_ohne_wartemusik_beendet_die_pause(fenster):
     (Enter(LYRIC_SYNC),),
 ], ids=["Vorhoeren", "Vorhoeren-Lauf", "Sync-Modus"])
 def test_vorhoeren_beendet_die_pause_nicht(fenster, aktionen):
-    """Audition bzw. Testlauf (Loop-Finder, Sync-Modus, ZIP-Vorhoeren) ohne
+    """Audition bzw. Testlauf (Loop-Finder, Sync-Modus, ZIP_AUDITION-Vorhoeren) ohne
     Wartemusik ist kein manuelles Play."""
     fenster._side_playback = _modus(*aktionen)
     fenster.session.set_song(SimpleNamespace(id=VON_HAND))

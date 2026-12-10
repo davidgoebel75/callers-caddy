@@ -14,14 +14,14 @@ QT_FREE = True
 # Gruende einer Nebenwiedergabe. Bei den Gruenden, die Rules sperren, ist der
 # Wert zugleich der Grund fuer rule_engine.suspend()/resume().
 PLAYER_AUDITION = "player_audition"
-LOOP_FINDER = "loop_finder_audition"
-ZIP = "zip_audition"
+LOOP_FINDER_AUDITION = "loop_finder_audition"
+ZIP_AUDITION = "zip_audition"
 LYRIC_SYNC = "lyric_sync"
 BEAT_SNAP = "beat_snap"
 BREAK_MUSIC = "break_music"
 
 # Sperren die Rules, solange sie aktiv sind
-_RULES_WHILE_ACTIVE = frozenset({ZIP, LYRIC_SYNC, BREAK_MUSIC})
+_RULES_WHILE_ACTIVE = frozenset({ZIP_AUDITION, LYRIC_SYNC, BREAK_MUSIC})
 
 
 @dataclass(frozen=True)
@@ -103,10 +103,11 @@ def reduce(state: SidePlaybackState,
             events = ()
             if reason in _RULES_WHILE_ACTIVE and reason not in state.reasons:
                 events = (SuspendRules(reason),)
-            if reason == LOOP_FINDER and not state.loop_finder_rules_held:
-                events = (SuspendRules(reason),)
+            if (reason == LOOP_FINDER_AUDITION
+                    and not state.loop_finder_rules_held):
+                events += (SuspendRules(reason),)
                 state = replace(state, loop_finder_rules_held=True)
-            if reason in (PLAYER_AUDITION, LOOP_FINDER):
+            if reason in (PLAYER_AUDITION, LOOP_FINDER_AUDITION):
                 state = replace(state, run_is_audition=True)
             if reason == BREAK_MUSIC:
                 state = replace(state, break_feedback_latch=True)
@@ -121,7 +122,7 @@ def reduce(state: SidePlaybackState,
         case SongStopped(silent):
             events = ()
             if state.loop_finder_rules_held:
-                events = (ResumeRules(LOOP_FINDER),)
+                events = (ResumeRules(LOOP_FINDER_AUDITION),)
             if not silent:
                 if not (state.run_is_audition or state.break_feedback_latch
                         or state.feedback_off_session):

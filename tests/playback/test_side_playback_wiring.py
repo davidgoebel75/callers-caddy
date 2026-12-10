@@ -136,6 +136,32 @@ def test_beat_snap(fenster):
     assert not fenster._side_playback.ignores_song_end
 
 
+def test_heute_nicht_mehr_fragen_am_song_ende(fenster, monkeypatch):
+    """Haken im Feedback-Dialog am Song-Ende: beim naechsten Song-Ende
+    erscheint der Dialog nicht mehr."""
+    gezeigt = []
+
+    class _Dialog:
+        suppress_session = True
+
+        def __init__(self, song, *_a, **_kw):
+            gezeigt.append(song.id)
+
+        def exec(self):
+            return 0
+
+        def deleteLater(self):
+            pass
+
+    monkeypatch.setattr(main, "FeedbackDialog", _Dialog)
+    fenster._settings = SimpleNamespace(
+        value=lambda key, default=None, type=None:
+        key == "feedback/enabled" or default)
+    fenster._trigger_song_stopped()
+    fenster._trigger_song_stopped()
+    assert gezeigt == [7]
+
+
 def test_song_ende_ohne_nebenwiedergabe_feuert(fenster):
     fenster._trigger_song_stopped()
     assert fenster.rule_engine.trigger == ["song_stopped"]
@@ -146,6 +172,18 @@ def test_hauptfenster_liest_den_reducer(quelltext):
     assert "self._side_playback.ignores_song_end" in quelltext(W._update_all)
     assert ("self._side_playback.side_playback_besides_break"
             in quelltext(W._end_break_on_manual_play))
+
+
+def test_wartemusik_ist_nebenwiedergabe(quelltext):
+    """Wartemusik: nicht in die Historie, kein Feedback, Rules gesperrt."""
+    assert quelltext.code(
+        "self._dispatch_side_playback("
+        "side_playback.Enter(side_playback.BREAK_MUSIC))"
+    ) in quelltext(W._on_break_play_last)
+    assert quelltext.code(
+        "self._dispatch_side_playback("
+        "side_playback.Leave(side_playback.BREAK_MUSIC))"
+    ) in quelltext(W._leave_break_music)
 
 
 def test_widgets_melden_an_das_hauptfenster(quelltext):

@@ -175,9 +175,8 @@ als gespielt und schaltet die Playlist nicht weiter.
 _EN_: Break Music
 
 **Nebenwiedergabe**:
-Wiedergabe, die nicht als gespielt zaehlt: kein Eintrag in der Historie, kein
-Feedback-Dialog, kein Weiterschalten. Gruende sind Vorhoeren, Sync-Modus,
-Beat Snap und Wartemusik.
+Wiedergabe, die nicht als gespielt zaehlt, also nicht in die Historie kommt.
+Gruende sind Vorhoeren, Sync-Modus, Beat Snap und Wartemusik.
 _EN_: Side Playback
 
 **Vorhoeren**:
