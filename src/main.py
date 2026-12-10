@@ -162,6 +162,7 @@ import song_match
 import audio_favorites
 import song_types
 import program_selection
+from caddy.locations.location_programs import apply_location_programs
 from current_session import CurrentSession
 from zip_import_dialog import ZipImportPreviewDialog, ask_split as ask_zip_split
 
@@ -2648,6 +2649,9 @@ class P29MainWindow(QMainWindow):
             if dialog.exec() == QDialog.Accepted:
                 location = dialog.get_selected_location()
                 self._set_current_location(location)
+        # intern#309: Auch ohne OK kann der Dialog Lokationen geloescht oder die
+        # Historie-Teilung geaendert haben; die Lokations-Gruppe im Player neu lesen.
+        self.player.refresh_location_group()
 
     def _toggle_dock(self, dock, open_position="centered"):
         """Echtes Show/Hide-Toggle fuer ein Dock-Widget.
@@ -2733,15 +2737,6 @@ class P29MainWindow(QMainWindow):
         self._toggle_dock(self.dock_lyrics,
                           self._button_open_position(self.dock_lyrics))
 
-    def _location_program_ids(self, location):
-        """Programm-IDs einer Lokation inkl. Legacy-Fallback auf dance_program_id."""
-        if not location or getattr(location, "id", None) is None:
-            return []
-        ids = list(self.db.get_location_program_ids(location.id))
-        if not ids and getattr(location, "dance_program_id", None) is not None:
-            ids = [location.dance_program_id]
-        return ids
-
     def _on_program_ids_changed(self, ids):
         """Schreibt die Tanzprogramm-Wahl in die INI, wenn sie dort noch anders
         steht (aus dem Einstellungsfenster steht sie schon drin)."""
@@ -2794,9 +2789,7 @@ class P29MainWindow(QMainWindow):
         # Filter + Ziel-Dauer via oberstem Programm). Hat sie keine, bleibt die
         # bisherige Session-Wahl erhalten (Tanzprogramm ist von der Lokation
         # entkoppelt und session-global).
-        loc_ids = self._location_program_ids(location)
-        if loc_ids:
-            self.session.set_program_ids(loc_ids)
+        apply_location_programs(self.session, self.db, location)
 
         self._refresh_last_played()
         if location:

@@ -21,7 +21,7 @@ from song_db import Song, Location, CHECK_BEATSNAP_GENRE_NAME
 from path_manager import PathManager
 from skin_manager import SkinManager
 import program_selection
-from caddy.locations.club_group import club_segments
+from caddy.locations.location_group import location_group_segments
 from i18n import _t
 from perf import perf_start, perf_split
 from ui_helpers import (
@@ -400,8 +400,8 @@ class PlayerWidget(QWidget):
         # intern#142: Lokationswechsel und geladener Song kommen aus der aktuellen Sitzung
         self._session = session
         self._db = None   # main setzt die DB nach dem Bauen (BL-083)
-        self._club_locations = {}   # intern#309: Lokationen des Club-Verbunds nach ID
-        self._club_segments = []    # intern#309: zuletzt gebaute Teile (ClubSegment)
+        self._group_segments = []   # intern#309: zuletzt gebaute LocationGroupSegments
+        self._group_locations = {}  # intern#309: Lokationen der Gruppe nach ID
         if session is not None:
             session.location_changed.connect(self.set_location)
             session.program_ids_changed.connect(self.apply_program_selection)
@@ -503,17 +503,17 @@ class PlayerWidget(QWidget):
 
         layout.addWidget(self._info_frame)
 
-        # intern#309: Hat der Club mehrere Lokationen (History-Verbund), steht
-        # unter dem Info-Streifen eine eigene Zeile: je Lokation ein Button mit
-        # ihrem Programm. Ohne Verbund ist die Zeile ausgeblendet.
-        self._club_row = QWidget()
-        self._club_row.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        _crow = QHBoxLayout(self._club_row)
-        _crow.setContentsMargins(0, 0, 0, 0)
-        _crow.setSpacing(4)
-        self._club_row.setVisible(False)
-        self._club_buttons = []
-        layout.addWidget(self._club_row)
+        # intern#309: Gehoert die Lokation zu einer Lokations-Gruppe (geteilte
+        # Historie), steht unter dem Info-Streifen eine eigene Zeile: je Lokation
+        # ein Button mit ihrem Programm. Ohne Gruppe ist die Zeile ausgeblendet.
+        self._group_row = QWidget()
+        self._group_row.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        _grow = QHBoxLayout(self._group_row)
+        _grow.setContentsMargins(0, 0, 0, 0)
+        _grow.setSpacing(4)
+        self._group_row.setVisible(False)
+        self._group_buttons = []
+        layout.addWidget(self._group_row)
         _pb1 = perf_split("      Player._build_ui: info strip", _pb0)
 
         # ── Player-Karte ─────────────────────────────────────────────────────
@@ -846,8 +846,13 @@ class PlayerWidget(QWidget):
             self.spin_today_tempo.setValue(int(location.temp_tempo))
         # Caller-Workflow: mit Lokation ist der Planner der naechste Schritt
         self.set_planner_warning(location is not None)
-        # intern#309: Teil-Buttons des Club-Verbunds (auch ohne Programmwechsel)
-        self._refresh_club_buttons()
+        # intern#309: Buttons der Lokations-Gruppe. Gleich mit den Programmen,
+        # die main gleich in die Sitzung setzt (der Player haengt vor main am
+        # Signal), sonst baut die Zeile einmal mit der alten Wahl und gleich
+        # danach nochmal.
+        loc_ids = (self._db.get_effective_location_program_ids(location)
+                   if self._db is not None else [])
+        self._refresh_group_buttons(loc_ids or None)
 
     # BL-083 ----------------------------------------------------------------
     def apply_program_selection(self, _ids=None):
@@ -874,44 +879,47 @@ class PlayerWidget(QWidget):
         # BL-132: Sequenz-Filter-Sync benachrichtigen
         if self.on_dance_program_changed is not None:
             self.on_dance_program_changed(code)
-        self._refresh_club_buttons()
+        self._refresh_group_buttons()
 
     # intern#309 ------------------------------------------------------------
-    def _location_program_ids(self, location_id):
-        """Programm-IDs einer Lokation inkl. Legacy-Fallback auf dance_program_id."""
-        ids = list(self._db.get_location_program_ids(location_id))
-        if not ids:
-            loc = self._club_locations.get(location_id)
-            if loc is not None and loc.dance_program_id is not None:
-                ids = [loc.dance_program_id]
-        return ids
+    def refresh_location_group(self):
+        """Lokations-Gruppe neu lesen, z. B. nach dem Lokationsdialog, der
+        Lokationen geloescht oder die Historie-Teilung geaendert haben kann."""
+        self._refresh_group_buttons()
 
-    def _refresh_club_buttons(self):
+    def _refresh_group_buttons(self, active_program_ids=None):
         """Zeigt die Zeile mit je einem Button pro Lokation, wenn die aktuelle
-        Lokation zu einem Club-Verbund (geteilte History) mit 2+ Lokationen gehoert."""
-        segments = []
-        loc = getattr(self, "_location", None)
-        if self._db is not None and self._session is not None and loc is not None:
+        Lokation zu einer Lokations-Gruppe (geteilte Historie) mit 2+ Lokationen
+        gehoert.
+
+        active_program_ids: Programme, die fuer die aktive Lokation gelten;
+        ohne Angabe die Tanzprogramm-Wahl der Sitzung."""
+        segments, self._group_locations = [], {}
+        loc = self._session.location if self._session is not None else None
+        if self._db is not None and loc is not None:
             _sink, rows = self._db.get_history_group(loc.id)
             if len(rows) > 1:
                 member_ids = {r[0] for r in rows}
-                self._club_locations = {
-                    l.id: l for l in self._db.get_all_locations() if l.id in member_ids}
-                segments = club_segments(
+                members = [m for m in self._db.get_all_locations() if m.id in member_ids]
+                self._group_locations = {m.id: m for m in members}
+                if active_program_ids is None:
+                    active_program_ids = self._session.program_ids
+                segments = location_group_segments(
                     rows, self._db.get_all_dance_programs(),
-                    {lid: self._location_program_ids(lid) for lid in member_ids},
-                    loc.id, self._session.program_ids)
-        if segments == self._club_segments:
+                    {m.id: self._db.get_effective_location_program_ids(m)
+                     for m in members},
+                    loc.id, active_program_ids)
+        if segments == self._group_segments:
             return                      # nichts geaendert: Buttons stehen lassen
-        self._club_segments = segments
-        layout = self._club_row.layout()
-        for btn in self._club_buttons:
-            # sofort aus dem Layout, sonst teilen sich alte und neue Teile die
+        self._group_segments = segments
+        layout = self._group_row.layout()
+        for btn in self._group_buttons:
+            # sofort aus dem Layout, sonst teilen sich alte und neue Buttons die
             # Breite, bis deleteLater greift
             layout.removeWidget(btn)
             btn.hide()
             btn.deleteLater()
-        self._club_buttons = []
+        self._group_buttons = []
         for seg in segments:
             btn = QPushButton(seg.label)
             btn.setCheckable(True)
@@ -919,29 +927,31 @@ class PlayerWidget(QWidget):
             btn.setMinimumWidth(0)
             btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             codes = ", ".join(seg.codes) or "—"
-            btn.setToolTip(_t("dance_btn_club_tooltip_active" if seg.is_active
-                              else "dance_btn_club_tooltip_switch",
+            btn.setToolTip(_t("dance_btn_location_group_tooltip_active" if seg.is_active
+                              else "dance_btn_location_group_tooltip_switch",
                               location=seg.location_name, codes=codes))
             btn.clicked.connect(
-                lambda _c=False, s=seg, b=btn: self._on_club_segment_clicked(s, b))
+                lambda _c=False, s=seg, b=btn: self._on_group_segment_clicked(s, b))
             layout.addWidget(btn)
-            self._club_buttons.append(btn)
-        self._club_row.setVisible(bool(segments))
+            self._group_buttons.append(btn)
+        self._group_row.setVisible(bool(segments))
 
-    def _on_club_segment_clicked(self, segment, button):
-        """Aktiver Teil -> Programm-Picker wie bisher; anderer Teil -> Lokation
-        wechseln (normaler Wechsel ueber die Sitzung, intern#142)."""
+    def _on_group_segment_clicked(self, segment, button):
+        """Aktiver Button -> Programm-Picker wie bisher; anderer Button ->
+        Lokation wechseln (normaler Wechsel ueber die Sitzung, intern#142)."""
         if segment.is_active:
             button.setChecked(True)
             self._on_program_btn_clicked()
             return
         button.setChecked(False)
-        location = next((l for l in self._db.get_all_locations()
-                         if l.id == segment.location_id), None)
+        # Erst neu lesen: Der Lokationsdialog kann die Lokation inzwischen
+        # geloescht oder die Gruppe geaendert haben. Dann verschwindet der Button.
+        self._refresh_group_buttons()
+        location = self._group_locations.get(segment.location_id)
         if location is None:
             return
         import crash_handler as _ch
-        _ch.log_action(f"Lokation (Player-Teilbutton): {location.name}")
+        _ch.log_action(f"Lokation (Player, Lokations-Gruppe): {location.name}")
         self._session.set_location(location)
 
     def _apply_break_icon(self):

@@ -1,1 +1,1 @@
-"""Fachpaket Lokationen: Club-Verbund und Lokationswahl ohne Qt (intern#309)."""
+"""Fachpaket Lokationen: Lokations-Gruppe und Tanzprogramme einer Lokation (intern#309)."""
