@@ -8518,6 +8518,16 @@
     "en": "Dance program: {label}  (click to change)",
     "ja": "Dance Program: {label}  （クリックで変更）"
   },
+  "dance_btn_club_tooltip_active": {
+    "de": "Aktuelle Lokation: {location}\nTanzprogramme: {codes}\n(klicken zum Ändern)",
+    "en": "Current location: {location}\nDance programs: {codes}\n(click to change)",
+    "ja": "現在のロケーション: {location}\nDance Program: {codes}\n（クリックで変更）"
+  },
+  "dance_btn_club_tooltip_switch": {
+    "de": "Zur Lokation {location} wechseln\nTanzprogramme: {codes}",
+    "en": "Switch to location {location}\nDance programs: {codes}",
+    "ja": "ロケーション {location} に切り替え\nDance Program: {codes}"
+  },
   "dance_btn_tooltip_none": {
     "de": "Kein Tanzprogramm gewählt",
     "en": "No dance program selected",
