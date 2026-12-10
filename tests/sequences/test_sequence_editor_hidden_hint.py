@@ -158,6 +158,31 @@ def test_viele_zeilen_werden_gekuerzt(editor, meldungen):
     assert html.escape(_t("seq_editor_save_suggestions_more", count=3)) in text
 
 
+def test_eine_zeile_zu_viel_steht_ganz_da(editor, meldungen):
+    """Review #231: wie die Rueckfrage erst ab zwei ueberzaehligen Zeilen
+    kuerzen; "... und 1 weitere" waere so lang wie die Zeile selbst."""
+    log, _antwort = meldungen
+    zeilen = [f"Zzqx Blorp {i}" for i in range(11)]
+    dlg = editor(zeilen)
+    _knopf(dlg, "seq_editor_btn_save").click()
+    text = log["info"][0]
+    assert "Zzqx Blorp 10" in text
+    assert html.escape(_t("seq_editor_save_suggestions_more", count=1)) not in text
+
+
+def test_hinweis_nennt_die_aktuellen_beschriftungen(editor, meldungen):
+    """Review #231: die Beschriftungen kommen aus ihren eigenen Keys."""
+    log, _antwort = meldungen
+    dlg = editor(["Zzqx Blorp"])
+    _knopf(dlg, "seq_editor_btn_save").click()
+    text = log["info"][0]
+    for key in ("ctx_show_hidden_sequences",
+                "setting_label_sequences_hidden_sequences_mode",
+                "hidden_sequences_mode_always"):
+        assert html.escape(_t(key)) in text
+    assert "{" not in text
+
+
 # ------------------------------------------------------------ Duplikat --
 
 def test_duplikat_meldung_nennt_ausgeblendet(editor, meldungen, db):
@@ -167,7 +192,7 @@ def test_duplikat_meldung_nennt_ausgeblendet(editor, meldungen, db):
     _knopf(dlg, "seq_editor_btn_dup").click()
     (text,) = log["warnung"]
     assert html.escape(_t("seq_editor_dup_found", id=1)) in text
-    assert html.escape(_t("seq_editor_dup_hidden")) in text
+    assert html.escape(_t("seq_editor_dup_hidden", show_hidden=_t("ctx_show_hidden_sequences"))) in text
 
 
 def test_duplikat_ohne_ausblenden_ohne_zusatz(editor, meldungen, db):
@@ -177,7 +202,7 @@ def test_duplikat_ohne_ausblenden_ohne_zusatz(editor, meldungen, db):
     dlg = editor(["Swing Thru"])
     _knopf(dlg, "seq_editor_btn_dup").click()
     (text,) = log["warnung"]
-    assert html.escape(_t("seq_editor_dup_hidden")) not in text
+    assert html.escape(_t("seq_editor_dup_hidden", show_hidden=_t("ctx_show_hidden_sequences"))) not in text
 
 
 # ------------------------------------------- Zustand der Liste, main --

@@ -301,8 +301,9 @@ def test_schmal_liegt_die_spalte_ueber_der_liste(widget):
     assert not widget.overlaying()
     assert table.geometry().x() >= widget._filter_panel.geometry().right()   # daneben
     # intern#215: erst an der Mindestbreite der Knopfzeile stehen bleiben,
-    # dann brechen die Knopfgruppen um (wie test_leiste_bricht_um_...)
-    for _ in range(3):
+    # dann brechen die Knopfgruppen um; das zweite resize kommt durch
+    # (wie test_leiste_bricht_um_..., ein drittes ist nicht noetig)
+    for _ in range(2):
         widget.resize(450, 500)
     # die Spalte zaehlt nicht zur Mindestbreite (sonst bliebe sie >= 560)
     assert widget.width() < widget._OVERLAY_BELOW

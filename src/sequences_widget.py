@@ -2024,7 +2024,10 @@ class SequencesWidget(QWidget):
         """intern#219: Bleiben ausgeblendete Sequenzen ueber den naechsten
         Filterwechsel hinaus in der Liste? Stufe "immer anzeigen" oder per
         Rechtsklick eingeblendet. Das kurze Einblenden nach dem Speichern im
-        Editor zaehlt nicht: der naechste Filterwechsel beendet es."""
+        Editor zaehlt nicht, ebenso wenig die Stufe "Beim Start anzeigen":
+        beide blenden ohne `keep` ein, der naechste Filterwechsel beendet es.
+        Dann kommt der Hinweis bewusst, auch wenn die Sequenz gerade zu
+        sehen ist."""
         return self._include_hidden or (self._show_hidden and self._keep_hidden)
 
     def set_including_hidden(self, on: bool):
@@ -2728,6 +2731,18 @@ class _CallListEdit(QPlainTextEdit):
         super().mouseDoubleClickEvent(event)
 
 
+def _shorten_lines(lines: list, limit: int) -> list:
+    """Kuerzt eine Zeilenliste fuer Meldungen auf `limit` Zeilen plus
+    "... und N weitere" (intern#219).
+
+    Gekuerzt wird erst ab zwei ueberzaehligen Zeilen: "... und 1 weitere"
+    waere so lang wie die Zeile selbst, dann steht sie lieber ganz da."""
+    if len(lines) <= limit + 1:
+        return list(lines)
+    return list(lines[:limit]) + [
+        _t("seq_editor_save_suggestions_more", count=len(lines) - limit)]
+
+
 class SequenceEditorDialog(QDialog):
     """Editor zum Erstellen und Bearbeiten von Sequenzen (BL-015).
 
@@ -3043,13 +3058,7 @@ class SequenceEditorDialog(QDialog):
         _entities, names, _min_to = self._picker_entities()
         lines =[f"{key}  →  + {', '.join(names.get(e, e) for e in eids)}"
                  for key, eids in added]
-        # Gekuerzt erst ab zwei ueberzaehligen Zeilen: "... und 1 weitere"
-        # waere so lang wie die Zeile selbst
-        truncate = len(lines) > self._SUGGESTION_LINES + 1
-        shown = lines[:self._SUGGESTION_LINES] if truncate else list(lines)
-        if truncate:
-            shown.append(_t("seq_editor_save_suggestions_more",
-                            count=len(lines) - len(shown)))
+        shown = _shorten_lines(lines, self._SUGGESTION_LINES)
         question = (_t("seq_editor_save_suggestions_one") if len(lines) == 1
                     else _t("seq_editor_save_suggestions", count=len(lines)))
         box = QMessageBox(QMessageBox.Question, _t("seq_editor_title"),
@@ -3058,7 +3067,7 @@ class SequenceEditorDialog(QDialog):
         # Call-Texte sind Nutzereingaben: '<...>' nie als Rich Text deuten
         box.setTextFormat(Qt.PlainText)
         box.setDefaultButton(QMessageBox.Yes)
-        if truncate:
+        if len(shown) < len(lines):          # gekuerzt: alle im Detailbereich
             box.setDetailedText("\n".join(lines))
         return box.exec() == QMessageBox.Yes
 
@@ -3145,11 +3154,13 @@ class SequenceEditorDialog(QDialog):
         else:
             # intern#219: ausgeblendet? Sonst glaubt man an einen Fehler.
             text = html.escape(_t("seq_editor_dup_found", id=dup_id))
-            if self._hidden_unmapped(dup_id):
-                text += "<br><br>" + html.escape(_t("seq_editor_dup_hidden"))
+            if self._unmapped_texts_if_hidden(dup_id):
+                text += "<br><br>" + html.escape(_t(
+                    "seq_editor_dup_hidden",
+                    show_hidden=_t("ctx_show_hidden_sequences")))
             QMessageBox.warning(self, _t("seq_editor_btn_dup"), f"<p>{text}</p>")
 
-    def _hidden_unmapped(self, seq_id: int) -> list:
+    def _unmapped_texts_if_hidden(self, seq_id: int) -> list:
         """intern#219: Zeilen ohne Zuordnung, wenn die Sequenz deshalb in der
         Liste ausgeblendet ist; leer, wenn sie dort zu sehen ist (alles
         zugeordnet oder die Liste zeigt ausgeblendete dauerhaft)."""
@@ -3164,17 +3175,19 @@ class SequenceEditorDialog(QDialog):
         Als Rich Text mit escapten Call-Texten: die statische Meldung raeumt
         sich selbst ab, kennt aber kein PlainText, und '<' im Call-Text darf
         nicht als Tag gelten."""
-        texts = self._hidden_unmapped(seq_id)
+        texts = self._unmapped_texts_if_hidden(seq_id)
         if not texts:
             return _t("seq_editor_saved")
-        shown = texts[:self._HIDDEN_LINES]
-        lines = [html.escape(t) for t in shown]
-        if len(texts) > len(shown):
-            lines.append(html.escape(_t("seq_editor_save_suggestions_more",
-                                        count=len(texts) - len(shown))))
-        parts = [html.escape(_t(key)).replace("\n", "<br>") for key in (
-            "seq_editor_saved", "seq_editor_saved_hidden",
-            "seq_editor_saved_hidden_howto")]
+        lines = [html.escape(t)
+                 for t in _shorten_lines(texts, self._HIDDEN_LINES)]
+        # Beschriftungen aus ihren eigenen Keys: benennt jemand sie um,
+        # bleibt der Hinweis von selbst richtig
+        howto = _t("seq_editor_saved_hidden_howto",
+                   show_hidden=_t("ctx_show_hidden_sequences"),
+                   setting=_t("setting_label_sequences_hidden_sequences_mode"),
+                   always=_t("hidden_sequences_mode_always"))
+        parts = [html.escape(text).replace("\n", "<br>") for text in (
+            _t("seq_editor_saved"), _t("seq_editor_saved_hidden"), howto)]
         return (f"<p>{parts[0]}</p><p>{parts[1]}</p>"
                 f"<p>{'<br>'.join(lines)}</p><p>{parts[2]}</p>")
 
