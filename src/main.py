@@ -587,6 +587,7 @@ from caddy.rules.system_volume import MODE_AT_LEAST, start_system_volume
 
 # --- Pausen-Uhr und Foto -> Fachpakete unter caddy/ (intern#220) -----------
 from caddy.breaks.break_widget import BreakWidget
+from caddy.playback import side_playback
 from caddy.camera.photo_widget import PhotoWidget
 
 
@@ -843,6 +844,9 @@ class P29MainWindow(QMainWindow):
         self.song_data.on_song_deleted = lambda sid: self._on_songs_deleted([sid])
         self.song_data.on_music_variant = self._on_song_file_changed
         self.song_data.on_lyric_variant = self._on_lyric_variant
+        self.song_data.on_feedback_suppressed = (
+            lambda: self._dispatch_side_playback(
+                side_playback.SuppressFeedbackForSession()))
         self.song_data.on_marker_jump = self._jump_to_time  # BL-185
         self.song_data.on_markers_changed = lambda: setattr(self, '_jm_sig', None)  # BL-185
         self.song_data.get_location_id = lambda: (
@@ -903,6 +907,7 @@ class P29MainWindow(QMainWindow):
         self.loop_widget.on_new_clicked = self._on_new_song
         self.loop_widget.on_new_dropped = self._on_new_song_dropped  # BL-179
         self.loop_widget.on_set_marker = self._add_custom_marker  # BL-185
+        self.loop_widget.on_beat_snap_changed = self._on_beat_snap_changed
         self.dock_loop = _make_dock(
             self, _t("dock_loop"), self.loop_widget, Qt.LeftDockWidgetArea
         )
@@ -1193,9 +1198,9 @@ class P29MainWindow(QMainWindow):
         # Song-Ende-Erkennung: Timer-basiert statt Callback
         # (Audio-Thread Callbacks sind nicht zuverlaessig fuer GUI-Operationen)
         self._was_playing = False
-        self._beat_snap_active = False  # Guard: Auto-Advance sperren bei Beat Snap
-        self._suppress_play_log = False  # Guard: Audition/BeatSnap nicht in Historie
-        self._in_audition = False       # Guard: Feedback-Dialog sperren bei Audition
+        # Nebenwiedergabe (intern#306): Historie, Feedback, song_stopped und
+        # Rule-Sperre; Aenderungen nur ueber _dispatch_side_playback()
+        self._side_playback = side_playback.SidePlaybackState()
         # Variante C: Snapshot-Mechanismus entfernt — Live-Aenderungen werden
         # direkt persistiert (kein Sammel-Save mehr beim Song-Wechsel).
         self._file_change_song_id = None  # Guard: Datei-Wechsel per Browse-Button
@@ -1327,7 +1332,6 @@ class P29MainWindow(QMainWindow):
         self.break_widget.on_stop_last_song = self._on_break_stop_last
         self.break_widget.on_break_started = self._on_break_started
         self.break_widget.on_break_finished = self._on_break_finished
-        self._break_music_active = False
         self._break_music_timer = None
         self._break_with_music = False  # Art der letzten Pause (Condition break_type)
         # Zuletzt wirklich gestarteter Song dieser Sitzung (ohne Wartemusik,
@@ -1338,9 +1342,6 @@ class P29MainWindow(QMainWindow):
         # Song, der gerade als Wartemusik laeuft (intern#130: ein manuelles Play
         # eines ANDEREN Songs beendet den Pausenzustand)
         self._break_music_song_id = None
-        # Latch: unterdrueckt den Feedback-Dialog am Ende der Wartemusik. Wird in
-        # _trigger_song_stopped einmalig gelesen und zurueckgesetzt (wie _in_audition).
-        self._break_music_suppress_feedback = False
         self.dock_break = _make_dock(
             self, _t("dock_break"), self.break_widget, Qt.RightDockWidgetArea
         )
@@ -1774,9 +1775,9 @@ class P29MainWindow(QMainWindow):
         self.break_widget.apply_default_duration(minutes * 60)
 
     def _on_new_song(self):
-        """NEU-Button: erst Quelle (Datei/Ordner/ZIP), dann Auswahl, dann Kopieren + Typ.
+        """NEU-Button: erst Quelle (Datei/Ordner/ZIP_AUDITION), dann Auswahl, dann Kopieren + Typ.
 
-        Reihenfolge bewusst: Quelle zuerst. ZIP-Pakete springen direkt ins Preview
+        Reihenfolge bewusst: Quelle zuerst. ZIP_AUDITION-Pakete springen direkt ins Preview
         (Typ/Kopieren werden dort geklaert). Bei Datei/Ordner kommen Kopieren und
         Songtyp erst NACH der Auswahl — der Typ ganz am Ende.
         """
@@ -1785,7 +1786,7 @@ class P29MainWindow(QMainWindow):
         if not os.path.isdir(last_dir):
             last_dir = os.path.expanduser("~")
 
-        # 1) Quelle zuerst: Datei / Ordner / ZIP
+        # 1) Quelle zuerst: Datei / Ordner / ZIP_AUDITION
         with owned_dialog(QMessageBox(self)) as src_dlg:
             src_dlg.setWindowTitle(_t("import_source_title"))
             src_dlg.setText(_t("import_source_text"))
@@ -1798,13 +1799,13 @@ class P29MainWindow(QMainWindow):
             src_dlg.exec()
             src_clicked = src_dlg.clickedButton()
 
-        # 1a) ZIP: direkt ins Preview, keine weiteren Vorab-Dialoge
+        # 1a) ZIP_AUDITION: direkt ins Preview, keine weiteren Vorab-Dialoge
         if src_clicked == btn_zip:
             zip_paths, _ = QFileDialog.getOpenFileNames(
                 self, _t("dialog_import_zip"), last_dir, _t("filter_zip_files"))
             if zip_paths:
                 # Letztes Import-Verzeichnis merken (der Datei-/Ordner-Pfad tut das
-                # am Ende selbst; der ZIP-Pfad kehrt frueher zurueck und muss es hier
+                # am Ende selbst; der ZIP_AUDITION-Pfad kehrt frueher zurueck und muss es hier
                 # tun, sonst oeffnet der Dialog naechstes Mal wieder am falschen Ort).
                 self._settings.setValue(
                     "paths/last_import_dir", os.path.dirname(zip_paths[0]))
@@ -1821,7 +1822,7 @@ class P29MainWindow(QMainWindow):
             self._import_audio_selection(filepaths, import_root="", offer_genre=False)
             return
 
-        # 1c) Ordner-Auswahl: kann Audio UND/ODER ZIP-Pakete enthalten (BL-179).
+        # 1c) Ordner-Auswahl: kann Audio UND/ODER ZIP_AUDITION-Pakete enthalten (BL-179).
         if src_clicked == btn_folder:
             folder = QFileDialog.getExistingDirectory(
                 self, _t("dialog_import_folder"), last_dir)
@@ -1857,10 +1858,10 @@ class P29MainWindow(QMainWindow):
         return found
 
     def _collect_folder_zips(self, folder: str) -> list:
-        """Sammelt alle ZIP-Pakete unterhalb von `folder` (rekursiv, sortiert).
+        """Sammelt alle ZIP_AUDITION-Pakete unterhalb von `folder` (rekursiv, sortiert).
 
         Pendant zu `_collect_folder_audio` — damit ein Ordner-Import auch die
-        enthaltenen ZIP-Label-Pakete findet (BL-179).
+        enthaltenen ZIP_AUDITION-Label-Pakete findet (BL-179).
         """
         found = []
         for root, _dirs, files in os.walk(folder):
@@ -1902,7 +1903,7 @@ class P29MainWindow(QMainWindow):
             else:
                 return  # Abbruch
 
-        # ZIP zuerst (eigener Preview-Flow), dann Audio (Kopieren/Typ/Genre).
+        # ZIP_AUDITION zuerst (eigener Preview-Flow), dann Audio (Kopieren/Typ/Genre).
         if zip_paths:
             self._settings.setValue(
                 "paths/last_import_dir", os.path.dirname(zip_paths[0]))
@@ -1920,7 +1921,7 @@ class P29MainWindow(QMainWindow):
         Quellenauswahl. Der Rest laeuft ueber `_dispatch_import` und damit ueber
         dieselben Prozeduren wie der Button.
 
-        Klassifiziert die Drops in ZIP-Pakete, Ordner und lose Audiodateien.
+        Klassifiziert die Drops in ZIP_AUDITION-Pakete, Ordner und lose Audiodateien.
         Gedroppte Ordner werden rekursiv nach Audio UND ZIPs durchsucht; kommen
         am Ende beide Typen zusammen, fragt `_dispatch_import` transparent nach.
         """
@@ -1933,7 +1934,7 @@ class P29MainWindow(QMainWindow):
             elif p.lower().endswith(self._IMPORT_AUDIO_EXTS):
                 loose.append(p)
 
-        # Ordnerinhalte einsammeln (Audio + ZIP-Pakete).
+        # Ordnerinhalte einsammeln (Audio + ZIP_AUDITION-Pakete).
         audio_files = list(loose)
         for folder in folders:
             audio_files.extend(self._collect_folder_audio(folder))
@@ -2028,7 +2029,7 @@ class P29MainWindow(QMainWindow):
                              lyrics_conflicts: list = None) -> dict:
         """Importiert EINE Audiodatei in die Bibliothek (gekapselter Kern).
 
-        Wird vom normalen Import (_import_files) und vom ZIP-Import genutzt.
+        Wird vom normalen Import (_import_files) und vom ZIP_AUDITION-Import genutzt.
         - Speicherform (Basename bei copy, sonst relativer Pfad, BL-147)
         - Duplikat-Pruefung / Blind-Song-Aktivierung
         - Kopieren nach music/ (copy_mode) bzw. am Ort belassen
@@ -2096,7 +2097,7 @@ class P29MainWindow(QMainWindow):
         if cat_entry is not None:
             self._apply_catalog_metadata(song.id, cat_entry)
 
-        # 3b) Lyrics-Co-Import (gleichnamig, tolerant) — beim ZIP abgeschaltet
+        # 3b) Lyrics-Co-Import (gleichnamig, tolerant) — beim ZIP_AUDITION abgeschaltet
         if auto_lyrics:
             found = []
             lyrics_file = self._find_and_import_lyrics(
@@ -2300,7 +2301,7 @@ class P29MainWindow(QMainWindow):
                 self, _t("import_result_title"), "\n".join(lines)
             )
 
-    # ---- ZIP-Label-Import (BL-157) ----
+    # ---- ZIP_AUDITION-Label-Import (BL-157) ----
 
     def _zip_lists_path(self) -> str:
         """Pfad zu den user-pflegbaren Erkennungs-Listen (JSON).
@@ -2311,7 +2312,7 @@ class P29MainWindow(QMainWindow):
         return os.path.join(perf.app_dir(), "config", "zip_import_lists.json")
 
     def _audition_zip_play(self, path: str) -> str:
-        """Probehören einer Datei aus dem ZIP-Preview — komplett "still".
+        """Probehören einer Datei aus dem ZIP_AUDITION-Preview — komplett "still".
 
         Wie das Loop-Finder-Vorhören: direkt ueber die Engine (NICHT player._on_play),
         damit weder Rules noch History-Tracking ausgeloest werden. Zusaetzlich werden
@@ -2329,10 +2330,7 @@ class P29MainWindow(QMainWindow):
             return "paused"
         # Neue Datei: still laden + abspielen
         self._ensure_primary_channel()
-        if not getattr(self, "_zip_audition_active", False):
-            self.rule_engine.suspend("zip_audition")
-            self._zip_audition_active = True
-        self._suppress_play_log = True
+        self._dispatch_side_playback(side_playback.Enter(side_playback.ZIP_AUDITION))
         eng.load(path)
         self._zip_audition_path = path
         eng.play()
@@ -2350,16 +2348,10 @@ class P29MainWindow(QMainWindow):
             except Exception:
                 pass
             self._zip_audition_path = None
-        if getattr(self, "_zip_audition_active", False):
-            try:
-                self.rule_engine.resume("zip_audition")
-            except Exception:
-                pass
-            self._zip_audition_active = False
-            self._suppress_play_log = False
+        self._dispatch_side_playback(side_playback.Leave(side_playback.ZIP_AUDITION))
 
     def _import_zip_packages(self, zip_paths: list):
-        """Startet die ZIP-Analyse im Hintergrund und zeigt danach den Preview."""
+        """Startet die ZIP_AUDITION-Analyse im Hintergrund und zeigt danach den Preview."""
         lists = zip_import.load_lists(self._zip_lists_path())
         self._zip_progress = QProgressDialog(
             _t("zip_analyzing"), "", 0, 0, self)
@@ -2393,7 +2385,7 @@ class P29MainWindow(QMainWindow):
             QMessageBox.information(self, _t("import_result_title"),
                                     _t("zip_no_songs"))
             return
-        # Mehrere Songs in einem ZIP: erst nachfragen, nicht still teilen (intern#125)
+        # Mehrere Songs in einem ZIP_AUDITION: erst nachfragen, nicht still teilen (intern#125)
         multi = result.multi_song_zips
         try:
             if multi:
@@ -2542,7 +2534,7 @@ class P29MainWindow(QMainWindow):
                 last_dest = r["dest"]
             except Exception as e:  # noqa: BLE001
                 errors.append(str(e))
-                print(f"[ZIP-Import] Fehler: {e}")
+                print(f"[ZIP_AUDITION-Import] Fehler: {e}")
                 continue
 
         perf_log("zip_import.commit", t_start)
@@ -2552,7 +2544,7 @@ class P29MainWindow(QMainWindow):
             try:
                 self.player._load_file(last_dest)
             except Exception as e:
-                print(f"[ZIP-Import] Laden fehlgeschlagen: {e}")
+                print(f"[ZIP_AUDITION-Import] Laden fehlgeschlagen: {e}")
         self.song_list.refresh()
         if imported:
             try:
@@ -2586,7 +2578,7 @@ class P29MainWindow(QMainWindow):
                                     "\n".join(lines))
 
     def _zip_dup_title(self, filename: str):
-        """ZIP-Preview (intern#125): Titel des vorhandenen Songs, wenn die Datei
+        """ZIP_AUDITION-Preview (intern#125): Titel des vorhandenen Songs, wenn die Datei
         beim Import als Duplikat uebersprungen wuerde, sonst None. Gleiche
         Pruefung wie _import_single_audio im Kopiermodus (Speichername =
         Basename, Datei liegt schon im Musikordner)."""
@@ -2626,7 +2618,7 @@ class P29MainWindow(QMainWindow):
         return None
 
     def _zip_linked_title(self, path: str):
-        """ZIP-Preview (intern#132): Titel des Songs, bei dem die Hauptspur
+        """ZIP_AUDITION-Preview (intern#132): Titel des Songs, bei dem die Hauptspur
         schon als Variante verknuepft ist, sonst None."""
         owner = self._zip_variant_owner(path) if path else None
         return (owner.title or owner.filename) if owner else None
@@ -2908,8 +2900,8 @@ class P29MainWindow(QMainWindow):
         self._end_break_on_manual_play()
         import crash_handler as _ch
         _ch.log_action(f"Play: {self.session.song.title or self.session.song.filename}")
-        # Audition/Beat-Snap nicht in Historie loggen, aber Rules trotzdem feuern
-        if not getattr(self, '_suppress_play_log', False):
+        # Nebenwiedergabe nicht in die Historie, Rules feuern trotzdem
+        if self._side_playback.logs_history:
             self._last_logged_song_id = self.session.song.id
             location_id = self.session.location_id
             # Historie-Log ist "best effort": ist die DB gerade gesperrt (z.B.
@@ -2999,8 +2991,7 @@ class P29MainWindow(QMainWindow):
         self.player.slider_live_volume.setValue(sec_vol)
         self.player.slider_live_volume.blockSignals(False)
         self.engine.set_live_volume(sec_vol / 100.0)
-        self._suppress_play_log = True
-        self._in_audition = True
+        self._dispatch_side_playback(side_playback.Enter(side_playback.PLAYER_AUDITION))
 
     def _on_player_exit_audition(self):
         """Stellt primaeren Ausgang und Lautstaerke nach Audition wieder her."""
@@ -3013,7 +3004,27 @@ class P29MainWindow(QMainWindow):
         self.player.slider_live_volume.setValue(prev_vol)
         self.player.slider_live_volume.blockSignals(False)
         self.engine.set_live_volume(prev_vol / 100.0)
-        self._suppress_play_log = False
+        self._dispatch_side_playback(side_playback.Leave(side_playback.PLAYER_AUDITION))
+
+    def _dispatch_side_playback(self, action) -> tuple:
+        """Einziger Dispatch-Ort der Nebenwiedergabe (intern#306): fuehrt die
+        Rule-Sperre aus und gibt alle Ereignisse zurueck."""
+        self._side_playback, events = side_playback.reduce(self._side_playback, action)
+        for event in events:
+            if isinstance(event, side_playback.SuspendRules):
+                self.rule_engine.suspend(event.reason)
+            elif isinstance(event, side_playback.ResumeRules):
+                self.rule_engine.resume(event.reason)
+        return events
+
+    @property
+    def _break_music_active(self) -> bool:
+        return side_playback.BREAK_MUSIC in self._side_playback.reasons
+
+    def _on_beat_snap_changed(self, active: bool):
+        """Beat-Snap-Dialog offen/zu: Song-Ende ignorieren, nicht in die Historie."""
+        action = side_playback.Enter if active else side_playback.Leave
+        self._dispatch_side_playback(action(side_playback.BEAT_SNAP))
 
     def _on_dance_program_changed(self, code: str):
         """BL-190: Contains-Vorschlaege nach dem Limit (sequence_limit_to) des
@@ -3357,26 +3368,15 @@ class P29MainWindow(QMainWindow):
         # bliebe eine noch sichtbare Zahl VOR dem gleich folgenden (modalen)
         # Feedback-Dialog stehen.
         self._countdown_overlay.hide_overlay()
-        feedback_on = (self._settings.value("feedback/enabled", False, type=bool)
-                       and not getattr(self, '_feedback_suppressed_session', False))
-        # _in_audition wird hier gelesen und sofort zurueckgesetzt — egal was vorher
-        # passierte (_suppress_play_log koennte schon False sein, _in_audition nicht).
-        in_audition = self._in_audition
-        self._in_audition = False
-        # Wartemusik-Latch: einmalig konsumieren -> Feedback-Dialog unterdruecken
-        suppress_break_feedback = getattr(self, '_break_music_suppress_feedback', False)
-        self._break_music_suppress_feedback = False
-        # Wenn Audition aktiv war: Rules wieder aktivieren (gepaart mit dem
-        # suspend() aus _on_loop_finder_audition). Wir tun das HIER und nicht
-        # in _on_loop_finder_stop, weil dieser song_stopped-Trigger erst
-        # NACH dem expliziten Stop vom Perf-Timer erkannt wird — bis dahin
-        # soll der Trigger suspended bleiben.
-        if in_audition and self.rule_engine.is_suspended:
-            self.rule_engine.resume("loop_finder_audition")
+        # Der Reducer verbraucht die Latches (Vorhoeren-Lauf, Wartemusik) und
+        # gibt die Loop-Finder-Sperre erst hier frei: der song_stopped-Trigger,
+        # den das Stoppen des Vorhoerens ausloest, soll noch gesperrt sein.
+        events = self._dispatch_side_playback(side_playback.SongStopped(silent=silent))
         if silent:
             print("[Rules] song_stopped uebersprungen (Song geloescht)")
             return
-        if (feedback_on and not in_audition and not suppress_break_feedback
+        if (side_playback.FEEDBACK in events
+                and self._settings.value("feedback/enabled", False, type=bool)
                 and self.session.song):
             loc_id = self.session.location_id
             with owned_dialog(FeedbackDialog(
@@ -3384,7 +3384,8 @@ class P29MainWindow(QMainWindow):
                 result = dlg.exec()
                 # Session-Suppression wirkt unabhaengig von Accept/Cancel
                 if dlg.suppress_session:
-                    self._feedback_suppressed_session = True
+                    self._dispatch_side_playback(
+                        side_playback.SuppressFeedbackForSession())
                 if result == QDialog.Accepted:
                     new_q = dlg.quality
                     new_e = dlg.err
@@ -3406,10 +3407,9 @@ class P29MainWindow(QMainWindow):
                         self.song_data.combo_err.blockSignals(False)
                     if dlg.note_text and loc_id is not None:
                         self._save_feedback_note(dlg.note_text, loc_id)
-        if in_audition:
-            # Im Audition-Modus (Loop-Finder-Audition, Player-Audition BL-074):
-            # keine song_stopped-Rules feuern. Auto-Advance, Warn-Reset etc.
-            # sollen beim Vorhoeren komplett ausbleiben.
+        if side_playback.SONG_STOPPED not in events:
+            # Vorhoeren (Loop Finder, Player BL-074): Auto-Advance, Warn-Reset
+            # etc. sollen komplett ausbleiben.
             print("[Rules] song_stopped uebersprungen (Audition aktiv)")
             return
         self.rule_engine.fire_trigger("song_stopped")
@@ -3718,12 +3718,8 @@ class P29MainWindow(QMainWindow):
     def _on_lyric_sync_mode(self, active: bool):
         """Sync-Modus an/aus: Testlauf ohne Rules + ohne History-Logging
         (gleicher Mechanismus wie Audition/Loop-Finder)."""
-        if active:
-            self._suppress_play_log = True           # kein log_play in die Historie
-            self.rule_engine.suspend("lyric_sync")   # Rules komplett aus (z.B. Auto-Advance)
-        else:
-            self._suppress_play_log = False
-            self.rule_engine.resume("lyric_sync")    # genau ein resume() zum suspend()
+        action = side_playback.Enter if active else side_playback.Leave
+        self._dispatch_side_playback(action(side_playback.LYRIC_SYNC))
 
     def _on_singing_marks_changed(self):
         """Sync-Marken wurden neu gesetzt → Start-Countdown-Cache leeren, damit
@@ -3983,14 +3979,9 @@ class P29MainWindow(QMainWindow):
         _t2 = perf_split("_on_break_play_last: load_from_list", _t1)
         self._ensure_primary_channel()
         perf_split("_on_break_play_last: ensure_primary_channel", _t2)
-        self._suppress_play_log = True      # NICHT in die Historie
-        # Kein Feedback-Dialog am Ende der Wartemusik (Latch, zurueckgesetzt in
-        # _trigger_song_stopped oder _on_break_stop_last).
-        self._break_music_suppress_feedback = True
-        # Rules komplett sperren waehrend der Wartemusik (kein Auto-Advance etc.).
-        # Nested-Counter: jedes suspend() braucht genau ein resume() (in _on_break_stop_last).
-        self.rule_engine.suspend("break_music")
-        self._break_music_active = True
+        # Nicht in die Historie, kein Feedback-Dialog am Ende, Rules gesperrt
+        # (kein Auto-Advance etc.) bis _leave_break_music
+        self._dispatch_side_playback(side_playback.Enter(side_playback.BREAK_MUSIC))
         QTimer.singleShot(150, lambda: self.engine.play()
                           if not self.engine.is_playing() else None)
         # Auto-Stop nach Pausendauer
@@ -4011,7 +4002,7 @@ class P29MainWindow(QMainWindow):
         """
         self._break_with_music = bool(with_music)
         QTimer.singleShot(0, lambda: self.rule_engine.fire_trigger(
-            "break_started", bypass_suspend=("break_music",)))
+            "break_started", bypass_suspend=(side_playback.BREAK_MUSIC,)))
 
     def _on_break_finished(self):
         """Countdown bei 0 -> Wartemusik beenden, dann 'break_finished' feuern.
@@ -4023,7 +4014,7 @@ class P29MainWindow(QMainWindow):
         if self._break_music_active:
             self._on_break_stop_last()
         QTimer.singleShot(0, lambda: self.rule_engine.fire_trigger(
-            "break_finished", bypass_suspend=("break_music",)))
+            "break_finished", bypass_suspend=(side_playback.BREAK_MUSIC,)))
 
     def _on_break_stop_last(self):
         """Stoppt die Wartemusik und stellt das Historie-Logging wieder her."""
@@ -4053,9 +4044,8 @@ class P29MainWindow(QMainWindow):
         den gerade gestarteten Song ueberfahren.
 
         Vorhoeren und Testlaeufe (Audition, Loop-Finder, Sync-Modus,
-        ZIP-Vorhoeren) zaehlen nicht als manuelles Play."""
-        if getattr(self, "_in_audition", False) or (
-                self._suppress_play_log and not self._break_music_active):
+        ZIP_AUDITION-Vorhoeren) zaehlen nicht als manuelles Play."""
+        if self._side_playback.side_playback_besides_break:
             return
         if self._break_music_active:
             if self.session.song.id == self._break_music_song_id:
@@ -4073,14 +4063,7 @@ class P29MainWindow(QMainWindow):
             self._break_music_timer.stop()
             self._break_music_timer = None
         if self._break_music_active:
-            # Der Feedback-Latch wird nicht mehr in _trigger_song_stopped
-            # konsumiert, also hier loeschen.
-            self._break_music_suppress_feedback = False
-            self._suppress_play_log = False
-            # Rules wieder freigeben (genau ein resume() zum suspend() in
-            # _on_break_play_last)
-            self.rule_engine.resume("break_music")
-            self._break_music_active = False
+            self._dispatch_side_playback(side_playback.Leave(side_playback.BREAK_MUSIC))
             self._break_music_song_id = None
         if getattr(self, 'break_widget', None) is not None:
             self.break_widget.set_music_stopped()
@@ -4152,13 +4135,8 @@ class P29MainWindow(QMainWindow):
         # 5 Sekunden vor Loop-Out starten
         preview_start = max(0, loop_out - 5.0)
         self.engine.seek(preview_start)
-        self._suppress_play_log = True
-        # Rules waehrend Loop-Finder-Audition ausschalten (z.B. Auto-Advance).
-        # Nur einmal pro Audition-Session suspendieren — gepaart mit resume()
-        # in _on_loop_finder_stop. Flag verhindert mehrfache suspend()-Aufrufe.
-        if not getattr(self, "_in_audition", False):
-            self.rule_engine.suspend("loop_finder_audition")
-        self._in_audition = True
+        # Rules aus (z.B. Auto-Advance) bis zum Song-Ende, s. _trigger_song_stopped
+        self._dispatch_side_playback(side_playback.Enter(side_playback.LOOP_FINDER_AUDITION))
         self.engine.play()
         self.loop_widget.chk_loop.setChecked(True)
         self.loop_widget.update_display()
@@ -4229,13 +4207,11 @@ class P29MainWindow(QMainWindow):
 
     def _on_loop_finder_stop(self):
         """Stoppt Audition und stellt vorherige Loop-Werte wieder her."""
-        self._suppress_play_log = False
+        self._dispatch_side_playback(side_playback.Leave(side_playback.LOOP_FINDER_AUDITION))
         self._ensure_primary_channel()  # falls Player-Audition noch aktiv war
         self.engine.stop()
-        # _in_audition NICHT hier zuruecksetzen — _trigger_song_stopped braucht das
-        # Flag noch fuer (a) Feedback-Dialog-Skip und (b) Rule-Suspension (Auto-Advance
-        # darf bei Audition-Ende nicht feuern). Resume des Rule-Suspends erfolgt
-        # ebenfalls dort, damit der song_stopped-Trigger noch suspended ist.
+        # Lauf bleibt bis _trigger_song_stopped als Vorhoeren markiert (kein
+        # Feedback, kein song_stopped, Rules noch gesperrt).
         # Vorherige Loop-Werte zuruecksetzen
         pre_in = getattr(self, '_pre_audition_loop_in', None)
         pre_out = getattr(self, '_pre_audition_loop_out', None)
@@ -8144,7 +8120,7 @@ class P29MainWindow(QMainWindow):
         if is_playing:
             self.engine.ensure_stream_alive()
         if self._was_playing and not is_playing and not self.engine.is_paused():
-            if self._beat_snap_active:
+            if self._side_playback.ignores_song_end:
                 print("[P21] Song-Ende ignoriert (Beat Snap aktiv)")
             else:
                 print(f"[P21] Song-Ende erkannt! is_playing={is_playing}, paused={self.engine.is_paused()}")
@@ -8536,7 +8512,7 @@ def main():
 
     # --- Audio-Backend-Selbsttest -----------------------------------------
     # sounddevice/soundfile laden native DLLs (PortAudio/libsndfile). Schlaegt
-    # das fehl (Virenscanner blockiert die DLL, ZIP nicht entsperrt), starten
+    # das fehl (Virenscanner blockiert die DLL, ZIP_AUDITION nicht entsperrt), starten
     # wir NICHT mit einem rohen Python-Traceback durch, sondern zeigen einen
     # verstaendlichen Dialog mit Loesungsweg. Der Import selbst ist in
     # audio_engine.py abgesichert; hier kommt der erste Zeitpunkt, an dem ein
