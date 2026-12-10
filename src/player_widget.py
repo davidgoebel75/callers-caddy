@@ -1561,6 +1561,7 @@ class LoopWidget(QWidget):
         self.on_new_clicked = None  # Callback: neuer Song laden
         self.on_new_dropped = None  # Callback(list[str]): Dateien/Ordner gedroppt (BL-179)
         self.on_set_marker = None   # Callback: Custom-Marker an aktueller Pos setzen (BL-185)
+        self.on_beat_snap_changed = None  # Callback(active: bool): Beat-Snap-Dialog offen/zu (intern#306)
         self._current_filepath = None  # Fuer Beat-Grid-Berechnung
         self._current_bpm = None       # Fuer Beat-Grid-Berechnung
         self._beat_grid_cache = {}     # filepath → beat_times
@@ -1866,17 +1867,13 @@ class LoopWidget(QWidget):
                 dlg, "beat_snap", steps
             ))
 
-        # Auto-Advance sperren + Play-Log unterdruecken solange Beat Snap offen ist
-        if hasattr(main_win, '_beat_snap_active'):
-            main_win._beat_snap_active = True
-        if hasattr(main_win, '_suppress_play_log'):
-            main_win._suppress_play_log = True
+        # Song-Ende ignorieren + nicht in die Historie, solange Beat Snap offen ist
+        if self.on_beat_snap_changed:
+            self.on_beat_snap_changed(True)
         with owned_dialog(dlg):
             dlg.exec()
-        if hasattr(main_win, '_beat_snap_active'):
-            main_win._beat_snap_active = False
-        if hasattr(main_win, '_suppress_play_log'):
-            main_win._suppress_play_log = False
+        if self.on_beat_snap_changed:
+            self.on_beat_snap_changed(False)
 
     def _on_snap_applied(self, new_in, new_out):
         """Callback: User hat Snap im Dialog bestaetigt."""

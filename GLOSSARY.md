@@ -174,6 +174,18 @@ Song, der waehrend der Pausen-Uhr laeuft (der zuletzt gespielte). Zaehlt nicht
 als gespielt und schaltet die Playlist nicht weiter.
 _EN_: Break Music
 
+**Nebenwiedergabe**:
+Wiedergabe, die nicht als gespielt zaehlt: kein Eintrag in der Historie, kein
+Feedback-Dialog, kein Weiterschalten. Gruende sind Vorhoeren, Sync-Modus,
+Beat Snap und Wartemusik.
+_EN_: Side Playback
+
+**Vorhoeren**:
+Einen Song zur Probe abspielen, ueber den zweiten Ausgang, im Loop Finder oder
+aus dem ZIP-Import. Ist eine Nebenwiedergabe.
+_Avoid_: Audition, Probehoeren
+_EN_: Audition
+
 **Abgebrochene Pause**:
 Pause, die vor Ablauf der Pausen-Uhr endet. Anders als eine abgelaufene Pause
 loest sie kein "Break Finished" aus.
