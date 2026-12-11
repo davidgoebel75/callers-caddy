@@ -590,11 +590,7 @@ class _LocationSettingsDialog(QDialog):
         self._location = location
         # MS50: Lokation kann MEHRERE Programme haben. Liste aus location_programs
         # laden; Fallback auf das alte Einzelprogramm (dance_program_id).
-        self._dance_program_ids = []
-        if getattr(location, "id", None) is not None:
-            self._dance_program_ids = list(db.get_location_program_ids(location.id))
-        if not self._dance_program_ids and location.dance_program_id is not None:
-            self._dance_program_ids = [location.dance_program_id]
+        self._dance_program_ids = db.get_effective_location_program_ids(location)
         # Kompat: erstes Programm gilt als "das" dance_program_id
         self._dance_program_id = (self._dance_program_ids[0]
                                   if self._dance_program_ids else None)

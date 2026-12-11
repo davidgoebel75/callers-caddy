@@ -2102,6 +2102,18 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
         )
         return [r[0] for r in cur.fetchall()]
 
+    def get_effective_location_program_ids(self, location) -> list:
+        """Programm-IDs einer Lokation inkl. Legacy-Fallback auf dance_program_id.
+
+        Eine Stelle fuer Hauptfenster, Player und Lokationsdialog (intern#309).
+        """
+        if location is None or getattr(location, "id", None) is None:
+            return []
+        ids = self.get_location_program_ids(location.id)
+        if not ids and getattr(location, "dance_program_id", None) is not None:
+            ids = [location.dance_program_id]
+        return ids
+
     def set_location_program_ids(self, location_id: int, program_ids: list):
         """Ersetzt die Programm-Zuordnung einer Lokation (komplett).
 
