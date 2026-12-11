@@ -117,9 +117,40 @@ def test_geloeschte_lokation_verschwindet_beim_klick(setup):
 
 
 def test_refresh_nach_dem_lokationsdialog(setup):
-    """main ruft refresh_location_group nach jedem Schliessen des Dialogs."""
+    """Player-Teil: refresh_location_group liest die Gruppe neu und raeumt die
+    Zeile ab, wenn der Partner fehlt. Den Aufruf aus main prueft
+    test_main_liest_gruppe_nach_dem_lokationsdialog_neu."""
     player, session, db, locs = setup
     session.set_location(locs["Club Mainstream"])
     db.delete_location(locs["Club Class"].id)
     player.refresh_location_group()
     assert player._group_row.isHidden()
+
+
+def test_main_liest_gruppe_nach_dem_lokationsdialog_neu(setup, monkeypatch):
+    """Verdrahtung in main (Review PR 238): Der Lokationsdialog loescht die
+    Partner-Lokation und schliesst ohne OK. Danach ist die Zeile weg, ohne
+    dass jemand auf einen Button klicken muss."""
+    import main
+    from types import SimpleNamespace
+    player, session, db, locs = setup
+    session.set_location(locs["Club Mainstream"])
+    assert not player._group_row.isHidden()
+
+    class _Dialog:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def exec(self):
+            db.delete_location(locs["Club Class"].id)
+            return main.QDialog.Rejected
+
+        def deleteLater(self):
+            pass
+
+    monkeypatch.setattr(main, "LocationDialog", _Dialog)
+    fenster = SimpleNamespace(db=db, session=session, player=player,
+                              tutorial_engine=None)
+    main.P29MainWindow._on_location_button_clicked(fenster)
+    assert player._group_row.isHidden()
+    assert player._group_buttons == []
