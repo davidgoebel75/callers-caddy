@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QThread, Signal, QSettings
 
 from i18n import _t, set_language, get_language
-from ui_helpers import owned_dialog
+from dialog_owner import owned_dialog
 from qt_translation import install_qt_translation
 from migration.mdb_reader import MdbReader
 from migration.sqview_reader import SqViewReader
