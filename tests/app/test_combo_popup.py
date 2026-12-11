@@ -42,10 +42,12 @@ def windows_style(qapp):
 
 
 @pytest.fixture(params=[False, True], ids=["fest", "editierbar"])
-def combo(request, qapp, windows_style):
+def combo(request, qapp, keep, windows_style):
     filt = _WieHauptfenster()
     qapp.installEventFilter(filt)
-    cb = QComboBox()
+    # keep: install_combo_click_to_open baut einen Zyklus, den sonst erst der
+    # GC abraeumt, womoeglich in einem Worker-Thread (intern#314)
+    cb = keep(QComboBox())
     cb.setStyle(windows_style)
     cb.setStyleSheet(SKIN_QSS)
     cb.setEditable(request.param)
