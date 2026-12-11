@@ -31,7 +31,7 @@ import sequence_import as seq_import
 from i18n import _t
 import program_selection
 from caddy.beats import calc as beat_calc, sequence as beat_seq
-from ui_helpers import mark_toggle, owned_dialog, widen_combo_popup
+from ui_helpers import mark_toggle, owned_dialog, tinted_icon, widen_combo_popup
 from zoom_wheel import install_ctrl_wheel_zoom
 from perf import perf_start, perf_log, perf_split
 from sequence_mapper import (CallMatcher as _CallMatcher, figure_set_lookups,
@@ -1173,6 +1173,17 @@ class SequencesWidget(QWidget):
     _ROLE_CALLS = Qt.UserRole + 2      # Spalte 0: Call-Texte (fuer die Beats)
     _BEATS_CHUNK = 10                  # Zeilen je Schritt: ~2 ms, Audio-Regel
 
+    def _flat_icon(self, name: str) -> QIcon:
+        """Icon fuer einen flachen Knopf (autoRaise, ohne Button-Flaeche).
+
+        Der Icon-Cache liegt in icon_color vor, gedacht fuer button_bg; auf dem
+        Hintergrund der Filterspalte waere das in Win11/Light weiss auf hell und
+        in Elegant dunkel auf dunkel (intern#312). Darum in Textfarbe.
+        Leeres QIcon ohne Skin."""
+        if not self._skin_mgr:
+            return QIcon()
+        return tinted_icon(self._skin_mgr, name, "text")
+
     def _build_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
@@ -1218,8 +1229,9 @@ class SequencesWidget(QWidget):
         self._btn_panel_collapse = QToolButton()
         self._btn_panel_collapse.setAutoRaise(True)
         self._btn_panel_collapse.setToolTip(_t("seq_filter_collapse_tooltip"))
-        if skin_dir:
-            self._btn_panel_collapse.setIcon(QIcon(f"{skin_dir}/arrow-w.svg"))
+        flat = self._flat_icon("arrow-w.svg")
+        if not flat.isNull():
+            self._btn_panel_collapse.setIcon(flat)
         else:
             self._btn_panel_collapse.setText("\u00ab")
         self._btn_panel_collapse.clicked.connect(lambda: self.set_filter_panel_open(False))
@@ -1392,8 +1404,9 @@ class SequencesWidget(QWidget):
         self._btn_panel_expand = QToolButton()
         self._btn_panel_expand.setAutoRaise(True)
         self._btn_panel_expand.setToolTip(_t("seq_filter_expand_tooltip"))
-        if skin_dir:
-            self._btn_panel_expand.setIcon(QIcon(f"{skin_dir}/filter.svg"))
+        flat = self._flat_icon("filter.svg")
+        if not flat.isNull():
+            self._btn_panel_expand.setIcon(flat)
         else:
             self._btn_panel_expand.setText("\u22bd")
         self._btn_panel_expand.clicked.connect(lambda: self.set_filter_panel_open(True))
