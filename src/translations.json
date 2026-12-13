@@ -5117,6 +5117,46 @@
     "en": "{count} lyrics copied",
     "ja": "{count} 件の Lyrics をコピーしました"
   },
+  "mig_sqv_lyrics_scope_title": {
+    "de": "Welche Lyrics übernehmen?",
+    "en": "Which lyrics to import?",
+    "ja": "どの Lyrics を取り込みますか？"
+  },
+  "mig_sqv_lyrics_scope_text": {
+    "de": "Welche Lyrics sollen aus SqView übernommen werden?\n\n• Verknüpfte + per Namen gefundene (empfohlen): die Lyrics, die du in SqView einem Song zugeordnet hast, plus Dateien, deren Name zu einem Song passt. Kopiert werden nur diese Dateien.\n• Nur verknüpfte: ausschließlich die in SqView zugeordneten Lyrics. Ergibt die schlankste Bibliothek.\n• Ganze Bibliothek: alle Dateien aus dem Lyrics-Ordner, auch solche ohne passenden Song.\n\nLyrics, die SqView in seiner Datenbank speichert ([db]), werden in jedem Fall als HTML-Datei angelegt.",
+    "en": "Which lyrics should be imported from SqView?\n\n• Linked + found by name (recommended): the lyrics you assigned to a song in SqView, plus files whose name matches a song. Only these files are copied.\n• Linked only: just the lyrics assigned in SqView. Gives the leanest library.\n• Whole library: every file from the lyrics folder, including those without a matching song.\n\nLyrics that SqView keeps in its database ([db]) are always created as HTML files.",
+    "ja": "SqView からどの Lyrics を取り込みますか？\n\n• リンク済み + 名前で検出（推奨）: SqView で曲に割り当てた Lyrics と、名前が曲に一致するファイル。コピーされるのはこれらのファイルのみです。\n• リンク済みのみ: SqView で割り当てた Lyrics だけ。最もコンパクトなライブラリになります。\n• ライブラリ全体: Lyrics フォルダ内のすべてのファイル（一致する曲がないものも含む）。\n\nSqView がデータベースに保存している Lyrics（[db]）は、常に HTML ファイルとして作成されます。"
+  },
+  "mig_sqv_lyrics_scope_btn_matched": {
+    "de": "Verknüpfte + per Namen gefundene",
+    "en": "Linked + found by name",
+    "ja": "リンク済み + 名前で検出"
+  },
+  "mig_sqv_lyrics_scope_btn_linked": {
+    "de": "Nur verknüpfte",
+    "en": "Linked only",
+    "ja": "リンク済みのみ"
+  },
+  "mig_sqv_lyrics_scope_btn_all": {
+    "de": "Ganze Bibliothek",
+    "en": "Whole library",
+    "ja": "ライブラリ全体"
+  },
+  "mig_sqv_summary_lyrics_db": {
+    "de": "Lyrics aus der SqView-Datenbank erzeugt: {count}",
+    "en": "Lyrics created from the SqView database: {count}",
+    "ja": "SqView データベースから作成した Lyrics: {count}"
+  },
+  "mig_cat_lyrics_db_created": {
+    "de": "Lyrics aus SqView-Datenbank als HTML erzeugt",
+    "en": "Lyrics created as HTML from SqView database",
+    "ja": "SqView データベースから Lyrics を HTML として作成"
+  },
+  "mig_cat_lyrics_lock_skipped": {
+    "de": "Office-Sperrdatei als Lyrics verknüpft (übersprungen)",
+    "en": "Office lock file linked as lyrics (skipped)",
+    "ja": "Office のロックファイルが Lyrics としてリンク（スキップ）"
+  },
   "mig_sqv_sec_db": {
     "de": "Datenbank",
     "en": "Database",

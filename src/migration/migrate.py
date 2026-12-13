@@ -34,6 +34,9 @@ from ui_helpers import owned_dialog
 from qt_translation import install_qt_translation
 from migration.mdb_reader import MdbReader
 from migration.sqview_reader import SqViewReader
+from migration.sqview_lyrics import (
+    LyricsScope, is_office_lock, is_db_link, db_link_key, read_db_cuesheets,
+    cuesheet_to_html, db_lyrics_filename, CUESHEET_CSS)
 from migration.sqview_file_match import (AudioFileIndex, label_key,
                                          read_record_catalog)
 from migration.converter import Converter
@@ -148,6 +151,8 @@ class MigrationLogger:
         "lyrics_missing": "LYRIC",
         "lyrics_none": "LYRIC",
         "lyrics_copy_failed": "LYRIC",
+        "lyrics_db_created": "LYRIC",
+        "lyrics_lock_skipped": "LYRIC",
         "loops": "LOOP",
         "pitch": "PITCH",
         "bpm": "BPM",
@@ -879,9 +884,12 @@ class SqViewWorker(_LoggingWorker):
     SOURCE_NAME = "SqView"
 
     def __init__(self, sqview_db_path, music_dir, lyrics_dir, target_dir,
-                 copy_mode=True, music_root=""):
+                 copy_mode=True, music_root="",
+                 lyrics_scope=LyricsScope.DEFAULT):
         super().__init__()
         self.sqview_db_path = sqview_db_path
+        # L3/F4: welche Lyrics uebernommen werden (Auswahl im Dialog)
+        self.lyrics_scope = lyrics_scope
         self.music_dir = music_dir      # Kann leer sein → reiner Blind-Import
         self.lyrics_dir = lyrics_dir
         self.target_dir = target_dir
@@ -930,6 +938,8 @@ class SqViewWorker(_LoggingWorker):
         if not lyrics_dir or not os.path.isdir(lyrics_dir):
             return index
         for f in os.listdir(lyrics_dir):
+            if is_office_lock(f):          # L4: ~$-Sperrdateien
+                continue
             if os.path.isfile(os.path.join(lyrics_dir, f)):
                 noext = os.path.splitext(f)[0]
                 for key in {noext.lower(), SqViewReader.clean_text(noext).lower()}:
@@ -992,20 +1002,44 @@ class SqViewWorker(_LoggingWorker):
         if lyrics_index:
             self._both("  " + _t("mig_sqv_log_lyrics_found", count=len(lyrics_index)))
 
-        total = len(all_songs) + len(raw_track) + len(lyrics_index)
-        current = 0
+        # L1: Lyrics-Texte aus utility.db fuer [db]-Verknuepfungen
+        db_cuesheets = read_db_cuesheets(os.path.join(
+            os.path.dirname(self.sqview_db_path), "utility.db"))
+        db_lyrics_made = {}    # {label_key: Dateiname} - je Label nur einmal
 
-        # --- Phase 1: Lyrics kopieren ---
+        copy_all_lyrics = self.lyrics_scope == LyricsScope.ALL
+        total = (len(all_songs) + len(raw_track)
+                 + (len(lyrics_index) if copy_all_lyrics else 0))
+        current = 0
         lyrics_copied = 0
-        if lyrics_index:
-            self._both(f"\n--- {_t('mig_sqv_sec_lyrics', count=len(lyrics_index))} ---")
-            for orig_fname in lyrics_index.values():
+        lyrics_created = 0
+
+        def use_lyric(src: str, fname: str):
+            """L3: Lyrics-Datei erst bei Verwendung ins Ziel kopieren."""
+            nonlocal lyrics_copied
+            dest = os.path.join(lyrics_target, fname)
+            if not os.path.exists(dest):
+                shutil.copy2(src, dest)
+                lyrics_copied += 1
+
+        # Stylesheet der SqView-Cuesheets (auch fuer erzeugte [db]-Lyrics)
+        css_src = os.path.join(self.lyrics_dir or "", CUESHEET_CSS)
+        if self.lyrics_dir and os.path.isfile(css_src):
+            try:
+                use_lyric(css_src, CUESHEET_CSS)
+            except OSError as e:
+                self._step(MigrationLogger.ERROR, "lyrics_copy_failed",
+                           detail=f"{CUESHEET_CSS}: {e}")
+
+        # --- Phase 1: ganze Lyrics-Bibliothek (nur bei Auswahl "alle") ---
+        if copy_all_lyrics and lyrics_index:
+            all_files = sorted(set(lyrics_index.values()))
+            self._both(f"\n--- {_t('mig_sqv_sec_lyrics', count=len(all_files))} ---")
+            for orig_fname in all_files:
                 src = os.path.join(self.lyrics_dir, orig_fname)
-                dest = os.path.join(lyrics_target, orig_fname)
-                if os.path.isfile(src) and not os.path.exists(dest):
+                if os.path.isfile(src):
                     try:
-                        shutil.copy2(src, dest)
-                        lyrics_copied += 1
+                        use_lyric(src, orig_fname)
                     except Exception as e:
                         self._step(MigrationLogger.ERROR, "lyrics_copy_failed",
                                    detail=f"{orig_fname}: {e}")
@@ -1098,43 +1132,81 @@ class SqViewWorker(_LoggingWorker):
             #         2) Namens-Heuristik als Fallback
             lyrics_file = ""
             marry_path = marriages.get(SqViewReader.path_key(raw['fullpath']))
-            if marry_path:
+            if marry_path and is_office_lock(marry_path):
+                # L4: Office-Sperrdatei ist keine Lyrics-Datei
+                self._file_step(MigrationLogger.WARNING, "lyrics_lock_skipped",
+                                song_label, detail=marry_path)
+                marry_path = None
+            if marry_path and is_db_link(marry_path):
+                # L1: Text liegt in utility.db -> HTML-Datei erzeugen
+                # (je Label nur einmal, weitere Songs nutzen dieselbe Datei)
+                key = db_link_key(marry_path)
+                lyrics_file = db_lyrics_made.get(key, "")
+                entry = None if lyrics_file else db_cuesheets.get(key)
+                if entry:
+                    db_label, db_text = entry
+                    caller = (record_catalog.get(key) or {}).get("caller", "")
+                    fname = db_lyrics_filename(db_label, title)
+                    try:
+                        with open(os.path.join(lyrics_target, fname), "w",
+                                  encoding="utf-8") as fh:
+                            fh.write(cuesheet_to_html(
+                                db_text, title, db_label, caller))
+                        db_lyrics_made[key] = lyrics_file = fname
+                        lyrics_created += 1
+                    except OSError as e:
+                        self._step(MigrationLogger.ERROR, "lyrics_copy_failed",
+                                   song_label, detail=f"{fname}: {e}")
+                if lyrics_file:
+                    songs_lyrics_marry += 1
+                    self._file_step(MigrationLogger.DONE, "lyrics_db_created",
+                                    song_label, detail=lyrics_file)
+                else:
+                    self._step(MigrationLogger.ERROR, "lyrics_marry_missing",
+                               song_label, detail=marry_path)
+            elif marry_path:
                 lyr_name = os.path.basename(marry_path)
                 lyr_noext = os.path.splitext(lyr_name)[0].lower()
+                # Originalpfad, sonst gleichnamige Datei im Lyrics-Ordner
+                # (Apostroph-Escape egal)
+                src, fname = "", ""
                 if os.path.isfile(marry_path):
-                    dest = os.path.join(lyrics_target, lyr_name)
+                    src, fname = marry_path, lyr_name
+                else:
+                    fname = (lyrics_index.get(lyr_noext)
+                             or lyrics_index.get(
+                                 SqViewReader.clean_text(lyr_noext)) or "")
+                    if fname:
+                        src = os.path.join(self.lyrics_dir, fname)
+                if src:
                     try:
-                        if not os.path.exists(dest):
-                            shutil.copy2(marry_path, dest)
-                            lyrics_copied += 1
-                        lyrics_file = lyr_name
+                        use_lyric(src, fname)
+                        lyrics_file = fname
                         songs_lyrics_marry += 1
                         self._file_step(MigrationLogger.DONE, "lyrics_marry",
-                                        song_label, detail=lyr_name)
+                                        song_label, detail=fname)
                     except Exception as e:
                         self._step(MigrationLogger.ERROR, "lyrics_copy_failed",
-                                   song_label, detail=f"{lyr_name}: {e}")
-                elif (lyrics_index.get(lyr_noext)
-                      or lyrics_index.get(SqViewReader.clean_text(lyr_noext))):
-                    # Originalpfad existiert nicht mehr, aber gleichnamige
-                    # Datei liegt im angegebenen Lyrics-Ordner (Apostroph egal)
-                    lyrics_file = (lyrics_index.get(lyr_noext)
-                                   or lyrics_index.get(
-                                       SqViewReader.clean_text(lyr_noext)))
-                    songs_lyrics_marry += 1
-                    self._file_step(MigrationLogger.DONE, "lyrics_marry",
-                                    song_label, detail=lyrics_file)
+                                   song_label, detail=f"{fname}: {e}")
                 else:
                     # Laut SqView-Zuordnung vorhanden, aber nicht auffindbar
                     self._step(MigrationLogger.ERROR, "lyrics_marry_missing",
                                song_label, detail=marry_path)
-            if not lyrics_file and lyrics_index:
-                lyrics_file = (
+            # Namens-Heuristik nur, wenn der Nutzer das gewaehlt hat (L3/F4)
+            if (not lyrics_file and lyrics_index
+                    and self.lyrics_scope != LyricsScope.LINKED):
+                fname = (
                     SqViewReader.match_lyrics(raw['stem'], lyrics_index)
                     or SqViewReader.match_lyrics(title, lyrics_index))
-                if lyrics_file:
-                    self._file_step(MigrationLogger.DONE, "lyrics_match",
-                                    song_label, detail=lyrics_file)
+                if fname:
+                    try:
+                        use_lyric(os.path.join(self.lyrics_dir, fname), fname)
+                        lyrics_file = fname
+                        self._file_step(MigrationLogger.DONE, "lyrics_match",
+                                        song_label, detail=fname)
+                    except Exception as e:
+                        self._step(MigrationLogger.ERROR, "lyrics_copy_failed",
+                                   song_label, detail=f"{fname}: {e}")
             if not lyrics_file and raw['path_is_singing'] and not marry_path:
                 self._file_step(MigrationLogger.WARNING, "lyrics_none",
                                 song_label)
@@ -1331,7 +1403,9 @@ class SqViewWorker(_LoggingWorker):
             f"{_t('mig_log_summary_history', count=writer.get_history_count())}\n"
             f"{_t('mig_log_summary_mp3', count=mp3_copied)}\n"
             f"{_t('mig_log_summary_lyrics', count=lyrics_copied)}\n"
-            f"{_t('mig_log_summary_db', path=db_path)}\n"
+            + (_t('mig_sqv_summary_lyrics_db', count=lyrics_created) + "\n"
+               if lyrics_created else "")
+            + f"{_t('mig_log_summary_db', path=db_path)}\n"
             + blind_note
             + f"{'='*50}"
         )
@@ -2163,6 +2237,13 @@ class MigrationWindow(QWidget):
             return
         copy_mode, music_root = choice
 
+        # intern#307 L3/F4: Umfang der Lyrics-Uebernahme waehlt der Nutzer
+        lyrics_scope = LyricsScope.DEFAULT
+        if self._sqv_fields["sqv_lyrics"].text().strip():
+            lyrics_scope = self._ask_lyrics_scope()
+            if lyrics_scope is None:
+                return
+
         self._sqv_log.clear()
         self._sqv_progress.setVisible(True)
         self._sqv_progress.setValue(0)
@@ -2175,6 +2256,7 @@ class MigrationWindow(QWidget):
             target_dir=self._sqv_target_edit.text(),
             copy_mode=copy_mode,
             music_root=music_root,
+            lyrics_scope=lyrics_scope,
         )
         self._worker.progress.connect(self._on_sqv_progress)
         self._worker.log_msg.connect(self._on_sqv_log)
@@ -2236,6 +2318,29 @@ class MigrationWindow(QWidget):
             # Auswahl abgebrochen -> auf Standard (erster Quellordner) zurueckfallen
             music_root = default_root
         return copy_mode, music_root
+
+    def _ask_lyrics_scope(self):
+        """Fragt, welche SqView-Lyrics uebernommen werden (intern#307 L3/F4).
+
+        Returns einen LyricsScope-Wert oder None bei Abbruch.
+        """
+        with owned_dialog(QMessageBox(self)) as dlg:
+            dlg.setWindowTitle(_t("mig_sqv_lyrics_scope_title"))
+            dlg.setText(_t("mig_sqv_lyrics_scope_text"))
+            dlg.setIcon(QMessageBox.Question)
+            buttons = {
+                dlg.addButton(_t("mig_sqv_lyrics_scope_btn_matched"),
+                              QMessageBox.ActionRole): LyricsScope.MATCHED,
+                dlg.addButton(_t("mig_sqv_lyrics_scope_btn_linked"),
+                              QMessageBox.ActionRole): LyricsScope.LINKED,
+                dlg.addButton(_t("mig_sqv_lyrics_scope_btn_all"),
+                              QMessageBox.ActionRole): LyricsScope.ALL,
+            }
+            dlg.addButton(QMessageBox.Cancel)
+            dlg.setDefaultButton(next(iter(buttons)))
+            dlg.exec()
+            clicked = dlg.clickedButton()
+        return buttons.get(clicked)
 
     # ---- CC 1.0: Migration starten ----
 
