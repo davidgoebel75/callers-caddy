@@ -9,6 +9,7 @@ import re
 import sqlite3
 
 import song_match
+from migration.converter import Converter
 from zip_import import AUDIO_EXTENSIONS
 
 
@@ -131,16 +132,20 @@ class SqViewReader:
             return True
 
         # 1. music-Tabelle = vollstaendige Song-Bibliothek (mit Loop/Pitch)
+        # Derselbe Pfad kann mehrfach in music stehen (andere Schreibweise).
+        # Dann ergaenzen sich die Eintraege: leere Felder des ersten werden
+        # aus dem spaeteren gefuellt (sonst gingen Bewertungen verloren).
         for raw in self.read_songs():
             p = str(raw.get('path', '') or '')
+            key = self.path_key(p)
+            if key in songs:
+                self._merge_settings(songs[key], self._settings_from(raw))
+                continue
             if not accept(p):
                 continue
             d = self._make_song_dict(os.path.basename(p), p)
-            d['loop_in'] = float(raw.get('loopset', 0) or 0)
-            d['loop_out'] = float(raw.get('loopstop', 0) or 0)
-            d['pitch'] = int(raw.get('pitch', 0) or 0)
-            d['comment'] = str(raw.get('comment', '') or '').strip()
-            songs[self.path_key(p)] = d
+            d.update(self._settings_from(raw))
+            songs[key] = d
 
         # 2. markext-Tabellen (aktuelle Listen) und 3. track.fullpath
         #    (Abspielhistorie) — Songs ohne music-Eintrag
@@ -160,6 +165,36 @@ class SqViewReader:
                         os.path.basename(path.replace('/', '\\')), path)
 
         return list(songs.values())
+
+    # Default-Werte der Song-Einstellungen; gilt beim Zusammenfuehren als leer
+    _SETTING_DEFAULTS = {'loop_in': 0.0, 'loop_out': 0.0, 'pitch': 0,
+                         'comment': '', 'quality': 0, 'volume': 1.0}
+
+    @staticmethod
+    def _settings_from(raw: dict) -> dict:
+        """Song-Einstellungen aus einer music-Zeile."""
+        return {
+            'loop_in': float(raw.get('loopset', 0) or 0),
+            'loop_out': float(raw.get('loopstop', 0) or 0),
+            'pitch': int(raw.get('pitch', 0) or 0),
+            'comment': str(raw.get('comment', '') or '').strip(),
+            # W2: SqView-Bewertung 0-9 passt 1:1 auf CC quality 0-9
+            'quality': min(9, max(0, int(raw.get('rate') or 0))),
+            # W3: Lautstaerke 0-100 -> Faktor 0.0-1.0 (leer = 100)
+            'volume': Converter.convert_volume(raw.get('volume')),
+        }
+
+    @classmethod
+    def _merge_settings(cls, target: dict, extra: dict):
+        """Fuellt leere Felder in target aus extra (Dubletten in music).
+        Loop-Punkte nur als Paar, nie halb aus zwei Zeilen."""
+        if not (target['loop_in'] or target['loop_out']):
+            target['loop_in'] = extra['loop_in']
+            target['loop_out'] = extra['loop_out']
+        for k in ('pitch', 'comment', 'quality', 'volume'):
+            default = cls._SETTING_DEFAULTS[k]
+            if target.get(k, default) == default:
+                target[k] = extra[k]
 
     def _make_song_dict(self, filename: str, fullpath: str) -> dict:
         """Erstellt ein Song-Basis-Dict aus Dateiname und vollstaendigem Pfad.
@@ -197,6 +232,8 @@ class SqViewReader:
             'loop_out': 0.0,
             'pitch': 0,
             'comment': '',
+            'quality': 0,
+            'volume': 1.0,
         }
 
     @staticmethod

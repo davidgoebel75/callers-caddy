@@ -140,6 +140,8 @@ class MigrationLogger:
         "mp3_dupe_name": "MUSIC",
         "mp3_unsupported": "MUSIC",
         "mp3_fuzzy": "MUSIC",
+        "volume": "VOLUME",
+        "comment": "COMMENT",
         "lyrics_marry": "LYRIC",
         "lyrics_marry_missing": "LYRIC",
         "lyrics_match": "LYRIC",
@@ -1028,6 +1030,9 @@ class SqViewWorker(_LoggingWorker):
         songs_with_mp3 = 0
         songs_fuzzy = 0        # nur ueber unscharfe Suche gefunden (S5)
         songs_with_artist = 0
+        songs_with_quality = 0
+        songs_with_volume = 0
+        songs_with_comment = 0
         songs_with_loop = 0
         songs_with_pitch = 0
         songs_with_lyrics = 0
@@ -1179,11 +1184,11 @@ class SqViewWorker(_LoggingWorker):
                 "title": title,
                 "artist": artist,
                 "label": raw['label'],
-                "quality": 0,
+                "quality": raw['quality'],
                 "base_bpm": 0.0,
                 "standard_tempo": 1.0,
                 "pitch": float(raw['pitch']),
-                "volume": 1.0,
+                "volume": raw['volume'],
                 "loop_in": raw['loop_in'],
                 "loop_out": raw['loop_out'],
                 "lyrics_file": lyrics_file,
@@ -1198,6 +1203,20 @@ class SqViewWorker(_LoggingWorker):
                 continue
             self._file_step(MigrationLogger.DONE, "record", song_label,
                             detail=f"#{song_id}")
+            if raw['quality']:
+                songs_with_quality += 1
+                self._file_step(MigrationLogger.DONE, "quality", song_label,
+                                detail=str(raw['quality']))
+            if raw['volume'] != 1.0:
+                songs_with_volume += 1
+                self._file_step(MigrationLogger.DONE, "volume", song_label,
+                                detail=f"{raw['volume']:.2f}")
+            # W5: CC hat kein Kommentarfeld -> Song-Eigenschaft "comment"
+            if raw['comment']:
+                writer.set_property(song_id, "comment", raw['comment'])
+                songs_with_comment += 1
+                self._file_step(MigrationLogger.DONE, "comment", song_label,
+                                detail=raw['comment'])
 
             # Matching-Index fuer Historie aufbauen
             song_path_to_id[fname_lower] = song_id
@@ -1230,6 +1249,15 @@ class SqViewWorker(_LoggingWorker):
             self._both("     " + _t("mig_sqv_songs_loop", count=songs_with_loop))
         if songs_with_pitch:
             self._both("     " + _t("mig_sqv_songs_pitch", count=songs_with_pitch))
+        if songs_with_quality:
+            self._both("     " + _t("mig_sqv_songs_quality",
+                                      count=songs_with_quality))
+        if songs_with_volume:
+            self._both("     " + _t("mig_sqv_songs_volume",
+                                      count=songs_with_volume))
+        if songs_with_comment:
+            self._both("     " + _t("mig_sqv_songs_comment",
+                                      count=songs_with_comment))
         if songs_with_lyrics:
             self._both("     " + _t("mig_sqv_songs_lyrics", count=songs_with_lyrics))
         if songs_lyrics_marry:

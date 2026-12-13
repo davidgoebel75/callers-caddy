@@ -5332,6 +5332,31 @@
     "en": "BPM imported",
     "ja": "BPM をインポート"
   },
+  "mig_cat_volume": {
+    "de": "Lautstärke übernommen",
+    "en": "Volume imported",
+    "ja": "音量をインポート"
+  },
+  "mig_cat_comment": {
+    "de": "Kommentar als Song-Eigenschaft übernommen",
+    "en": "Comment imported as song property",
+    "ja": "コメントを曲のプロパティとしてインポート"
+  },
+  "mig_sqv_songs_quality": {
+    "de": "{count} mit Bewertung",
+    "en": "{count} with rating",
+    "ja": "{count} 曲に評価あり"
+  },
+  "mig_sqv_songs_volume": {
+    "de": "{count} mit eigener Lautstärke",
+    "en": "{count} with custom volume",
+    "ja": "{count} 曲に個別の音量あり"
+  },
+  "mig_sqv_songs_comment": {
+    "de": "{count} mit Kommentar",
+    "en": "{count} with comment",
+    "ja": "{count} 曲にコメントあり"
+  },
   "mig_cat_quality": {
     "de": "Qualität übernommen",
     "en": "Quality imported",

@@ -29,8 +29,9 @@ CREATE TABLE ini(name varchar(75), value varchar(75));
 ROOT = "C:\\SqView\\MP3"
 
 
-def _music(path, pitch=0, loopset=0.0, loopstop=0.0, comment=""):
-    return (path, 0, pitch, 0.0, 100, loopset, loopstop, comment)
+def _music(path, pitch=0, loopset=0.0, loopstop=0.0, comment="",
+           volume=100, rate=0):
+    return (path, 0, pitch, 0.0, volume, loopset, loopstop, comment, rate)
 
 
 @pytest.fixture
@@ -40,11 +41,12 @@ def sqview_db(tmp_path):
     con.executescript(SCHEMA)
     con.executemany(
         "INSERT INTO music (path, speed, pitch, tempo, volume, loopset,"
-        " loopstop, comment) VALUES (?,?,?,?,?,?,?,?)",
+        " loopstop, comment, rate) VALUES (?,?,?,?,?,?,?,?,?)",
         [
             _music("dummydb"),
             _music(ROOT + "\\Patter\\Hoedown One - XX 101.mp3",
-                   loopset=12.5, loopstop=98.0),
+                   loopset=12.5, loopstop=98.0, comment=" gut zum Start ",
+                   volume=50, rate=7),
             # gleicher Dateiname in zwei Ordnern -> zwei Songs (S1)
             _music(ROOT + "\\Patter\\Same Name - XX 200.mp3"),
             _music(ROOT + "\\March\\Same Name - XX 200.mp3", pitch=-2),
@@ -127,3 +129,39 @@ def test_mixed_case_paths_are_one_song(sqview_db):
 def test_path_key_normalizes_separator_and_case():
     assert SqViewReader.path_key("C:/SqView/MP3/A.mp3") \
         == SqViewReader.path_key("c:\\sqview\\mp3\\a.MP3 ")
+
+
+def test_rating_volume_comment_are_read(sqview_db):
+    """W2/W3/W5: Bewertung, Lautstaerke, Kommentar kommen im Song an."""
+    reader = SqViewReader(sqview_db)
+    songs = reader.read_all_song_paths()
+    reader.close()
+    hoedown = next(s for s in songs if s["filename"].startswith("Hoedown"))
+    assert hoedown["quality"] == 7
+    assert hoedown["volume"] == 0.5
+    assert hoedown["comment"] == "gut zum Start"
+    other = next(s for s in songs if s["filename"].startswith("Waltz"))
+    assert (other["quality"], other["volume"], other["comment"]) == (0, 1.0, "")
+
+
+def test_duplicate_music_rows_are_merged(tmp_path):
+    """Gleicher Pfad zweimal in music (andere Schreibweise): Werte ergaenzen
+    sich, der erste Eintrag mit leeren Feldern verliert nichts."""
+    db = tmp_path / "sqview.db"
+    con = sqlite3.connect(db)
+    con.executescript(SCHEMA)
+    con.executemany(
+        "INSERT INTO music (path, speed, pitch, tempo, volume, loopset,"
+        " loopstop, comment, rate) VALUES (?,?,?,?,?,?,?,?,?)",
+        [_music(ROOT + "\\S\\Twice - XX 1.mp3", pitch=2),
+         _music(ROOT.lower() + "\\s\\twice - xx 1.mp3", pitch=-3,
+                loopset=1.0, loopstop=20.0, comment="1983", rate=6)])
+    con.commit()
+    con.close()
+    reader = SqViewReader(str(db))
+    songs = reader.read_all_song_paths()
+    reader.close()
+    assert len(songs) == 1
+    s = songs[0]
+    assert (s["pitch"], s["quality"], s["comment"]) == (2, 6, "1983")
+    assert (s["loop_in"], s["loop_out"]) == (1.0, 20.0)
