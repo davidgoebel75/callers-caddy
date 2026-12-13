@@ -8,6 +8,8 @@ import os
 import re
 import sqlite3
 
+from zip_import import AUDIO_EXTENSIONS
+
 
 class SqViewReader:
     """Liest Song-Einstellungen, Abspielhistorie und Lyrics-Zuordnungen aus SqView."""
@@ -23,11 +25,37 @@ class SqViewReader:
             return s
         return s.replace(SqViewReader.APOSTROPHE_ESCAPE, "'")
 
+    # Spalten der music-Tabelle, die der Reader nutzt. Nicht jede SqView-
+    # Version hat alle (z. B. fehlt pitchfloat in aelteren DBs, intern#307 B1).
+    MUSIC_COLUMNS = ("path", "speed", "pitch", "tempo", "volume", "loopset",
+                     "loopstop", "markers", "rate", "comment", "date",
+                     "length", "keypitch", "keytime", "pitchfloat")
+
+    @staticmethod
+    def path_key(path: str) -> str:
+        """Vergleichsschluessel fuer SqView-Pfade: Trenner vereinheitlicht,
+        Gross-/Kleinschreibung egal (SqView schreibt C:\\SqView und
+        C:\\sqview gemischt, intern#307 S4)."""
+        return str(path or "").strip().replace("/", "\\").lower()
+
+    @staticmethod
+    def is_supported_audio(filename: str) -> bool:
+        """True fuer Formate, die Callers Caddy abspielen kann."""
+        return filename.lower().endswith(AUDIO_EXTENSIONS)
+
     def __init__(self, sqview_db_path: str):
         self._db_path = sqview_db_path
         self._base_dir = os.path.dirname(sqview_db_path)
         self._conn = sqlite3.connect(sqview_db_path)
         self._conn.text_factory = lambda b: b.decode('cp1252', errors='replace')
+        # Von read_all_song_paths() uebersprungene Dateien in Formaten, die CC
+        # nicht abspielt (WMA, MID ...): Liste der Original-Pfade.
+        self.unsupported_paths: list[str] = []
+
+    def _table_columns(self, table: str) -> set[str]:
+        cur = self._conn.cursor()
+        cur.execute(f'PRAGMA table_info("{table}")')
+        return {row[1].lower() for row in cur.fetchall()}
 
     def get_summary(self) -> dict:
         """Gibt eine Uebersicht der verfuegbaren Daten zurueck."""
@@ -49,20 +77,22 @@ class SqViewReader:
         }
 
     def read_songs(self) -> list[dict]:
-        """Liest Songs MIT expliziten Einstellungen aus der music-Tabelle (oft nur ~10).
+        """Liest alle Eintraege der music-Tabelle (Song-Einstellungen).
 
-        Jeder Dict hat: path, speed, pitch, tempo, volume, loopset, loopstop,
-        rate, comment, date, length, keypitch, keytime, pitchfloat
+        Jeder Dict hat alle Schluessel aus MUSIC_COLUMNS; Spalten, die es in
+        dieser SqView-Version nicht gibt, sind None.
         """
+        present = self._table_columns("music")
+        cols = [c for c in self.MUSIC_COLUMNS if c in present]
         cur = self._conn.cursor()
-        cur.execute("""
-            SELECT path, speed, pitch, tempo, volume, loopset, loopstop,
-                   rate, comment, date, length, keypitch, keytime, pitchfloat
-            FROM music
-            WHERE path != 'dummydb'
-        """)
-        cols = [d[0] for d in cur.description]
-        return [dict(zip(cols, row)) for row in cur.fetchall()]
+        cur.execute(
+            f"SELECT {', '.join(cols)} FROM music WHERE path != 'dummydb'")
+        rows = []
+        for row in cur.fetchall():
+            d = dict.fromkeys(self.MUSIC_COLUMNS)
+            d.update(zip(cols, row))
+            rows.append(d)
+        return rows
 
     def read_all_song_paths(self) -> list[dict]:
         """Liest ALLE Songs der Quelle: music-Tabelle (volle Bibliothek inkl.
@@ -76,61 +106,57 @@ class SqViewReader:
         Die Klassifizierung (is_pattern/is_singing) ist hier nur vorlaeufig
         anhand des Pfades (path_is_*). Die endgueltige Einstufung erfolgt im
         Worker, sobald Loop- und Lyrics-Informationen bekannt sind.
+
+        Schluessel ist der volle Pfad (path_key), nicht der Dateiname:
+        gleichnamige Dateien in verschiedenen Ordnern bleiben getrennte Songs
+        (intern#307 S1). Formate, die CC nicht abspielt, landen in
+        self.unsupported_paths statt still zu verschwinden (S2).
         """
         cur = self._conn.cursor()
-        songs = {}  # {filename_lower: dict}
+        songs = {}  # {path_key: dict}
+        self.unsupported_paths = []
+        unsupported_keys = set()
+
+        def accept(path: str) -> bool:
+            """Prueft Format und Dublette; merkt sich nicht abspielbare."""
+            key = self.path_key(path)
+            if not key or key == 'dummydb' or key in songs:
+                return False
+            if not self.is_supported_audio(path):
+                if key not in unsupported_keys:
+                    unsupported_keys.add(key)
+                    self.unsupported_paths.append(path)
+                return False
+            return True
 
         # 1. music-Tabelle = vollstaendige Song-Bibliothek (mit Loop/Pitch)
         for raw in self.read_songs():
             p = str(raw.get('path', '') or '')
-            if not p or p == 'dummydb':
+            if not accept(p):
                 continue
-            fname = os.path.basename(p)
-            if not fname.lower().endswith('.mp3'):
-                continue
-            key = fname.lower()
-            if key in songs:
-                continue
-            d = self._make_song_dict(fname, p)
+            d = self._make_song_dict(os.path.basename(p), p)
             d['loop_in'] = float(raw.get('loopset', 0) or 0)
             d['loop_out'] = float(raw.get('loopstop', 0) or 0)
             d['pitch'] = int(raw.get('pitch', 0) or 0)
             d['comment'] = str(raw.get('comment', '') or '').strip()
-            songs[key] = d
+            songs[self.path_key(p)] = d
 
-        # 2. markext-Tabellen (aktuelle Listen) — Songs ohne music-Eintrag
-        for table in ('markext1', 'markext2', 'markext3'):
+        # 2. markext-Tabellen (aktuelle Listen) und 3. track.fullpath
+        #    (Abspielhistorie) — Songs ohne music-Eintrag
+        queries = [f'SELECT path FROM "{t}"'
+                   for t in ('markext1', 'markext2', 'markext3')]
+        queries.append("SELECT fullpath FROM track "
+                       "WHERE fullpath IS NOT NULL AND fullpath != ''")
+        for sql in queries:
             try:
-                cur.execute(f'SELECT path FROM "{table}"')
-                for (path,) in cur.fetchall():
-                    if not path:
-                        continue
-                    fname = os.path.basename(path)
-                    if not fname.lower().endswith('.mp3'):
-                        continue
-                    key = fname.lower()
-                    if key not in songs:
-                        songs[key] = self._make_song_dict(fname, path)
-            except Exception:
-                pass
-
-        # 3. track.fullpath (Abspielhistorie) — Songs ohne music-/markext-Eintrag
-        try:
-            cur.execute(
-                "SELECT fullpath FROM track "
-                "WHERE fullpath IS NOT NULL AND fullpath != ''"
-            )
-            for (fullpath,) in cur.fetchall():
-                if not fullpath:
-                    continue
-                fname = os.path.basename(fullpath)
-                if not fname.lower().endswith('.mp3'):
-                    continue
-                key = fname.lower()
-                if key not in songs:
-                    songs[key] = self._make_song_dict(fname, fullpath)
-        except Exception:
-            pass
+                cur.execute(sql)
+            except sqlite3.Error:
+                continue
+            for (path,) in cur.fetchall():
+                path = str(path or '')
+                if accept(path):
+                    songs[self.path_key(path)] = self._make_song_dict(
+                        os.path.basename(path.replace('/', '\\')), path)
 
         return list(songs.values())
 
@@ -217,7 +243,7 @@ class SqViewReader:
         result = {}
         for mp3_path, html_path in cur.fetchall():
             if mp3_path and html_path:
-                result[mp3_path.lower()] = html_path
+                result[self.path_key(mp3_path)] = html_path
         return result
 
     def read_track(self) -> list[dict]:

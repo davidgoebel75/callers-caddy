@@ -136,6 +136,7 @@ class MigrationLogger:
         "mp3_blind": "MUSIC",
         "mp3_copy_failed": "MUSIC",
         "mp3_dupe_name": "MUSIC",
+        "mp3_unsupported": "MUSIC",
         "lyrics_marry": "LYRIC",
         "lyrics_marry_missing": "LYRIC",
         "lyrics_match": "LYRIC",
@@ -900,7 +901,7 @@ class SqViewWorker(_LoggingWorker):
             return index
         for root, _dirs, files in os.walk(music_dir):
             for f in files:
-                if f.lower().endswith('.mp3'):
+                if SqViewReader.is_supported_audio(f):
                     full = os.path.join(root, f)
                     for key in {f.lower(), SqViewReader.clean_text(f).lower()}:
                         lst = index.setdefault(key, [])
@@ -971,6 +972,9 @@ class SqViewWorker(_LoggingWorker):
             history=summary["history"], lyrics=summary["lyrics"]))
         if marriages:
             self._both(_t("mig_sqv_log_marriages", count=len(marriages)))
+        for path in reader.unsupported_paths:
+            self._step(MigrationLogger.WARNING, "mp3_unsupported",
+                       detail=path)
 
         blind_mode = not self.music_dir or not os.path.isdir(self.music_dir)
         if blind_mode:
@@ -1087,7 +1091,7 @@ class SqViewWorker(_LoggingWorker):
             # Lyrics: 1) explizite SqView-Zuordnung (marry-Tabelle),
             #         2) Namens-Heuristik als Fallback
             lyrics_file = ""
-            marry_path = marriages.get(raw['fullpath'].lower())
+            marry_path = marriages.get(SqViewReader.path_key(raw['fullpath']))
             if marry_path:
                 lyr_name = os.path.basename(marry_path)
                 lyr_noext = os.path.splitext(lyr_name)[0].lower()
@@ -1189,7 +1193,7 @@ class SqViewWorker(_LoggingWorker):
 
             # Matching-Index fuer Historie aufbauen
             song_path_to_id[fname_lower] = song_id
-            song_path_to_id[raw['fullpath'].lower()] = song_id
+            song_path_to_id[SqViewReader.path_key(raw['fullpath'])] = song_id
             songs_ok += 1
 
             current += 1
@@ -1241,8 +1245,8 @@ class SqViewWorker(_LoggingWorker):
         history_entries = []
         no_song_match = 0
         for t in raw_track:
-            fullpath = str(t.get("fullpath", "")).lower()
-            fname = os.path.basename(fullpath)
+            fullpath = SqViewReader.path_key(t.get("fullpath", ""))
+            fname = fullpath.rsplit("\\", 1)[-1]
             dance_name = str(t.get("name", "")).strip()
             date_str = str(t.get("date", "")).strip()
             time_str = str(t.get("time", "")).strip()
