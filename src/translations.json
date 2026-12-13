@@ -11667,5 +11667,115 @@
     "de": "Ohne Farbe",
     "en": "No color",
     "ja": "色なし"
+  },
+  "mig_cat_variant_merged": {
+    "de": "Variante dem Song zugeordnet",
+    "en": "Variant attached to the song",
+    "ja": "バリエーションを曲に割り当てました"
+  },
+  "mig_cat_variant_settings": {
+    "de": "Einstellungen von der Variante übernommen",
+    "en": "Settings taken from the variant",
+    "ja": "バリエーションの設定を引き継ぎました"
+  },
+  "mig_sqv_log_unlisted": {
+    "de": "{count} Audiodateien ohne SqView-Eintrag in den Musikordnern: {dirs}",
+    "en": "{count} audio files without a SqView entry in the music folders: {dirs}",
+    "ja": "音楽フォルダ内の SqView 未登録のオーディオファイル {count} 件: {dirs}"
+  },
+  "mig_sqv_log_variants": {
+    "de": "{groups} Variantengruppen gefunden, {merged} zu einem Song zusammengeführt",
+    "en": "{groups} variant groups found, {merged} merged into one song",
+    "ja": "バリエーショングループ {groups} 件、うち {merged} 件を 1 曲にまとめました"
+  },
+  "mig_sqv_audio_scope_title": {
+    "de": "Welche Audiodateien übernehmen?",
+    "en": "Which audio files to import?",
+    "ja": "どのオーディオファイルを取り込みますか？"
+  },
+  "mig_sqv_audio_scope_text": {
+    "de": "In den SqView-Musikordnern liegen oft mehr Dateien, als SqView kennt (z. B. andere Tonarten, Fassungen mit oder ohne Harmony, nie eingetragene Songs).\n\nSollen auch diese Dateien als Songs übernommen werden? Sie bekommen keine Einstellungen (Loop, Tempo, Bewertung).",
+    "en": "The SqView music folders often contain more files than SqView knows about (e.g. other keys, versions with or without harmony, songs never entered).\n\nImport these files as songs too? They get no settings (loop, tempo, rating).",
+    "ja": "SqView の音楽フォルダには、SqView に登録されていないファイル（別キー、ハーモニー有無の版、未登録の曲など）がよくあります。\n\nこれらのファイルも曲として取り込みますか？ 設定（ループ、テンポ、評価）は付きません。"
+  },
+  "mig_sqv_audio_scope_btn_all": {
+    "de": "Alle Dateien der Musikordner",
+    "en": "All files in the music folders",
+    "ja": "音楽フォルダのすべてのファイル"
+  },
+  "mig_sqv_audio_scope_btn_listed": {
+    "de": "Nur Songs mit SqView-Eintrag",
+    "en": "Only songs with a SqView entry",
+    "ja": "SqView に登録済みの曲のみ"
+  },
+  "mig_sqv_var_title": {
+    "de": "Varianten zuordnen ({count} Gruppen)",
+    "en": "Assign variants ({count} groups)",
+    "ja": "バリエーションの割り当て（{count} グループ）"
+  },
+  "mig_sqv_var_intro": {
+    "de": "Diese Dateien sind vermutlich Fassungen desselben Songs (Tonart, Harmony, Leads …). Wähle je Zeile die Hauptdatei: Sie wird der Song, die anderen Dateien werden seine Varianten. Oder lass die Dateien als getrennte Songs.\n{star} = eigene SqView-Einstellungen (Loop, Tempo, Bewertung). Einstellungen einer Variante gehen beim Zusammenführen verloren, außer die Hauptdatei hat keine eigenen.",
+    "en": "These files are probably versions of the same song (key, harmony, leads …). Per row, choose the main file: it becomes the song, the other files become its variants. Or keep the files as separate songs.\n{star} = own SqView settings (loop, tempo, rating). A variant's settings are lost when merging, unless the main file has none of its own.",
+    "ja": "これらのファイルは同じ曲の別バージョン（キー、ハーモニー、リードなど）と思われます。行ごとにメインファイルを選んでください。メインファイルが曲になり、他のファイルはそのバリエーションになります。別々の曲のままにすることもできます。\n{star} = 独自の SqView 設定（ループ、テンポ、評価）。まとめるとバリエーションの設定は失われます（メインファイルに設定がない場合を除く）。"
+  },
+  "mig_sqv_var_col_song": {
+    "de": "Song",
+    "en": "Song",
+    "ja": "曲"
+  },
+  "mig_sqv_var_col_files": {
+    "de": "Dateien",
+    "en": "Files",
+    "ja": "ファイル数"
+  },
+  "mig_sqv_var_col_status": {
+    "de": "Vorschlag",
+    "en": "Suggestion",
+    "ja": "提案"
+  },
+  "mig_sqv_var_col_main": {
+    "de": "Hauptdatei",
+    "en": "Main file",
+    "ja": "メインファイル"
+  },
+  "mig_sqv_var_separate": {
+    "de": "— getrennte Songs —",
+    "en": "— separate songs —",
+    "ja": "— 別々の曲 —"
+  },
+  "mig_sqv_var_no_suffix": {
+    "de": "ohne Zusatz",
+    "en": "no suffix",
+    "ja": "付加なし"
+  },
+  "mig_sqv_var_status_clear": {
+    "de": "eindeutig",
+    "en": "clear",
+    "ja": "明確"
+  },
+  "mig_sqv_var_status_entry": {
+    "de": "SqView-Eintrag",
+    "en": "SqView entry",
+    "ja": "SqView 登録"
+  },
+  "mig_sqv_var_status_open": {
+    "de": "offen",
+    "en": "open",
+    "ja": "未定"
+  },
+  "mig_sqv_var_btn_apply": {
+    "de": "Übernehmen",
+    "en": "Apply",
+    "ja": "適用"
+  },
+  "mig_sqv_var_btn_all_separate": {
+    "de": "Alle getrennt lassen",
+    "en": "Keep all separate",
+    "ja": "すべて別々にする"
+  },
+  "mig_sqv_var_btn_cancel": {
+    "de": "Abbrechen",
+    "en": "Cancel",
+    "ja": "キャンセル"
   }
 }

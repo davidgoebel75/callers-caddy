@@ -37,8 +37,12 @@ from migration.sqview_reader import SqViewReader
 from migration.sqview_lyrics import (
     LyricsScope, is_office_lock, is_db_link, db_link_key, read_db_cuesheets,
     cuesheet_to_html, db_lyrics_filename, CUESHEET_CSS)
-from migration.sqview_file_match import (AudioFileIndex, label_key,
+from migration.sqview_file_match import (label_key,
                                          read_record_catalog)
+from migration.sqview_variants import (AudioScope, best_match,
+                                      collect_songs, group_variants,
+                                      apply_variants, scan_groups)
+from migration.sqview_variant_dialog import VariantDialog
 from migration.converter import Converter
 from migration.db_writer import DbWriter
 
@@ -886,9 +890,15 @@ class SqViewWorker(_LoggingWorker):
 
     def __init__(self, sqview_db_path, music_dir, lyrics_dir, target_dir,
                  copy_mode=True, music_root="",
-                 lyrics_scope=LyricsScope.DEFAULT):
+                 lyrics_scope=LyricsScope.DEFAULT,
+                 audio_scope=AudioScope.DEFAULT, variant_choices=None):
         super().__init__()
         self.sqview_db_path = sqview_db_path
+        # S3/F5: alle Dateien der Musikordner oder nur mit SqView-Eintrag
+        self.audio_scope = audio_scope
+        # Varianten: {Gruppen-Schluessel: Index der Hauptdatei | None};
+        # None = Vorschlaege von group_variants() uebernehmen
+        self.variant_choices = variant_choices
         # L3/F4: welche Lyrics uebernommen werden (Auswahl im Dialog)
         self.lyrics_scope = lyrics_scope
         self.music_dir = music_dir      # Kann leer sein → reiner Blind-Import
@@ -902,31 +912,8 @@ class SqViewWorker(_LoggingWorker):
     # Hilfsmethoden
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _best_match(candidates: list, sqview_fullpath: str) -> str:
-        """Waehlt bei mehreren gleichnamigen Dateien die mit dem laengsten
-        gemeinsamen Pfad-Suffix zum alten SqView-Pfad (sonst die erste).
-
-        So landen zwei gleichnamige SqView-Songs (unterschiedliche Quellpfade)
-        auf unterschiedlichen Zieldateien statt zu kollidieren.
-        """
-        if not candidates:
-            return ""
-        if len(candidates) == 1:
-            return candidates[0]
-        sv = [p for p in os.path.normpath(sqview_fullpath).lower().split(os.sep) if p]
-        best, best_score = candidates[0], -1
-        for c in candidates:
-            cp = [p for p in os.path.normpath(c).lower().split(os.sep) if p]
-            score = 0
-            for a, b in zip(reversed(sv), reversed(cp)):
-                if a == b:
-                    score += 1
-                else:
-                    break
-            if score > best_score:
-                best, best_score = c, score
-        return best
+    # Auswahl unter gleichnamigen Dateien (jetzt in sqview_variants)
+    _best_match = staticmethod(best_match)
 
     @staticmethod
     def _build_lyrics_index(lyrics_dir: str) -> dict:
@@ -958,7 +945,9 @@ class SqViewWorker(_LoggingWorker):
         # --- Phase 0: SqView-DB lesen ---
         self._both(_t("mig_sqv_log_reading"))
         reader = SqViewReader(self.sqview_db_path)
-        all_songs = reader.read_all_song_paths()   # volle Bibliothek
+        # Volle Bibliothek plus Audiodateien (S5-Suche, S3 Dateien ohne Eintrag)
+        all_songs, audio_index, music_dirs, extra = collect_songs(
+            reader, self.music_dir, self.audio_scope)
         raw_track = reader.read_track()
         marriages = reader.read_marriages()        # explizite Song-Lyrics-Paare
         summary = reader.get_summary()
@@ -981,18 +970,29 @@ class SqViewWorker(_LoggingWorker):
         for d in [music_target, lyrics_target]:
             os.makedirs(d, exist_ok=True)
 
-        # MP3-Index aufbauen (rekursiv durch alle Unterordner)
-        audio_index = AudioFileIndex.build(self.music_dir)
         if len(audio_index):
             self._both("  " + _t("mig_sqv_log_mp3_found",
                                  count=len(audio_index)))
-        # Direkte Treffer (exakter Dateiname) zuerst fuer ALLE Songs belegen,
-        # damit die unscharfe Suche spaeter keine schon vergebene Datei nimmt.
+        # S3/F6: Dateien ohne SqView-Eintrag aus den SqView-Musikordnern
+        if self.audio_scope == AudioScope.ALL and len(audio_index):
+            self._both("  " + _t("mig_sqv_log_unlisted", count=extra,
+                                 dirs=", ".join(music_dirs)))
+        # Varianten zusammenfuehren (Hauptdatei = Song, Rest = Varianten)
+        groups = group_variants(all_songs)
+        all_songs, merged = apply_variants(all_songs, groups,
+                                           self.variant_choices)
         for raw in all_songs:
-            candidates = audio_index.direct_candidates(raw['filename'])
-            raw['_src'] = self._best_match(
-                candidates, raw.get('fullpath', '')) if candidates else ""
-            audio_index.claim(raw['_src'])
+            for name, path in raw.get('_variants', []):
+                self._file_step(MigrationLogger.DONE, "variant_merged",
+                                f"{raw['title']}  [{raw['filename']}]",
+                                detail=f"{name}: {os.path.basename(path)}")
+            if raw.get('_settings_from'):
+                self._file_step(MigrationLogger.DONE, "variant_settings",
+                                f"{raw['title']}  [{raw['filename']}]",
+                                detail=os.path.basename(raw['_settings_from']))
+        if groups:
+            self._both("  " + _t("mig_sqv_log_variants", groups=len(groups),
+                                 merged=merged))
 
         # Plattenkatalog (utility.db) fuer Caller/Artist (W7)
         record_catalog = read_record_catalog(os.path.join(
@@ -1078,6 +1078,25 @@ class SqViewWorker(_LoggingWorker):
         songs_both = 0         # P&S
         mp3_copied = 0
 
+        def place_audio(src: str, song_label: str):
+            """Relativer Pfad gegen die Wurzel (BL-147); im Kopier-Modus
+            strukturerhaltend ins Ziel kopieren. Rueckgabe (pfad, ok)."""
+            nonlocal mp3_copied
+            rel = _rel_to_first_root(src, [self.music_root])
+            if not self.copy_mode:
+                return rel, True
+            dest = os.path.join(music_target, rel.replace("/", os.sep))
+            try:
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                if not os.path.exists(dest):
+                    shutil.copy2(src, dest)
+                    mp3_copied += 1
+            except Exception as e:
+                self._step(MigrationLogger.ERROR, "mp3_copy_failed",
+                           song_label, detail=f"{rel}: {e}")
+                return rel, False
+            return rel, True
+
         for raw in all_songs:
             fname = raw['filename']
             title = raw['title']
@@ -1090,30 +1109,14 @@ class SqViewWorker(_LoggingWorker):
             # S5: nicht direkt gefunden -> Label+Nummer, Schreibvariante,
             # ohne Vorsatz ("07 - ") ueber die gemeinsame Match-Basis.
             src_mp3 = raw['_src']
-            if not src_mp3:
-                src_mp3, how = audio_index.find_fuzzy(fname)
-                if src_mp3:
-                    songs_fuzzy += 1
-                    self._file_step(
-                        MigrationLogger.DONE, "mp3_fuzzy", song_label,
-                        detail=f"{how}: {os.path.basename(src_mp3)}")
+            if src_mp3 and raw.get('_how'):
+                songs_fuzzy += 1
+                self._file_step(
+                    MigrationLogger.DONE, "mp3_fuzzy", song_label,
+                    detail=f"{raw['_how']}: {os.path.basename(src_mp3)}")
             store_fname = fname            # Default: roher DB-Name (Blind-Eintrag)
             if src_mp3:
-                store_fname = _rel_to_first_root(src_mp3, [self.music_root])
-                ok = True
-                if self.copy_mode:
-                    # Strukturerhaltend ins Ziel kopieren (Unterordner anlegen)
-                    dest_mp3 = os.path.join(
-                        music_target, store_fname.replace("/", os.sep))
-                    try:
-                        os.makedirs(os.path.dirname(dest_mp3), exist_ok=True)
-                        if not os.path.exists(dest_mp3):
-                            shutil.copy2(src_mp3, dest_mp3)
-                            mp3_copied += 1
-                    except Exception as e:
-                        ok = False
-                        self._step(MigrationLogger.ERROR, "mp3_copy_failed",
-                                   song_label, detail=f"{store_fname}: {e}")
+                store_fname, ok = place_audio(src_mp3, song_label)
                 if ok:
                     songs_with_mp3 += 1
                     self._file_step(MigrationLogger.DONE, "mp3_linked",
@@ -1296,9 +1299,20 @@ class SqViewWorker(_LoggingWorker):
                 self._file_step(MigrationLogger.DONE, "comment", song_label,
                                 detail=raw['comment'])
 
-            # Matching-Index fuer Historie aufbauen
+            # Varianten (gleicher Song, andere Fassung) an den Song haengen
+            for var_name, var_src in raw.get('_variants', []):
+                var_store, var_ok = place_audio(var_src, song_label)
+                if var_ok:
+                    writer.add_variant(song_id, "music", var_name, var_store)
+
+            # Matching-Index fuer Historie aufbauen (Varianten zeigen auf
+            # den Song, damit ihre Historie/Listen-Eintraege erhalten bleiben)
             song_path_to_id[fname_lower] = song_id
             song_path_to_id[SqViewReader.path_key(raw['fullpath'])] = song_id
+            for alias in raw.get('_aliases', []):
+                song_path_to_id.setdefault(alias['filename'].lower(), song_id)
+                song_path_to_id.setdefault(
+                    SqViewReader.path_key(alias['fullpath']), song_id)
             songs_ok += 1
 
             current += 1
@@ -2253,6 +2267,27 @@ class MigrationWindow(QWidget):
             if lyrics_scope is None:
                 return
 
+        # intern#307 S3/F5: Dateien ohne SqView-Eintrag uebernehmen?
+        music_dir = self._sqv_fields["sqv_music"].text()
+        audio_scope = AudioScope.LISTED
+        variant_choices = None
+        if music_dir and os.path.isdir(music_dir):
+            audio_scope = self._ask_audio_scope()
+            if audio_scope is None:
+                return
+            # Varianten: Hauptdatei je Gruppe waehlt der Nutzer
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                groups = scan_groups(self._sqv_fields["sqview_db"].text(),
+                                     music_dir, audio_scope)
+            finally:
+                QApplication.restoreOverrideCursor()
+            if groups:
+                with owned_dialog(VariantDialog(groups, self)) as dlg:
+                    if not dlg.exec():
+                        return
+                    variant_choices = dlg.choices
+
         self._sqv_log.clear()
         self._sqv_progress.setVisible(True)
         self._sqv_progress.setValue(0)
@@ -2266,6 +2301,8 @@ class MigrationWindow(QWidget):
             copy_mode=copy_mode,
             music_root=music_root,
             lyrics_scope=lyrics_scope,
+            audio_scope=audio_scope,
+            variant_choices=variant_choices,
         )
         self._worker.progress.connect(self._on_sqv_progress)
         self._worker.log_msg.connect(self._on_sqv_log)
@@ -2344,6 +2381,26 @@ class MigrationWindow(QWidget):
                               QMessageBox.ActionRole): LyricsScope.LINKED,
                 dlg.addButton(_t("mig_sqv_lyrics_scope_btn_all"),
                               QMessageBox.ActionRole): LyricsScope.ALL,
+            }
+            dlg.addButton(QMessageBox.Cancel)
+            dlg.setDefaultButton(next(iter(buttons)))
+            dlg.exec()
+            clicked = dlg.clickedButton()
+        return buttons.get(clicked)
+
+    def _ask_audio_scope(self):
+        """Fragt, ob auch Audiodateien ohne SqView-Eintrag Songs werden
+        (intern#307 S3/F5). Returns einen AudioScope-Wert oder None bei Abbruch.
+        """
+        with owned_dialog(QMessageBox(self)) as dlg:
+            dlg.setWindowTitle(_t("mig_sqv_audio_scope_title"))
+            dlg.setText(_t("mig_sqv_audio_scope_text"))
+            dlg.setIcon(QMessageBox.Question)
+            buttons = {
+                dlg.addButton(_t("mig_sqv_audio_scope_btn_all"),
+                              QMessageBox.ActionRole): AudioScope.ALL,
+                dlg.addButton(_t("mig_sqv_audio_scope_btn_listed"),
+                              QMessageBox.ActionRole): AudioScope.LISTED,
             }
             dlg.addButton(QMessageBox.Cancel)
             dlg.setDefaultButton(next(iter(buttons)))
