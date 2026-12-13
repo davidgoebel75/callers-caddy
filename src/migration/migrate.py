@@ -34,6 +34,8 @@ from ui_helpers import owned_dialog
 from qt_translation import install_qt_translation
 from migration.mdb_reader import MdbReader
 from migration.sqview_reader import SqViewReader
+from migration.sqview_file_match import (AudioFileIndex, label_key,
+                                         read_record_catalog)
 from migration.converter import Converter
 from migration.db_writer import DbWriter
 
@@ -137,6 +139,7 @@ class MigrationLogger:
         "mp3_copy_failed": "MUSIC",
         "mp3_dupe_name": "MUSIC",
         "mp3_unsupported": "MUSIC",
+        "mp3_fuzzy": "MUSIC",
         "lyrics_marry": "LYRIC",
         "lyrics_marry_missing": "LYRIC",
         "lyrics_match": "LYRIC",
@@ -889,27 +892,6 @@ class SqViewWorker(_LoggingWorker):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _build_mp3_index(music_dir: str) -> dict:
-        """Baut einen rekursiven Index aller MP3s: {filename_lower: [full_paths]}.
-
-        BL-147: Liste statt Einzelwert — gleichnamige Dateien in verschiedenen
-        Unterordnern gehen nicht mehr verloren. Jede Datei wird zusaetzlich unter
-        ihrem bereinigten Namen (Apostroph-Escape [¤] vs. ') indiziert.
-        """
-        index = {}
-        if not music_dir or not os.path.isdir(music_dir):
-            return index
-        for root, _dirs, files in os.walk(music_dir):
-            for f in files:
-                if SqViewReader.is_supported_audio(f):
-                    full = os.path.join(root, f)
-                    for key in {f.lower(), SqViewReader.clean_text(f).lower()}:
-                        lst = index.setdefault(key, [])
-                        if full not in lst:
-                            lst.append(full)
-        return index
-
-    @staticmethod
     def _best_match(candidates: list, sqview_fullpath: str) -> str:
         """Waehlt bei mehreren gleichnamigen Dateien die mit dem laengsten
         gemeinsamen Pfad-Suffix zum alten SqView-Pfad (sonst die erste).
@@ -987,9 +969,21 @@ class SqViewWorker(_LoggingWorker):
             os.makedirs(d, exist_ok=True)
 
         # MP3-Index aufbauen (rekursiv durch alle Unterordner)
-        mp3_index = self._build_mp3_index(self.music_dir)
-        if mp3_index:
-            self._both("  " + _t("mig_sqv_log_mp3_found", count=len(mp3_index)))
+        audio_index = AudioFileIndex.build(self.music_dir)
+        if len(audio_index):
+            self._both("  " + _t("mig_sqv_log_mp3_found",
+                                 count=len(audio_index)))
+        # Direkte Treffer (exakter Dateiname) zuerst fuer ALLE Songs belegen,
+        # damit die unscharfe Suche spaeter keine schon vergebene Datei nimmt.
+        for raw in all_songs:
+            candidates = audio_index.direct_candidates(raw['filename'])
+            raw['_src'] = self._best_match(
+                candidates, raw.get('fullpath', '')) if candidates else ""
+            audio_index.claim(raw['_src'])
+
+        # Plattenkatalog (utility.db) fuer Caller/Artist (W7)
+        record_catalog = read_record_catalog(os.path.join(
+            os.path.dirname(self.sqview_db_path), "utility.db"))
 
         # Lyrics-Index aufbauen
         lyrics_index = self._build_lyrics_index(self.lyrics_dir)
@@ -1032,6 +1026,8 @@ class SqViewWorker(_LoggingWorker):
         songs_blind = 0        # Eingetragen, aber ohne MP3-Datei
         songs_mp3_missing = 0  # Musik-Ordner angegeben, Datei trotzdem nicht da
         songs_with_mp3 = 0
+        songs_fuzzy = 0        # nur ueber unscharfe Suche gefunden (S5)
+        songs_with_artist = 0
         songs_with_loop = 0
         songs_with_pitch = 0
         songs_with_lyrics = 0
@@ -1050,11 +1046,16 @@ class SqViewWorker(_LoggingWorker):
             # MP3 suchen (Apostroph-Escape [¤]/' beidseitig pruefen).
             # BL-147: bei mehreren gleichnamigen Treffern per altem SqView-Pfad
             # disambiguieren; gespeichert wird der relative Pfad gegen die Wurzel.
-            clean_fname = SqViewReader.clean_text(fname)
-            candidates = (mp3_index.get(fname_lower)
-                          or mp3_index.get(clean_fname.lower()) or [])
-            src_mp3 = self._best_match(candidates, raw.get('fullpath', '')) \
-                if candidates else ""
+            # S5: nicht direkt gefunden -> Label+Nummer, Schreibvariante,
+            # ohne Vorsatz ("07 - ") ueber die gemeinsame Match-Basis.
+            src_mp3 = raw['_src']
+            if not src_mp3:
+                src_mp3, how = audio_index.find_fuzzy(fname)
+                if src_mp3:
+                    songs_fuzzy += 1
+                    self._file_step(
+                        MigrationLogger.DONE, "mp3_fuzzy", song_label,
+                        detail=f"{how}: {os.path.basename(src_mp3)}")
             store_fname = fname            # Default: roher DB-Name (Blind-Eintrag)
             if src_mp3:
                 store_fname = _rel_to_first_root(src_mp3, [self.music_root])
@@ -1123,7 +1124,9 @@ class SqViewWorker(_LoggingWorker):
                     self._step(MigrationLogger.ERROR, "lyrics_marry_missing",
                                song_label, detail=marry_path)
             if not lyrics_file and lyrics_index:
-                lyrics_file = SqViewReader.match_lyrics(title, lyrics_index)
+                lyrics_file = (
+                    SqViewReader.match_lyrics(raw['stem'], lyrics_index)
+                    or SqViewReader.match_lyrics(title, lyrics_index))
                 if lyrics_file:
                     self._file_step(MigrationLogger.DONE, "lyrics_match",
                                     song_label, detail=lyrics_file)
@@ -1166,11 +1169,16 @@ class SqViewWorker(_LoggingWorker):
             self._file_step(MigrationLogger.DONE, "classified",
                             song_label, detail=cat)
 
+            record = record_catalog.get(
+                label_key(raw['label_name'], raw['number'])) or {}
+            artist = record.get("caller", "")
+            if artist:
+                songs_with_artist += 1
             song_data = {
                 "filename": store_fname,
                 "title": title,
-                "artist": "",
-                "label": "",
+                "artist": artist,
+                "label": raw['label'],
                 "quality": 0,
                 "base_bpm": 0.0,
                 "standard_tempo": 1.0,
@@ -1208,6 +1216,11 @@ class SqViewWorker(_LoggingWorker):
         if songs_with_mp3:
             self._both("     " + _t("mig_sqv_songs_mp3",
                                       count=songs_with_mp3, copied=mp3_copied))
+        if songs_fuzzy:
+            self._both("     " + _t("mig_sqv_songs_fuzzy", count=songs_fuzzy))
+        if songs_with_artist:
+            self._both("     " + _t("mig_sqv_songs_artist",
+                                      count=songs_with_artist))
         if songs_blind:
             self._both("     " + _t("mig_sqv_songs_blind", count=songs_blind))
         if songs_mp3_missing:

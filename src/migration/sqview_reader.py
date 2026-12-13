@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 
+import song_match
 from zip_import import AUDIO_EXTENSIONS
 
 
@@ -167,7 +168,12 @@ class SqViewReader:
         endgueltige P/S/PS-Einstufung trifft der Worker anhand von Loops und
         Lyrics. is_pattern/is_singing bleiben hier vorlaeufig 0.
         """
-        title = SqViewReader.clean_text(os.path.splitext(filename)[0])
+        # W7 (intern#307): Titel/Label/Nummer ueber die gemeinsame Match-Basis
+        # trennen ("SIR 0350 - Georgy Girl" -> "Georgy Girl" / "SIR 0350").
+        # stem = ganzer bereinigter Name, weiter fuer die Lyrics-Heuristik.
+        stem = SqViewReader.clean_text(os.path.splitext(filename)[0]).strip()
+        parsed = song_match.parse_name(stem)
+        title = parsed.title or stem
         path_lower = fullpath.lower()
         path_is_singing = any(
             k in path_lower for k in ('singer', 'vocal', 'karaoke', 'singing')
@@ -178,7 +184,11 @@ class SqViewReader:
         return {
             'filename': filename,        # roh (fuer Datei-Matching auf Platte)
             'fullpath': fullpath,
-            'title': title,              # bereinigt (Apostroph) fuer Anzeige
+            'title': title,              # bereinigt, ohne Label
+            'stem': stem,                # ganzer bereinigter Dateiname
+            'label': parsed.label_full,  # z. B. "SIR 0350"
+            'label_name': parsed.label_name,
+            'number': parsed.number,
             'path_is_singing': 1 if path_is_singing else 0,
             'path_is_patter': 1 if path_is_patter else 0,
             'is_pattern': 0,             # vorlaeufig — Worker finalisiert

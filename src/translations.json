@@ -5257,6 +5257,21 @@
     "en": "Blind entry without MP3 (no music folder given)",
     "ja": "MP3 なしのブラインドエントリ（音楽フォルダ未指定）"
   },
+  "mig_cat_mp3_fuzzy": {
+    "de": "Datei unter abweichendem Namen gefunden und verknüpft",
+    "en": "File found under a different name and linked",
+    "ja": "別名のファイルを見つけてリンクしました"
+  },
+  "mig_sqv_songs_fuzzy": {
+    "de": "davon {count} unter abweichendem Dateinamen gefunden",
+    "en": "of which {count} found under a different file name",
+    "ja": "うち {count} 曲は別のファイル名で見つかりました"
+  },
+  "mig_sqv_songs_artist": {
+    "de": "{count} mit Caller aus dem SqView-Plattenkatalog",
+    "en": "{count} with caller from the SqView record catalog",
+    "ja": "{count} 曲に SqView レコードカタログのコーラーを設定"
+  },
   "mig_cat_mp3_unsupported": {
     "de": "Audioformat wird nicht unterstützt, Song übersprungen",
     "en": "Audio format not supported, song skipped",
