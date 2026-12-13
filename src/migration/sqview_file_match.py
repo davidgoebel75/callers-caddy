@@ -20,7 +20,7 @@ from migration.sqview_reader import SqViewReader
 _PREFIX = re.compile(r"^(N\s*,\s*|\d{1,2}\s*-?\s+)")
 # Gesungene/gecallte Fassung (Vocal, Demo, "Called by", Labelnummer mit V wie
 # "503V"): darf nie auf die Instrumental-Datei zeigen (und umgekehrt).
-_VOCAL = re.compile(r"\b(vocal|voc|called|demo)\b|\d+V\b", re.IGNORECASE)
+_VOCAL = re.compile(r"\b(vocals?|voc|called|demo)\b|\d+V\b", re.IGNORECASE)
 
 
 # Mindest-Titelaehnlichkeit, wenn eine Datei ueber Label+Nummer gefunden wird.

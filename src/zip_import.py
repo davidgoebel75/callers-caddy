@@ -173,6 +173,11 @@ _TITLE_DASH_LABELDASHNUM = re.compile(
     r'^(.+?)\s*-\s*([A-Za-z]{1,9})-(\d{1,5}[A-Za-z0-9]{0,3})$')
 _LABELDASHNUM_DASH_TITLE = re.compile(
     r'^([A-Za-z]{1,9})-(\d{1,5}[A-Za-z0-9]{0,3})\s*-\s*(.+)$')
+# f) Unbekanntes Label mit Bindestrich IM Namen, durch ' - ' abgetrennt:
+#    'Hot Stuff - C-Bar-C 602'. Ohne diese Regel zerlegt der Split am letzten
+#    Bindestrich in 'Hot Stuff - C-Bar' / 'C 602'.
+_TITLE_SPACEDASH_DASHLABEL = re.compile(
+    r'^(.+?)\s+-\s+([A-Za-z]+(?:-[A-Za-z]+)+\s?\d{1,5}[A-Za-z0-9+]{0,3})$')
 # Klammer-Modifier an beliebiger Stelle. Beide Label-Schemata kommen vor:
 #   'Title - GP 509 (V)'      (Modifier am Ende, GP)
 #   'Title (V) - STING 22209' (Modifier vor dem Label, STING)
@@ -421,6 +426,9 @@ def split_title_label(name: str, labelmap: Optional[dict] = None) -> tuple:
         return bool(s) and bool(_LABEL_PATTERN.match(s)
                                 or _LABEL_PATTERN_DIGITS.match(s))
 
+    m = _TITLE_SPACEDASH_DASHLABEL.match(masked)
+    if m:
+        return _out(m.group(1), m.group(2))
     if _is_label(right):
         return _out(left, right)
     if _is_label(left2):

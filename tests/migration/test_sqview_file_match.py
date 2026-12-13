@@ -21,6 +21,11 @@ def test_parse_song_name_splits_label_and_title():
     assert parse_song_name("Don[¤]t Stop.mp3").title == "Don't Stop"
 
 
+def test_parse_song_name_keeps_unknown_dash_label_together():
+    p = parse_song_name("Hot Tune - Q-Bar-Q 602.MP3")
+    assert (p.title, p.label_name, p.number) == ("Hot Tune", "Q-Bar-Q", "602")
+
+
 def test_label_key_ignores_leading_zeros_and_case():
     assert label_key("SIR", "0350") == label_key("sir", "350")
     assert label_key("SIR", "") is None
@@ -45,6 +50,14 @@ def test_vocal_never_maps_to_instrumental(tmp_path):
     _touch(tmp_path, "Singing/BVR 101 - Blue Sky.mp3")
     idx = AudioFileIndex.build(str(tmp_path))
     assert idx.find_fuzzy("BVR 101 - Blue Sky (Vocal).mp3") == ("", "")
+
+
+def test_plural_vocals_never_maps_to_instrumental(tmp_path):
+    # Echtdaten-Fall: Eintrag "(Leads and Fills)" bekam ueber Label+Nummer
+    # die Datei "(Vocals)", weil nur der Singular als Vocal galt.
+    _touch(tmp_path, "S/Grey Lane (Vocals) - XYZ 208.mp3")
+    idx = AudioFileIndex.build(str(tmp_path))
+    assert idx.find_fuzzy("Grey Lane (Leads and Fills) - XYZ 208.mp3") == ("", "")
 
 
 def test_claimed_file_is_not_given_twice(tmp_path):
