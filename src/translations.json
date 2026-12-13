@@ -5372,6 +5372,11 @@
     "en": "BPM imported",
     "ja": "BPM をインポート"
   },
+  "mig_cat_tempo": {
+    "de": "Tempo übernommen",
+    "en": "Tempo imported",
+    "ja": "テンポをインポート"
+  },
   "mig_cat_volume": {
     "de": "Lautstärke übernommen",
     "en": "Volume imported",
@@ -5386,6 +5391,11 @@
     "de": "{count} mit Bewertung",
     "en": "{count} with rating",
     "ja": "{count} 曲に評価あり"
+  },
+  "mig_sqv_songs_tempo": {
+    "de": "{count} mit eigenem Tempo",
+    "en": "{count} with custom tempo",
+    "ja": "{count} 曲に個別のテンポあり"
   },
   "mig_sqv_songs_volume": {
     "de": "{count} mit eigener Lautstärke",

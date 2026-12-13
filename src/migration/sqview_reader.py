@@ -168,7 +168,8 @@ class SqViewReader:
 
     # Default-Werte der Song-Einstellungen; gilt beim Zusammenfuehren als leer
     _SETTING_DEFAULTS = {'loop_in': 0.0, 'loop_out': 0.0, 'pitch': 0,
-                         'comment': '', 'quality': 0, 'volume': 1.0}
+                         'comment': '', 'quality': 0, 'volume': 1.0,
+                         'tempo': 1.0}
 
     @staticmethod
     def _settings_from(raw: dict) -> dict:
@@ -182,6 +183,8 @@ class SqViewReader:
             'quality': min(9, max(0, int(raw.get('rate') or 0))),
             # W3: Lautstaerke 0-100 -> Faktor 0.0-1.0 (leer = 100)
             'volume': Converter.convert_volume(raw.get('volume')),
+            # W1: Tempo in % Aenderung -> Faktor (-3 -> 0.97)
+            'tempo': Converter.convert_tempo_percent(raw.get('tempo')),
         }
 
     @classmethod
@@ -191,7 +194,7 @@ class SqViewReader:
         if not (target['loop_in'] or target['loop_out']):
             target['loop_in'] = extra['loop_in']
             target['loop_out'] = extra['loop_out']
-        for k in ('pitch', 'comment', 'quality', 'volume'):
+        for k in ('pitch', 'comment', 'quality', 'volume', 'tempo'):
             default = cls._SETTING_DEFAULTS[k]
             if target.get(k, default) == default:
                 target[k] = extra[k]
@@ -234,6 +237,7 @@ class SqViewReader:
             'comment': '',
             'quality': 0,
             'volume': 1.0,
+            'tempo': 1.0,
         }
 
     @staticmethod

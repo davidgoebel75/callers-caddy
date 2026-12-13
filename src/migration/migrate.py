@@ -144,6 +144,7 @@ class MigrationLogger:
         "mp3_unsupported": "MUSIC",
         "mp3_fuzzy": "MUSIC",
         "volume": "VOLUME",
+        "tempo": "TEMPO",
         "comment": "COMMENT",
         "lyrics_marry": "LYRIC",
         "lyrics_marry_missing": "LYRIC",
@@ -1066,6 +1067,7 @@ class SqViewWorker(_LoggingWorker):
         songs_with_artist = 0
         songs_with_quality = 0
         songs_with_volume = 0
+        songs_with_tempo = 0
         songs_with_comment = 0
         songs_with_loop = 0
         songs_with_pitch = 0
@@ -1258,7 +1260,7 @@ class SqViewWorker(_LoggingWorker):
                 "label": raw['label'],
                 "quality": raw['quality'],
                 "base_bpm": 0.0,
-                "standard_tempo": 1.0,
+                "standard_tempo": raw['tempo'],
                 "pitch": float(raw['pitch']),
                 "volume": raw['volume'],
                 "loop_in": raw['loop_in'],
@@ -1279,6 +1281,10 @@ class SqViewWorker(_LoggingWorker):
                 songs_with_quality += 1
                 self._file_step(MigrationLogger.DONE, "quality", song_label,
                                 detail=str(raw['quality']))
+            if raw['tempo'] != 1.0:
+                songs_with_tempo += 1
+                self._file_step(MigrationLogger.DONE, "tempo", song_label,
+                                detail=f"{raw['tempo']:.2f}")
             if raw['volume'] != 1.0:
                 songs_with_volume += 1
                 self._file_step(MigrationLogger.DONE, "volume", song_label,
@@ -1324,6 +1330,9 @@ class SqViewWorker(_LoggingWorker):
         if songs_with_quality:
             self._both("     " + _t("mig_sqv_songs_quality",
                                       count=songs_with_quality))
+        if songs_with_tempo:
+            self._both("     " + _t("mig_sqv_songs_tempo",
+                                      count=songs_with_tempo))
         if songs_with_volume:
             self._both("     " + _t("mig_sqv_songs_volume",
                                       count=songs_with_volume))

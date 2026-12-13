@@ -165,3 +165,33 @@ def test_duplicate_music_rows_are_merged(tmp_path):
     s = songs[0]
     assert (s["pitch"], s["quality"], s["comment"]) == (2, 6, "1983")
     assert (s["loop_in"], s["loop_out"]) == (1.0, 20.0)
+
+
+def test_tempo_percent_becomes_factor(tmp_path):
+    """W1: SqView speichert Tempo als % Aenderung zum Original (Hilfe S. 23),
+    CC als Faktor. Leere Dublette uebernimmt das Tempo der anderen Zeile."""
+    db = tmp_path / "sqview.db"
+    con = sqlite3.connect(db)
+    con.executescript(SCHEMA)
+    con.executemany(
+        "INSERT INTO music (path, tempo, volume) VALUES (?, ?, 100)",
+        [(ROOT + "\\S\\Slow - XX 1.mp3", -3.0),
+         (ROOT + "\\S\\Fast - XX 2.mp3", 20.0),
+         (ROOT + "\\S\\Plain - XX 3.mp3", 0.0),
+         (ROOT + "\\S\\Twice - XX 4.mp3", 0.0),
+         (ROOT.lower() + "\\s\\twice - xx 4.mp3", 4.0)])
+    con.commit()
+    con.close()
+    reader = SqViewReader(str(db))
+    tempo = {s["filename"].split(" - ")[0]: s["tempo"]
+             for s in reader.read_all_song_paths()}
+    reader.close()
+    assert tempo == {"Slow": 0.97, "Fast": 1.2, "Plain": 1.0, "Twice": 1.04}
+
+
+def test_convert_tempo_percent_is_clamped():
+    from migration.converter import Converter
+    assert Converter.convert_tempo_percent(None) == 1.0
+    assert Converter.convert_tempo_percent("x") == 1.0
+    assert Converter.convert_tempo_percent(-80) == 0.5
+    assert Converter.convert_tempo_percent(75) == 1.5
