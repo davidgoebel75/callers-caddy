@@ -33,6 +33,7 @@ from perf import perf_start, perf_split, perf_log
 from caddy.songs import recommendation
 from stats_widget import add_song_rating_actions
 from ui_helpers import (
+    owned_dialog,
     fmt_time, fmt_precise, _make_icon, _clear_layout, parse_time_offset,
     _SVG_PENCIL, _SVG_CLOCK, _SVG_REMOVE_X, _WrapButtonBar, _style_date_cell,
 )
@@ -764,10 +765,10 @@ class SongPropertiesDialog(QDialog):
         parent_layout.addWidget(row_widget)
 
     def _add_variant(self, kind: str):
-        dlg = _AddVariantDialog(kind, self.paths, self)
-        if dlg.exec() != QDialog.Accepted or not dlg.filename:
-            return
-        self.db.add_variant(self.song_id, kind, dlg.name, dlg.filename)
+        with owned_dialog(_AddVariantDialog(kind, self.paths, self)) as dlg:
+            if dlg.exec() != QDialog.Accepted or not dlg.filename:
+                return
+            self.db.add_variant(self.song_id, kind, dlg.name, dlg.filename)
         self._reload_variants()
         self.tabs.setCurrentIndex(1)
 
@@ -1211,15 +1212,15 @@ class SongDataWidget(QWidget):
         if not self._current_song:
             return
         song = self._current_song
-        msg = QMessageBox(self)
-        msg.setWindowTitle(_t("dialog_delete_song"))
-        msg.setText(_t("confirm_delete_song", title=song.title, id=song.id))
-        msg.setInformativeText(_t("confirm_delete_song_info"))
-        msg.setIcon(QMessageBox.Warning)
-        msg.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
-        msg.setDefaultButton(QMessageBox.No)
-        if msg.exec() != QMessageBox.Yes:
-            return
+        with owned_dialog(QMessageBox(self)) as msg:
+            msg.setWindowTitle(_t("dialog_delete_song"))
+            msg.setText(_t("confirm_delete_song", title=song.title, id=song.id))
+            msg.setInformativeText(_t("confirm_delete_song_info"))
+            msg.setIcon(QMessageBox.Warning)
+            msg.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+            msg.setDefaultButton(QMessageBox.No)
+            if msg.exec() != QMessageBox.Yes:
+                return
         try:
             self.db.delete(song.id)
             self._current_song = None
@@ -1236,8 +1237,8 @@ class SongDataWidget(QWidget):
     def _on_extended_data(self):
         if not self._current_song:
             return
-        dlg = SongPropertiesDialog(self.db, self._current_song.id, self._lang, self.paths, self, skin_mgr=self.skin_mgr)
-        dlg.exec()
+        with owned_dialog(SongPropertiesDialog(self.db, self._current_song.id, self._lang, self.paths, self, skin_mgr=self.skin_mgr)) as dlg:
+            dlg.exec()
         # Varianten-Buttons aktualisieren (Nutzer koennte Varianten hinzugefuegt/geloescht haben)
         self._refresh_variants(self._current_song)
         # Marker koennten im Dialog bearbeitet/geloescht worden sein (BL-185)
@@ -1405,23 +1406,23 @@ class SongDataWidget(QWidget):
         if not self._current_song:
             return
         loc_id = self.get_location_id() if callable(self.get_location_id) else None
-        dlg = FeedbackDialog(self._current_song, self, location_id=loc_id)
-        result = dlg.exec()
-        # Session-Suppression wirkt unabhaengig von Accept/Cancel
-        if dlg.suppress_session:
-            win = self.window()
-            if win is not None:
-                win._feedback_suppressed_session = True
-        if result == QDialog.Accepted:
-            self._loading = True
-            self.spin_quality.setValue(dlg.quality)
-            idx = self.combo_err.findData(dlg.err)
-            if idx >= 0:
-                self.combo_err.setCurrentIndex(idx)
-            self._loading = False
-            self._auto_save()
-            if dlg.note_text and loc_id is not None and callable(self.on_add_note):
-                self.on_add_note(dlg.note_text)
+        with owned_dialog(FeedbackDialog(self._current_song, self, location_id=loc_id)) as dlg:
+            result = dlg.exec()
+            # Session-Suppression wirkt unabhaengig von Accept/Cancel
+            if dlg.suppress_session:
+                win = self.window()
+                if win is not None:
+                    win._feedback_suppressed_session = True
+            if result == QDialog.Accepted:
+                self._loading = True
+                self.spin_quality.setValue(dlg.quality)
+                idx = self.combo_err.findData(dlg.err)
+                if idx >= 0:
+                    self.combo_err.setCurrentIndex(idx)
+                self._loading = False
+                self._auto_save()
+                if dlg.note_text and loc_id is not None and callable(self.on_add_note):
+                    self.on_add_note(dlg.note_text)
 
     def _populate_fields(self, song: Song):
         self._loading = True
@@ -1702,17 +1703,17 @@ class SongDataWidget(QWidget):
         """Oeffnet den Genre-Bearbeitungs-Dialog fuer den aktuellen Song."""
         if not self._current_song or not self._current_song.id:
             return
-        dlg = _GenreEditDialog(self.db, self._current_song.id, parent=self)
-        if dlg.exec() == QDialog.Accepted:
-            selected = dlg.selected_genre_ids()
-            self.db.set_genres_for_song(self._current_song.id, selected)
-            # Anzeige aktualisieren
-            genres = self.db.get_genres_for_song(self._current_song.id)
-            genre_text = ", ".join(name for _, name in genres) if genres else "\u2014"
-            self.label_genre.setText(genre_text)
-            # Songlist und Planner informieren
-            if self.on_song_saved:
-                self.on_song_saved()
+        with owned_dialog(_GenreEditDialog(self.db, self._current_song.id, parent=self)) as dlg:
+            if dlg.exec() == QDialog.Accepted:
+                selected = dlg.selected_genre_ids()
+                self.db.set_genres_for_song(self._current_song.id, selected)
+                # Anzeige aktualisieren
+                genres = self.db.get_genres_for_song(self._current_song.id)
+                genre_text = ", ".join(name for _, name in genres) if genres else "\u2014"
+                self.label_genre.setText(genre_text)
+                # Songlist und Planner informieren
+                if self.on_song_saved:
+                    self.on_song_saved()
 
     def update_tempo(self, tempo_factor):
         self._loading = True
@@ -1994,15 +1995,15 @@ class SongFilterBar(QWidget):
     # ---- BL-097: Custom-Playlist-Filter ----
 
     def _open_custom_filter_dialog(self):
-        dlg = CustomFilterDialog(
-            self._db, self._pl_dir, self._custom_slots,
-            permanent_state=self._permanent_state, parent=self)
-        if dlg.exec():
-            self._custom_slots    = dlg.get_slots()
-            self._permanent_state = dlg.get_permanent_state()
-            self._save_permanent_filters()
-            self._update_custom_row()
-            self.sig_changed.emit()
+        with owned_dialog(CustomFilterDialog(
+                self._db, self._pl_dir, self._custom_slots,
+                permanent_state=self._permanent_state, parent=self)) as dlg:
+            if dlg.exec():
+                self._custom_slots    = dlg.get_slots()
+                self._permanent_state = dlg.get_permanent_state()
+                self._save_permanent_filters()
+                self._update_custom_row()
+                self.sig_changed.emit()
 
     def _update_custom_row(self):
         if not self._show_custom_filter:

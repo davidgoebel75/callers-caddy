@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QSettings
 
 import program_selection
+from caddy.settings import ini_keys
 from i18n import _t
 from ui_helpers import tinted_icon
 
@@ -58,6 +59,9 @@ _EXCLUDED_KEYS: dict[str, set] = {
     "sequences": {
         "mdb_path", "json_import_dir", "mapping_export_dir", "csds_import_dir",
         "detail_labels",  # intern#164: nur per Rechtsklick im Sequenz-Detail
+        "filter_panel_open",  # intern#186: Knopf unten im Sequenzen-Fenster
+        "hidden_columns",     # Review #224: Rechtsklick auf die Kopfzeile
+        "header_state",       # intern#300: Kopfzeile (Spalten, Reihenfolge, Breiten)
     },
     "display": {"date_format"},  # eigener Toggle im Design-Menu
     "audio": set(),  # primary/secondary_device werden als device_combo angezeigt
@@ -76,10 +80,11 @@ _RESTART_KEYS = {
     "audio/mmcss_priority",
     "audio/wasapi_exclusive",
     "audio/log_underflows",
-    # Beide werden nur beim Aufbau des jeweiligen Widgets gelesen:
+    # Werden nur beim Aufbau des jeweiligen Widgets gelesen:
     "sort/default_mode",
     "sequences/only_program_default",
-    "sequences/show_hidden_on_start",
+    "sequences/hidden_sequences_mode",
+    "sequences/filter_panel_start",  # intern#299: nur der Startzustand
 }
 
 # ---------------------------------------------------------------------------
@@ -304,7 +309,7 @@ SETTINGS_META: dict[str, dict] = {
     "sequences/zoom_pct": {
         "label": "Zoom",
         "widget": "spinbox",
-        "min": 50, "max": 200, "step": 10, "suffix": " %",
+        "min": 50, "max": 200, "step": 25, "suffix": " %",
         "default": 100,
     },
     "sequences/only_program_default": {
@@ -314,15 +319,29 @@ SETTINGS_META: dict[str, dict] = {
         "tooltip": "Voreinstellung der \"Nur\"-Checkbox im Sequenzen-Fenster: nur Sequenzen, deren höchster Call im gewählten Programm liegt.",
         "requires_restart": True,
     },
-    "sequences/show_hidden_on_start": {
-        "label": "Ausgeblendete Sequenzen beim Start anzeigen",
-        "widget": "checkbox",
-        "default": False,
-        "tooltip": ("Startet das Sequenzen-Fenster wie „Auch ausgeblendete Sequenzen anzeigen“: "
-                    "Auch Sequenzen mit nicht zugeordneten Call-Texten (rot) erscheinen, die "
-                    "Tanzprogramm-Wahl ist für die Liste ausgesetzt. Achtung: Darunter können Calls "
-                    "aus anderen Programmen sein, und bei einer Programm-Änderung werden diese "
-                    "Sequenzen nicht automatisch neu eingestuft. Ein Umschalten per Rechtsklick "
+    # intern#299: Startzustand der Filterspalte (Texte: translations.json)
+    "sequences/filter_panel_start": {
+        "label": "Filterspalte beim Start",
+        "widget": "combobox",
+        "choices": [],          # zur Laufzeit (i18n) befuellt
+        "default": "last",
+        "tooltip": ("Ob die Filterspalte im Sequenzen-Fenster beim Start geöffnet oder "
+                    "geschlossen ist. „Wie zuletzt“ übernimmt den Stand beim Beenden. "
+                    "Auf- und Zuklappen wirkt in jedem Fall weiter."),
+        "requires_restart": True,
+    },
+    # intern#258: drei Stufen statt Checkbox (Texte: translations.json)
+    "sequences/hidden_sequences_mode": {
+        "label": "Ausgeblendete Sequenzen",
+        "widget": "combobox",
+        "choices": [],          # zur Laufzeit (i18n) befuellt
+        "default": "off",
+        "tooltip": ("Ausgeblendet sind Sequenzen mit nicht zugeordneten Call-Texten (rot). "
+                    "„Beim Start anzeigen“ startet wie „Auch ausgeblendete Sequenzen anzeigen“: "
+                    "Die Tanzprogramm-Wahl ist für die Liste ausgesetzt, bis zum ersten Filter- "
+                    "oder Programmwechsel. „Immer anzeigen“ nimmt sie dauerhaft in die Liste auf, "
+                    "die Tanzprogramm-Wahl filtert die übrigen weiter. Achtung: Rote Sequenzen "
+                    "können Calls aus anderen Programmen enthalten. Ein Umschalten per Rechtsklick "
                     "gilt nur bis zum nächsten Start."),
         "requires_restart": True,
     },
@@ -439,6 +458,17 @@ SETTINGS_META: dict[str, dict] = {
         "default": -4,
         "tooltip": "Verschiebt bei Dynamic Lyrics den Sequenzwechsel und den "
                    "Heads/Sides-Tausch. Negativ = früher, empfohlen -4.",
+    },
+    # intern#298: Lesebalken zeitlich verschieben (Vorlese-Hilfe)
+    "lyrics/reading_band_offset": {
+        "label": "Lesebalken timen",
+        "widget": "spinbox",
+        "min": -10, "max": 10, "step": 1, "suffix": " s",
+        "default": 0,
+        "tooltip": "Verschiebt den Lesebalken zeitlich. Negativ = früher, "
+                   "0 = auf dem gesungenen Text. Gleicher Wert wie "
+                   "„Textsprung timen“ = Balken auf der Leseposition. Im "
+                   "SyncPoint-Modus ohne Wirkung.",
     },
     # intern#76: Leseposition und Lesebalken (Live-Orientierung)
     "lyrics/reading_position_pct": {
@@ -863,6 +893,12 @@ class _SettingRow:
             elif self.full_key == "lyrics/dynamic_invert_mode":
                 choices = [(m, _t(f"dynamic_invert_opt_{m.lower()}"))
                            for m in ("HHSS", "HSSH", "HSHS")]
+            elif self.full_key == "sequences/hidden_sequences_mode":
+                choices = [(m, _t(f"hidden_sequences_mode_{m}"))
+                           for m in ini_keys.SEQ_HIDDEN_MODES]
+            elif self.full_key == "sequences/filter_panel_start":
+                choices = [(m, _t(f"filter_panel_start_{m}"))
+                           for m in ini_keys.SEQ_FILTER_PANEL_STARTS]
             elif self.full_key == "notes/insert_position":
                 choices = [
                     ("top",    _t("note.btn_pos_top")),
@@ -1060,7 +1096,7 @@ class SettingsDialog(QDialog):
 
         # Deferred: Widget-Aufbau erst im naechsten Event-Loop-Tick, damit
         # der Dialog sofort erscheint und der Main-Thread nicht blockiert.
-        QTimer.singleShot(0, self._populate_groups_deferred)
+        QTimer.singleShot(0, self, self._populate_groups_deferred)
 
         scroll.setWidget(inner)
 
@@ -1118,7 +1154,8 @@ class SettingsDialog(QDialog):
         self._fit_width()
         if self._focus_key:
             # Erst wenn die Zeilen stehen; ein Takt spaeter hat das Layout Geometrie
-            QTimer.singleShot(0, lambda k=self._focus_key: self.focus_row(k))
+            # Mit self als Kontext: faellt aus, wenn der Dialog vorher geht (intern#304)
+            QTimer.singleShot(0, self, lambda k=self._focus_key: self.focus_row(k))
         self._wire_audition_preview()
         # Mausrad-Schutz auf Fenster-Ebene: alle SpinBoxes/Combos/Date/Slider
         # ignorieren Wheel-Events. Damit sind auch zukuenftige Felder

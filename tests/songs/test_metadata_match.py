@@ -73,6 +73,9 @@ def import_lauf(qapp, tmp_path, monkeypatch):
             def __init__(self, rows, parent=None, notice=""):
                 gesehen["rows"], gesehen["notice"] = rows, notice
 
+            def deleteLater(self):               # intern#304: owned_dialog raeumt ab
+                pass
+
             def exec(self):
                 return pw.QDialog.Rejected       # nichts schreiben
 

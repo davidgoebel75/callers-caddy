@@ -73,6 +73,9 @@ def feedback(monkeypatch):
 
         def exec(self):
             return 0
+
+        def deleteLater(self):               # intern#304: owned_dialog raeumt ab
+            pass
     monkeypatch.setattr(main, "FeedbackDialog", _Dialog)
     return shown
 

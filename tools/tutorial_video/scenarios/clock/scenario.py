@@ -3,10 +3,9 @@
 Begriffe nach GLOSSARY.md: Widget (nicht Dock), Tanzveranstaltung /
 Dance-Event (nicht Tanzabend), Caller. Sprechtext je Sprache als dict.
 
-Die Uhr ist (noch) nicht in der TutorialEngine registriert; SETUP holt das
-von aussen nach, App-Code bleibt unveraendert. Die Optionen werden ueber das
-echte Kontextmenue geschaltet (Stage.context_menu), eingeblendet wird sie
-ueber das Menue View (Stage.open_menu).
+Die Optionen werden ueber das echte Kontextmenue geschaltet
+(Stage.context_menu), eingeblendet wird die Uhr ueber das Menue View
+(Stage.open_menu).
 """
 
 LAYOUT = None
@@ -22,7 +21,6 @@ def _key(name):
 
 def SETUP(a):
     win = a.win
-    win.tutorial_engine.register_widget(CLOCK, win.clock_widget)
     clock = win.clock_widget
     # Ausgangslage: nur Stunden und Minuten.
     # Achtung, private Namen aus src/caddy/clock/clock_widget.py:

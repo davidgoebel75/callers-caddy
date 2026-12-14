@@ -45,9 +45,9 @@ gh issue list --repo R --state open --search "mentions:ICH" --limit 100 --json n
 ```
 Den letzten Kommentar jedes Treffers lesen, der nicht schon unter den geaenderten Issues ist: worauf wird gewartet. Ist nichts offen, weglassen. Fragen ohne @-Erwaehnung findet die Suche nicht.
 
-- Jedes geaenderte Issue lesen, nur das Neue seit `STAND` (voller ISO-Zeitpunkt). Body nur bei Issues, die nach dem Stichtag angelegt wurden, sonst nur die neuen Kommentare. Alte Bodies sind schon bekannt und kosten bis zu 40k Zeichen pro Lagebild.
+- Jedes geaenderte Issue lesen, nur das Neue seit `STAND` (voller ISO-Zeitpunkt) und nur von anderen. Body nur bei Issues, die nach dem Stichtag angelegt wurden, sonst nur die neuen Kommentare. Alte Bodies und eigene Kommentare sind schon bekannt; ein langer eigener Kommentar verdraengte sonst den Kommentar eines anderen aus einer gekuerzten Ausgabe. Die Ausgabe ungekuerzt lesen.
   ```bash
-  gh issue view NR --repo R --json title,createdAt,body,comments --jq '.title, (if .createdAt >= "STAND" then .body else "(Body bekannt)" end), (.comments[] | select(.createdAt >= "STAND") | "-- \(.author.login) \(.createdAt)\n\(.body)")'
+  gh issue view NR --repo R --json title,createdAt,body,comments --jq '.title, (if .createdAt >= "STAND" then .body else "(Body bekannt)" end), (.comments[] | select(.createdAt >= "STAND" and .author.login != "ICH") | "-- \(.author.login) \(.createdAt)\n\(.body)")'
   ```
   (`--comments` ohne Terminal verschluckt den Body.) Gesucht: Fragen an `ICH`, Entscheidungen anderer, neue Querverweise, Labelwechsel (`blocked`). Einen alten Body erst nachlesen, wenn ein neuer Kommentar ohne ihn unverstaendlich bleibt.
 - Offene PRs von `ICH`: `gh pr view NR --repo C --json reviews,comments` — Reviews oder Rueckfragen anderer?

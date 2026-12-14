@@ -21,7 +21,7 @@ import zipfile
 import subprocess
 from datetime import datetime
 
-from PySide6.QtCore import QTimer, QThread, Signal, QObject
+from PySide6.QtCore import QCoreApplication, Qt, QTimer, QThread, Signal, QObject
 from PySide6.QtWidgets import (
     QDialog,
     QVBoxLayout,
@@ -478,6 +478,23 @@ class ExternalLoadWorker(QObject):
         self.finished.emit(samples)
 
 
+# intern#304: Threads, die beim Schliessen des Diagnose-Centers noch liefen.
+# Diese Menge haelt sie (samt Worker) bis zum App-Ende am Leben. Nicht frueher
+# freigeben: finished() kommt aus dem Thread selbst, ein Loeschen dort traefe
+# einen noch laufenden QThread. ponytail: waechst um ein Paar je Schliessen
+# mitten im Test; reicht, solange das selten bleibt.
+_RELEASED_THREADS = set()
+
+
+def _wait_released_threads():
+    """Beim App-Ende: abgebrochene Test-F-Threads auslaufen lassen, sonst
+    bricht Qt mit 'QThread: Destroyed while thread is still running' ab.
+    Kurzes wait() ist hier erlaubt, die Audio-Wiedergabe ist vorbei."""
+    for thread, _worker in _RELEASED_THREADS:
+        thread.wait(2000)
+    _RELEASED_THREADS.clear()
+
+
 class ExternalLoadTest(BaseTestWidget):
     title = "diag_f_title"
     what_it_measures = "diag_f_measures"
@@ -497,6 +514,10 @@ class ExternalLoadTest(BaseTestWidget):
         self._worker.moveToThread(self._thread)
         self._worker.progress.connect(self.set_status)
         self._worker.finished.connect(self._on_worker_finished)
+        # Direkt im Worker-Thread: quit() ist thread-sicher und laeuft so auch,
+        # wenn _on_worker_finished nach release_on_close getrennt ist (intern#304).
+        self._worker.finished.connect(self._thread.quit,
+                                      Qt.ConnectionType.DirectConnection)
         self._thread.started.connect(self._worker.run)
         self._thread.start()
 
@@ -504,12 +525,24 @@ class ExternalLoadTest(BaseTestWidget):
         if self._worker:
             self._worker.cancel()
 
+    def release_on_close(self):
+        """Dialog geht zu, waehrend der Test laeuft (intern#304): abbrechen und
+        den Thread vom Widget loesen. Sonst loescht owned_dialog ihn laufend
+        mit, und Qt bricht den Prozess ab. Kein wait() auf dem Main-Thread
+        (Audio-Regel); der Thread endet nach dem Abbruch von selbst."""
+        thread, worker = self._thread, self._worker
+        if thread is None or not thread.isRunning():
+            return
+        worker.cancel()
+        worker.progress.disconnect(self.set_status)
+        worker.finished.disconnect(self._on_worker_finished)
+        thread.setParent(None)
+        if not _RELEASED_THREADS:
+            QCoreApplication.instance().aboutToQuit.connect(_wait_released_threads)
+        _RELEASED_THREADS.add((thread, worker))
+
     def _on_worker_finished(self, samples):
-        try:
-            self._thread.quit()
-            self._thread.wait(2000)
-        except Exception:
-            pass
+        # thread.quit() kam schon direkt aus dem Worker-Thread (run_test).
         if not samples:
             self.finish(_t("diag_f_no_samples"), "", ok=False)
             return
@@ -806,6 +839,12 @@ class DiagnoseCenterDialog(QDialog):
         close_btn.clicked.connect(self.accept)
         footer.addWidget(close_btn)
         lay.addLayout(footer)
+
+    def done(self, result):
+        """Schliessen (auch per Esc/X): laufende Tests vom Dialog loesen (intern#304)."""
+        for test in self.findChildren(ExternalLoadTest):
+            test.release_on_close()
+        super().done(result)
 
     def _open_logs(self):
         logs_path = os.path.join(self._app_dir, "logs")

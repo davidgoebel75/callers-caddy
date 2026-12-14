@@ -38,13 +38,15 @@ _SAAT_VORHER = {
     "lyrics/dynamic_invert_mode": "",
     "lyrics/text_jump_offset": "-4",
     "lyrics/dynamic_swap_offset": "-4",
+    "lyrics/reading_band_offset": "0",          # intern#298
     "lyrics/reading_position_pct": "30",
     "lyrics/reading_band_enabled": "true",
     "lyrics/reading_band_height": "20",
     "lyrics/reading_band_opacity": "30",
     "lyrics/reading_band_countdown": "true",
     "lyrics/reading_band_countdown_beats": "8",
-    "sequences/show_hidden_on_start": "false",
+    "sequences/hidden_sequences_mode": "off",   # intern#258, vorher show_hidden_on_start
+    "sequences/filter_panel_start": "last",     # intern#299
     "clock/show_seconds": "false",
     "clock/twelve_hour": "false",
     "clock/show_date": "true",

@@ -103,3 +103,14 @@ def test_fehlende_sequenz_wird_nicht_immer_neu_gefragt(db, keep, monkeypatch):
     for _ in range(3):
         assert w._detail(99999) == SequenceViewWidget._NO_DETAIL
     assert fragen == []
+
+
+def test_call_texte_vieler_sequenzen_ueber_sqlite_grenze(db):
+    """Review #224: ab rund 32 700 IDs brach die Abfrage mit "too many SQL
+    variables" ab; jetzt in Bloecken, Reihenfolge je Sequenz bleibt."""
+    a = _add(db, ["Square Thru 4", "Swing Thru", "Boys Run"])
+    b = _add(db, ["Ferris Wheel"])
+    ids = [a] + list(range(10**6, 10**6 + 40000)) + [b]
+    assert db.get_sequence_call_texts_many(ids) == {
+        a: ["Square Thru 4", "Swing Thru", "Boys Run"], b: ["Ferris Wheel"]}
+    assert db.get_sequence_call_texts_many([]) == {}

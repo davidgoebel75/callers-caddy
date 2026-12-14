@@ -10,7 +10,10 @@ Regeln:
   Abschnitts und laeuft so spaet los, dass er im Tempo des folgenden Stuecks
   am Anker ankommt.
 - Vor einem Ruecksprung laeuft er im bisherigen Tempo bis zum Abschnittsende
-  weiter, wartet dort und gleitet dann kurz vor dem Ziel zurueck.
+  weiter und gleitet dann gleich zurueck; gewartet wird am Ziel, also am
+  Anfang des naechsten Durchgangs, damit man ihn schon lesen kann (intern#297).
+  Ist das Abschnittsende unbekannt oder reicht die Zeit nicht, gleitet er wie
+  bisher kurz vor dem Ziel zurueck.
 """
 import math
 from statistics import median
@@ -81,18 +84,24 @@ def build_path(anchors, dur, doc_h, start_y=None, end_ys=None):
             snap_start = t - min(BACK_SNAP_SEC, t - tp)
             hold_y = yp
             end = ends[i - 1]
-            if (end is not None and end > yp and snap_start > tp
-                    and not ends_section(times, i - 1)):
+            if ends_section(times, i - 1):
+                # Der Anker liegt schon am Abschnittsende: gleich zurueck.
+                snap_start = tp
+            elif end is not None and end > yp and snap_start > tp:
                 speed = (_speed(pts[i - 2], pts[i - 1]) if i >= 2 else None) or ref_speed
                 if speed:
                     reach = tp + (end - yp) / speed
                     if reach <= snap_start:
-                        points.append((reach, float(end)))
+                        # intern#297: unten angekommen -> sofort zurueck, am Ziel warten
+                        snap_start = reach
                         hold_y = float(end)
                     else:
                         hold_y = yp + speed * (snap_start - tp)
             points.append((snap_start, hold_y))
-            snaps.append((snap_start, t))
+            snap_end = min(t, snap_start + BACK_SNAP_SEC)
+            if snap_end < t:
+                points.append((snap_end, y))
+            snaps.append((snap_start, snap_end))
         points.append((t, y))
 
     if dur > pts[-1][0]:

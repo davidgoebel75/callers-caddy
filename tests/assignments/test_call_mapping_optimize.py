@@ -151,6 +151,9 @@ def bestaetigung(monkeypatch):
         def __init__(self, counts, parent=None):
             aufrufe.append(dict(counts))
 
+        def deleteLater(self):               # intern#304: owned_dialog raeumt ab
+            pass
+
         def exec(self):
             return QDialog.Accepted if antwort["ok"] else QDialog.Rejected
 
@@ -175,6 +178,9 @@ def picker_double(monkeypatch):
             pass
 
         def setWindowTitle(self, title):
+            pass
+
+        def deleteLater(self):               # intern#304: owned_dialog raeumt ab
             pass
 
         def exec(self):

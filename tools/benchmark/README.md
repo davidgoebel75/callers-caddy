@@ -206,3 +206,63 @@ Befunde: intern#46, intern#256; Fix: callers-caddy#178.
   falsche Gerät.
 - **Die Sandbox klont die echte INI seit 2026-09-14** (auch für Baseline v0.158).
   Ein Unterschied in den Startzahlen lässt sich damit nicht erklären.
+
+## Massentest Dialoge (intern#303, intern#304)
+
+`massentest.py` sucht Fehler, die erst nach vielen Öffnungen eines Dialogs oder
+bei schnellem Schließen auftreten. Es nutzt `prepare_sandbox` und `boot` aus
+`run_benchmark.py`, also das echte Hauptfenster mit Plattform `windows` und einer
+Sandbox-Kopie von DB und INI. Offscreen trat der Absturz aus intern#303 nicht auf.
+Ein gesetztes `QT_QPA_PLATFORM` (etwa `offscreen`) entfernt das Skript deshalb
+für die Läufe und weist darauf hin.
+
+```bash
+python tools/benchmark/massentest.py editor  --db "<2_Test>\callers_caddy.db" --runs 5 --rounds 15
+python tools/benchmark/massentest.py dialogs --db "<2_Test>\callers_caddy.db" --runs 3 --rounds 10
+python tools/benchmark/massentest.py widgets --db "<2_Test>\callers_caddy.db" --runs 3 --rounds 9
+python tools/benchmark/massentest.py nested  --db "<2_Test>\callers_caddy.db" --runs 3 --rounds 9
+```
+
+- **`editor`:** Sequenz-Editor öffnen, Tag setzen, speichern, Info-Box
+  schließen, Editor schließen, Tag-Filter an/aus. Das ist der Ablauf aus intern#303.
+- **`dialogs`:** Die Dialoge aus `main.py` über ihre echten Handler. Jede Runde
+  schließt reihum sofort (~50 ms), nach ~500 ms mit Abbrechen und nach ~500 ms
+  mit OK, wo das harmlos ist. Das Diagnose-Center läuft einmal mit gestartetem
+  Test F.
+- **`widgets`:** Wie `dialogs`, aber mit Dialogen aus den Widgets (intern#304
+  Teil 2): Abendplaner (Regeln, Pause, Genre-Filter), Playlist Auto-Fill,
+  Rules-Tastentrigger, Songdaten (Genres, Eigenschaften) und die eigenen
+  Filter beider Filterleisten. Die Songdaten-Dialoge laufen mit dem ersten
+  Song der DB. Fehlt ein Widget, steht `SETUP` im Log.
+- **`nested`:** Dialoge in Dialogen und Rückfragen (Nachtest intern#304 nach
+  #234), 27 Dialoge: Lokation → Einstellungen → Programmwahl und Löschen,
+  Tanzprogramm-Manager → Neu/Bearbeiten, Genre löschen, Call-Mapping →
+  Figurenpicker/Optimieren, Sequenz-Editor → Zeilen-Doppelklick und
+  Vorschlags-Rückfrage, Songdaten → Eigenschaften → Variante, Feedback, Song
+  löschen, dazu einzelne Rückfragen aus Lyrics, Abendplaner, Potential, Notizen
+  und Pilot Square. Löschen, Optimieren und Verschönern werden immer
+  abgebrochen. Was sonst modal aufgeht, bricht ein Wächter nach ~300 ms ab und
+  listet es am Ende unter „Folge-Rueckfragen“; dort fiele ein Lesen nach dem
+  `with`-Block auf.
+- **Gezählt:** Abbruch des Prozesses, jede Python-Ausnahme (`sys.excepthook`,
+  nach dem Start gesetzt und an den Hook des Crash-Handlers weitergereicht),
+  Qt-Meldungen mit „deleted“/„Destroyed“, Hänger (Dialog erscheint nicht).
+  Alle übrigen Qt-Meldungen stehen mit `[Qt]` im Log, zählen aber nicht.
+- Jeder Lauf ist ein eigener Prozess, weil ein Absturz den Prozess beendet. Die
+  Logs liegen in `results/massentest/`. In der Konsole stehen je Lauf das
+  Ergebnis und die ersten Fehlerzeilen. Exitcode 0 heißt: alle Läufe ohne
+  Abbruch und ohne Fehler.
+- **Exitcode eines Laufs:** Als Abbruch gilt nur, wenn „ALLE RUNDEN DURCH“ im
+  Log fehlt. Danach beendet sich der Prozess hart (`os._exit`), Windows meldet
+  dabei oft `3221225477` (0xC0000005) aus dem Abbau. Die Zeile zeigt dann
+  „(Abbau, zaehlt nicht)“.
+- **Nicht abgedeckt:** Wege mit echter Dateiauswahl (Datei-Dialoge liefern
+  hier „abgebrochen“), ZIP-Vorschau, Feedback-Dialog nach einem Song, Dialoge
+  beim Beenden, Beat-Snap (braucht geladenes Audio), Update-Dialog, Migration,
+  Class Designer.
+- **Gegenprobe:** Den Vergleichsstand als Worktree anlegen
+  (`git worktree add --detach <ordner> <commit>`) und mit `--repo <ordner>`
+  dessen `src/` testen. Relative Pfade sind erlaubt; fehlt `src/main.py`, bricht
+  das Skript vor dem Start ab. Erst die Gegenprobe zeigt, dass der Test den
+  Fehler überhaupt auslöst. In intern#303 stürzte der Stand ohne Fix 9 von 9 Mal ab.
+- Es öffnen sich echte Fenster. Während des Laufs Maus und Tastatur in Ruhe lassen.

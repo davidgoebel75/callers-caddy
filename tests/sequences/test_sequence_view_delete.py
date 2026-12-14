@@ -294,6 +294,9 @@ def test_duplikate_dialog_meldet_dem_detail_das_loeschen(db, keep, monkeypatch):
         def exec(self):
             self._ids = db.remove_duplicate_sequences()
 
+        def deleteLater(self):               # intern#304: owned_dialog raeumt ab
+            pass
+
         def deleted_count(self):
             return len(self._ids)
 

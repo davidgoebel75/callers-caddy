@@ -107,3 +107,61 @@ def test_pflegedatei_genau_ein_standard_je_app_call_und_chart():
             have.add((r["programm"], e))
             std[(r["programm"], e)] += r["standard"] == "1"
     assert sorted(k for k in have if std[k] != 1) == []
+
+
+# ---- Luecken aus Mutation Testing, dritte Runde (intern#209) ----
+
+def test_parse_even_home_named_und_leerer_eintrag():
+    assert vr.parse("even") == {"even": True}
+    assert vr.parse("home, named") == {"home": True, "named": True}
+    assert vr.parse("ss,,odd") == {"ss": True, "odd": True}
+
+
+@pytest.mark.parametrize("text, frac", [
+    ("Circle Left 1/4", "1/4"), ("Quarter Tag", "1/4"),
+])
+def test_viertel_im_text(text, frac):
+    assert vr.text_fraction(text) == frac
+
+
+@pytest.mark.parametrize("text, n", [
+    ("1/4 Square Thru", 1), ("1/2 Square Thru", 2), ("3/4 Square Thru", 3),
+    ("Square Thru", None),
+])
+def test_bruchteil_als_haende(text, n):
+    assert vr.text_count(text) == n
+
+
+@pytest.mark.parametrize("text, n, expected", [
+    ("Square Thru 2", 2, True), ("Square Thru 3", 3, False), ("Square Thru", None, False),
+])
+def test_even_nur_bei_gerader_zahl(text, n, expected):
+    assert vr.text_count(text) == n
+    assert vr.matches({"even": True}, text) is expected
+
+
+def test_home_nur_mit_home_im_text():
+    assert vr.matches({"home": True}, "Promenade Home")
+    assert not vr.matches({"home": True}, "Promenade 1/2")
+
+
+@pytest.mark.parametrize("text", ["Men Run", "New Ends Trade", "Ladies Chain"])
+def test_named_gruppen(text):
+    assert vr.matches({"named": True}, text)
+
+
+def test_regel_ohne_auswahl_kuerzel_passt_nie():
+    assert not vr.matches({}, "Square Thru 4")
+    assert not vr.matches({"minus_pass_thru": True}, "Separate Around 1")
+
+
+def test_choose_gleichstand_erste_regel_gewinnt():
+    rows = [{"variante": "A", "variante_regel": "odd", "standard": ""},
+            {"variante": "B", "variante_regel": "number=3", "standard": ""},
+            {"variante": "C", "variante_regel": "", "standard": "1"}]
+    assert vr.choose(rows, "Square Thru 3") == (rows[0], "regel")
+
+
+def test_choose_zeile_ohne_regelspalte_gilt_als_standard():
+    rows = [{"variante": "A", "standard": "1"}, {"variante": "B", "variante_regel": "home"}]
+    assert vr.choose(rows, "Promenade") == (rows[0], "standard")

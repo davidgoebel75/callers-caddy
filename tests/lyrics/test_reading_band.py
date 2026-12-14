@@ -7,6 +7,7 @@ SyncPoints. Werte stehen im Abschnitt [lyrics] der INI.
 """
 import pytest
 from PySide6.QtCore import QSettings, Qt
+from PySide6.QtGui import QFontMetricsF
 
 from lyrics_widget import LyricsWidget
 
@@ -220,9 +221,26 @@ def test_vor_dem_ruecksprung_laeuft_der_balken_zum_abschnittsende(song):
     w, pos, box = song
     w._active_anchors = lambda: [(8.0, pos(2)), (60.0, pos(7)),
                                  (150.0, pos(6)), (170.0, pos(8))]
-    assert w._reading_geometry()["end_ys"][1] == pytest.approx(box(8)[1])
-    w.update_scroll(140.0, DUR)                     # lange vor dem Ruecksprung
-    assert w._band_doc_y == int(box(8)[1])          # Ende von "Promenade home"
+    geom = w._reading_geometry()
+    assert geom["end_ys"][1] == pytest.approx(box(8)[1])
+    # Tempo davor: Mitte Zeile 2 -> Mitte Zeile 7 in 52 s; so erreicht er das Ende
+    speed = (box(7)[2] - box(2)[2]) / 52.0
+    reach = 60.0 + (box(8)[1] - box(7)[2]) / speed
+    w.update_scroll(reach - 0.5, DUR)
+    assert w._band_doc_y > box(8)[0]                # auf "Promenade home"
+
+
+def test_nach_dem_abschnittsende_wartet_der_balken_am_anfang_des_naechsten(song):
+    """intern#297: Ist der Durchgang zu Ende, wartet der Balken samt Countdown
+    auf der ersten Zeile des naechsten Durchgangs, nicht unten."""
+    w, pos, box = song
+    w._active_anchors = lambda: [(8.0, pos(2)), (60.0, pos(7)),
+                                 (150.0, pos(6)), (170.0, pos(8))]
+    w.update_scroll(140.0, DUR, 120.0)              # lange nach dem Abschnittsende
+    assert w._band_doc_y == int(box(6)[2])          # Mitte "Heads square thru"
+    w.update_scroll(147.0, DUR, 120.0)
+    assert w._band_doc_y == int(box(6)[2])
+    assert w._band_countdown == 6                   # Countdown laeuft dort
 
 
 def test_geometrie_wird_nur_bei_aenderung_neu_gerechnet(song):
@@ -320,3 +338,187 @@ def test_ohne_bpm_kein_countdown(song):
     w = _countdown_song(song)
     w.update_scroll(36.0, DUR)
     assert w._band_countdown is None
+
+
+# ---------------------------------------------------------------------------
+# intern#295: Der Textsprung schiebt den Lesebalken nicht oben aus dem Fenster.
+# Der vorgezogene Scroll geht nur so weit, dass der Balken eine Textzeile unter
+# der Oberkante bleibt (ohne Balken: die gesungene Zeile).
+# ---------------------------------------------------------------------------
+
+def _line_px(w):
+    return QFontMetricsF(w._browser.font()).lineSpacing()
+
+
+def _tall(w, qapp):
+    """Fenster in ueblicher Hoehe: Im 300-px-Fenster des Fixtures ist schon ohne
+    langen Sprung kaum Platz ueber der Leseposition."""
+    w.resize(400, 800)
+    qapp.processEvents()
+    return w
+
+
+def _long_jump(w):
+    """Zwischen 60 s und 64 s springt der Text 110 Zeilen weiter; mit -4 s
+    Textsprung steht der Scroll bei 62 s schon dort, der Balken noch mitten
+    im alten Rest."""
+    doc = w._browser.document()
+
+    def p(n):
+        return doc.findBlockByNumber(n).position()
+    w._active_anchors = lambda: [(20.0, p(10)), (60.0, p(40)), (64.0, p(150))]
+    w._text_jump_offset = -4
+    return w
+
+
+@pytest.mark.parametrize("tall", [False, True])
+def test_textsprung_haelt_den_lesebalken_im_fenster(widget, qapp, tall):
+    w = _long_jump(_tall(widget, qapp) if tall else widget)
+    w.update_scroll(62.0, DUR, 120.0)
+    rect = w._reading_band.band_rect()
+    assert rect.top() >= _line_px(w) - 1
+
+
+def test_mit_dem_abschnittswechsel_scrollt_es_wieder_wie_bisher(widget, qapp):
+    w = _long_jump(_tall(widget, qapp))
+    w.update_scroll(62.0, DUR)
+    w.update_scroll(64.0, DUR)
+    bar = w._browser.verticalScrollBar()
+    assert bar.value() == w._sync_scroll_target(64.0, DUR, bar.maximum())
+
+
+def test_ohne_lesebalken_bleibt_die_gesungene_zeile_im_fenster(widget):
+    w = _long_jump(widget)
+    w._reading_band_enabled = False
+    w.update_scroll(62.0, DUR)
+    sung = w._sung_doc_y(62.0, DUR, w._reading_geometry())
+    on_screen = sung - w._browser.verticalScrollBar().value()
+    assert on_screen >= 1.5 * _line_px(w) - 1      # halbe Zeile + eine Zeile Abstand
+
+
+def test_wo_der_rest_passt_scrollt_es_unveraendert(widget, qapp):
+    _with_anchor(_tall(widget, qapp))
+    widget._text_jump_offset = -4
+    widget.update_scroll(ANCHOR_SEC, DUR)
+    bar = widget._browser.verticalScrollBar()
+    assert bar.value() == widget._sync_scroll_target(ANCHOR_SEC, DUR, bar.maximum())
+
+
+def test_im_syncpoint_modus_keine_begrenzung(widget, ini):
+    y_anchor = _with_anchor(widget)
+    ini.setValue("lyrics/reading_position_pct", "0")
+    widget.reload_reading_settings()
+    widget._sync_mode = True
+    widget.update_scroll(ANCHOR_SEC, DUR)
+    assert widget._browser.verticalScrollBar().value() == int(y_anchor)
+
+
+def test_vor_dem_ruecksprung_bleibt_der_balken_unten_im_fenster(widget):
+    """intern#297: Mit Textsprung erreicht der Scroll das Abschnittsende 4 s vor
+    dem Balken. Er darf nicht schon zurueckspringen, solange der Balken unten
+    noch die letzten Zeilen markiert."""
+    doc = widget._browser.document()
+    a = doc.findBlockByNumber(60).position()
+    b = doc.findBlockByNumber(140).position()
+    # 2 Zeilen/s; das Abschnittsende (letzte Zeile) erreicht er gegen 90 s
+    widget._active_anchors = lambda: [(20.0, a), (60.0, b), (100.0, a)]
+    widget._text_jump_offset = -4
+    vp_h = widget._browser.viewport().height()
+    t = 80.0
+    while t < 100.0:
+        widget.update_scroll(t, DUR)
+        rect = widget._reading_band.band_rect()
+        assert rect.bottom() <= vp_h, t
+        t += 0.05
+
+
+def test_beim_ruecksprung_bleibt_der_balken_im_fenster(widget):
+    """Wiederholung mit Textsprung: Der Scroll ist schon am Figur-Anfang und
+    weiter, der Balken gleitet erst danach zurueck. Der Zitterschutz darf das
+    Mitziehen dabei nicht bremsen (hoechstens wenige Pixel)."""
+    doc = widget._browser.document()
+    a = doc.findBlockByNumber(60).position()
+    b = doc.findBlockByNumber(140).position()
+    widget._active_anchors = lambda: [(20.0, a), (60.0, b), (61.0, a), (100.0, b)]
+    widget._text_jump_offset = -4
+    line = _line_px(widget)
+    t = 50.0
+    while t < 70.0:
+        widget.update_scroll(t, DUR)
+        assert widget._reading_band.band_rect().top() >= line - 5, t
+        t += 0.05
+
+
+# ---------------------------------------------------------------------------
+# intern#298: "Lesebalken timen" verschiebt den Balken zeitlich (negativ =
+# frueher). Der Countdown zaehlt weiter bis zum echten Wechsel, die Begrenzung
+# aus intern#295/#297 schuetzt den verschobenen Balken.
+# ---------------------------------------------------------------------------
+
+def test_lesebalken_timen_standard_null_aendert_nichts(widget):
+    y_anchor = _with_anchor(widget)
+    assert widget._reading_band_offset == 0
+    widget.update_scroll(ANCHOR_SEC, DUR)
+    assert widget._band_doc_y == y_anchor
+
+
+def test_negativer_versatz_laesst_den_balken_frueher_laufen(widget):
+    _long_jump(widget)
+    widget._text_jump_offset = 0
+    geom = widget._reading_geometry()
+    widget._reading_band_offset = -4
+    widget.update_scroll(30.0, DUR)
+    assert widget._band_doc_y == int(widget._sung_doc_y(34.0, DUR, geom))
+
+
+def test_mit_gleichem_wert_wie_textsprung_steht_der_balken_auf_der_leseposition(
+        widget, qapp):
+    y_anchor = _with_anchor(_tall(widget, qapp))
+    widget._text_jump_offset = -4
+    widget._reading_band_offset = -4
+    widget.update_scroll(ANCHOR_SEC - 4, DUR)
+    assert widget._band_doc_y == y_anchor
+    assert abs(_band_center_on_screen(widget) - widget._read_offset()) <= 2
+
+
+def test_versatz_ohne_syncpoints_proportional(widget):
+    widget._active_anchors = lambda: []
+    widget._reading_band_offset = -4
+    widget.update_scroll(DUR / 2, DUR)
+    doc_h = widget._browser.document().size().height()
+    assert widget._band_doc_y == int((DUR / 2 + 4) / DUR * doc_h)
+    # Der Scroll bleibt beim gesungenen Text auf der Leseposition
+    bar = widget._browser.verticalScrollBar()
+    assert bar.value() == int(doc_h / 2 - widget._read_offset())
+
+
+def test_countdown_zaehlt_mit_versatz_bis_zum_echten_wechsel(song):
+    w = _countdown_song(song)
+    w._reading_band_offset = -4
+    w.update_scroll(33.1, DUR, 120.0)
+    assert w._band_countdown == 8
+    w.update_scroll(36.9, DUR, 120.0)
+    assert w._band_countdown == 1
+
+
+@pytest.mark.parametrize("offset", [-10, 10])
+def test_verschobener_balken_bleibt_im_fenster(widget, offset):
+    w = _long_jump(widget)
+    w._text_jump_offset = 0
+    w._reading_band_offset = offset
+    vp_h = w._browser.viewport().height()
+    line = _line_px(w)
+    t = 40.0
+    while t < 80.0:
+        w.update_scroll(t, DUR)
+        rect = w._reading_band.band_rect()
+        assert rect.top() >= line - 5, t
+        assert rect.bottom() <= vp_h, t
+        t += 0.25
+
+
+def test_im_syncpoint_modus_kein_versatz(widget):
+    y_anchor = _with_anchor(widget)
+    widget._reading_band_offset = -4
+    widget._sync_mode = True
+    assert widget._band_doc_y_at(ANCHOR_SEC, DUR, widget._reading_geometry()) == y_anchor

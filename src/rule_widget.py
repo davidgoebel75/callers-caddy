@@ -18,6 +18,7 @@ from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QColor, QIcon, QPixmap, QPainter
 
 from i18n import _t
+from ui_helpers import owned_dialog
 from rule_engine import Rule, ConditionDef, ActionDef
 from wheel_guard import install_wheel_guard
 
@@ -647,25 +648,25 @@ class RulesWidget(QWidget):
 
     def _on_create_key_trigger(self):
         """Handler für Button '+ Taste': Öffnet Dialog zum Erfassen einer Taste."""
-        dlg = KeyPressCaptureDialog(self)
-        if dlg.exec() != QDialog.Accepted:
-            return  # User hat Abbrechen geklickt
+        with owned_dialog(KeyPressCaptureDialog(self)) as dlg:
+            if dlg.exec() != QDialog.Accepted:
+                return  # User hat Abbrechen geklickt
 
-        trigger_name = dlg.captured_trigger
-        if not trigger_name:
-            return
+            trigger_name = dlg.captured_trigger
+            if not trigger_name:
+                return
 
-        # Prüfen, ob Trigger schon existiert
-        if trigger_name in self._engine.registry.triggers:
-            QMessageBox.information(
-                self,
-                _t("rule.key_trigger_exists_title"),
-                _t("rule.key_trigger_exists").replace("{trigger}", trigger_name)
-            )
-            return
+            # Prüfen, ob Trigger schon existiert
+            if trigger_name in self._engine.registry.triggers:
+                QMessageBox.information(
+                    self,
+                    _t("rule.key_trigger_exists_title"),
+                    _t("rule.key_trigger_exists").replace("{trigger}", trigger_name)
+                )
+                return
 
-        # Neuen Trigger registrieren
-        display_name = f"Key {dlg.captured_key_display}"
+            # Neuen Trigger registrieren
+            display_name = f"Key {dlg.captured_key_display}"
         self._engine.registry.add_trigger(trigger_name, display_name)
 
         # Trigger-Dropdown neu laden und neu erstellten Trigger auswählen

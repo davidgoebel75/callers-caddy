@@ -19,6 +19,9 @@ def test_daten_signal_und_bearbeiten(keep, monkeypatch):
         def __init__(self, title, name, color, palette, colors, parent):
             assert name == "Tom" and color is None and None in palette
 
+        def deleteLater(self):               # intern#304: owned_dialog raeumt ab
+            pass
+
         def exec(self):
             return 1
 

@@ -16,7 +16,7 @@ Das Werkzeug waechst mit jedem Dreh; was es kann, steht nur im Code von `tools/t
 - **Bedienung**: jede oeffentliche Methode der Klasse `Stage` samt Docstring. Nur diese Methoden stehen einem Schritt in `do` zur Verfuegung.
 - **Szenario-Konstanten** (Ausgangslage, Layout, Farbtheme, INI-Werte, Musik ...): jedes `getattr(scenario, ...)` samt Kommentar daneben.
 - **Schritt-Felder**: die Schluessel, die `show()` aus einem Schritt liest; erklaert im Docstring von `scenarios/player/scenario.py`.
-- **Vorbilder**: `scenarios/player/` (Song laden, abspielen), `scenarios/clock/` (Menue, Kontextmenue, Widget nicht registriert).
+- **Vorbilder**: `scenarios/player/` (Song laden, abspielen), `scenarios/clock/` (Menue, Kontextmenue).
 
 ## 1. Basis
 
@@ -37,7 +37,7 @@ Fragen, mit Faustregel ~15 s je Schritt:
 
 Legwork im Code, bevor Schritte vorgeschlagen werden:
 
-- **Widget-ID**: `register_widget(` in `src/main.py`. Fehlt das Widget dort, registriert es `SETUP` selbst (Muster: `scenarios/clock/`), und das gehoert als Befund in den Bericht.
+- **Widget-ID**: `register_widget(` in `src/main.py`. Fehlt das Widget dort, registriert es `SETUP` selbst (`a.win.tutorial_engine.register_widget(id, widget)`), und das gehoert als Befund in den Bericht.
 - **Elemente**: Attribute der Widget-Klasse, die QWidgets sind (`self.btn_play = QPushButton(...)`). Pfad = `<id>.<attr>[.<attr>]`, wie in `src/tutorial_definitions.py`. Tabellenzeilen per `(pfad, zeile)`.
 - **Fakten und Worte**: die bestehende Tour zum Widget in `src/tutorial_definitions.py` mit ihren Texten (`tutorial.<id>.*` in `src/translations.json`), die Beschriftungen und Tooltips der Elemente, der Abschnitt in `CHANGELOG.md`, wenn das Feature neu ist.
 - **Menues**: Uebersetzungsschluessel der Eintraege (`_t("...")` in `addAction`/`QAction` des Widgets, Menueleiste in `src/main.py`) fuer `context_menu` und `open_menu`.

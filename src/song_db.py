@@ -432,6 +432,8 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
         # rechnen und merken; nur an Datenaenderungen verwerfen (invalidate_band_cache).
         self._band_cover_cache = {}   # frozenset(bands) -> frozenset(sequence_ids)
         self._scope_key = None        # (frozenset bands, frozenset below), aktuell in TEMP seq_scope
+        self._contains_key = None     # (figuren, UND, datenversion), aktuell in TEMP seq_contains
+        self._text_key = None         # (Freitext, datenversion), aktuell in TEMP seq_text
         self._band_cache_ver_seen = -1  # zuletzt gesehener _band_cache_ver.v (Auto-Invalidierung)
         self._seq_figures = None      # intern#111: sequence_id -> frozenset gebandeter Figuren
         self._to_calls = None         # intern#268: (Datenversion, get_teaching_order_calls)
@@ -2099,6 +2101,18 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
             (location_id,)
         )
         return [r[0] for r in cur.fetchall()]
+
+    def get_effective_location_program_ids(self, location) -> list:
+        """Programm-IDs einer Lokation inkl. Legacy-Fallback auf dance_program_id.
+
+        Eine Stelle fuer Hauptfenster, Player und Lokationsdialog (intern#309).
+        """
+        if location is None or getattr(location, "id", None) is None:
+            return []
+        ids = self.get_location_program_ids(location.id)
+        if not ids and getattr(location, "dance_program_id", None) is not None:
+            ids = [location.dance_program_id]
+        return ids
 
     def set_location_program_ids(self, location_id: int, program_ids: list):
         """Ersetzt die Programm-Zuordnung einer Lokation (komplett).

@@ -31,6 +31,19 @@ CLOCK_TWELVE_HOUR = "clock/twelve_hour"
 CLOCK_SHOW_DATE = "clock/show_date"
 # intern#164: Programm und Beats im Sequenz-Detail: off | inline | below
 SEQ_DETAIL_LABELS = "sequences/detail_labels"
+# intern#258: Ausgeblendete Sequenzen: off | on_start | always
+SEQ_HIDDEN_MODE = "sequences/hidden_sequences_mode"
+SEQ_HIDDEN_MODES = ("off", "on_start", "always")
+# intern#186: Filterspalte im Sequenzen-Widget ausgeklappt
+SEQ_FILTER_PANEL_OPEN = "sequences/filter_panel_open"
+# intern#299: Startzustand der Filterspalte: last (wie zuletzt) | open | closed
+SEQ_FILTER_PANEL_START = "sequences/filter_panel_start"
+SEQ_FILTER_PANEL_STARTS = ("last", "open", "closed")
+# Review #224: ausgeblendete Listenspalten, mit Komma getrennt (type, difficulty)
+SEQ_HIDDEN_COLUMNS = "sequences/hidden_columns"
+# intern#300: Reihenfolge, Breiten und Sichtbarkeit der Listenspalten (Qt-saveState, Base64);
+# ersetzt hidden_columns, das nur noch einmal uebernommen wird.
+SEQ_HEADER_STATE = "sequences/header_state"
 # intern#247: Square Flow (Choreo-Engine)
 SQUARE_FLOW_ENABLED = "square_flow/enabled"
 SQUARE_FLOW_FRAME_RATE = "square_flow/frame_rate"
@@ -76,6 +89,8 @@ _ENTRIES = (
     # intern#115: Timing-Parameter (Sekunden, negativ = frueher)
     _k("lyrics/text_jump_offset", int, -4, True),
     _k("lyrics/dynamic_swap_offset", int, -4, True),
+    # intern#298: Lesebalken zeitlich verschieben (0 = auf dem gesungenen Text)
+    _k("lyrics/reading_band_offset", int, 0, True),
     # intern#76: Leseposition (% von oben) und Lesebalken
     _k("lyrics/reading_position_pct", int, 30, True),
     _k("lyrics/reading_band_enabled", bool, True, True),
@@ -84,8 +99,13 @@ _ENTRIES = (
     # intern#148: In-Lesebalken Countdown (Beats bis zum Abschnittswechsel)
     _k("lyrics/reading_band_countdown", bool, True, True),
     _k("lyrics/reading_band_countdown_beats", int, 8, True),
-    # intern#205: Startwert "Auch ausgeblendete Sequenzen anzeigen"
-    _k("sequences/show_hidden_on_start", bool, False, True),
+    # intern#258 (vorher #205 als Bool show_hidden_on_start): Ausgeblendete
+    # Sequenzen off | on_start | always
+    _k(SEQ_HIDDEN_MODE, str, "off", True),
+    _k(SEQ_FILTER_PANEL_START, str, "last", True),
+    _k(SEQ_FILTER_PANEL_OPEN, bool, True),
+    _k(SEQ_HIDDEN_COLUMNS, str, ""),
+    _k(SEQ_HEADER_STATE, str, ""),
     # intern#164: Etiketten im Sequenz-Detail (nur Rechtsklick, nicht im Dialog;
     # erst beim Umschalten geschrieben): off | inline | below
     _k(SEQ_DETAIL_LABELS, str, "inline"),

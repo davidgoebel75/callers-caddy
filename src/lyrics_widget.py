@@ -26,14 +26,14 @@ from path_manager import PathManager
 from skin_manager import SkinManager
 from zoom_wheel import install_ctrl_wheel_zoom
 from song_db import CHECK_START_GENRE_NAME
-from ui_helpers import _WrapButtonBar, mark_toggle
+from ui_helpers import _WrapButtonBar, mark_toggle, owned_dialog
 
 from PySide6.QtCore import (
     Qt, QTimer, QEvent, QPoint, QRect,
 )
 from PySide6.QtGui import (
     QIcon, QKeySequence, QShortcut, QTextDocument, QPainter, QColor,
-    QBrush, QFont, QTextCharFormat, QTextBlockFormat, QTextCursor,
+    QBrush, QFont, QFontMetricsF, QTextCharFormat, QTextBlockFormat, QTextCursor,
 )
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox,
@@ -146,8 +146,7 @@ class _ReadingBandOverlay(QWidget):
         if (o._band_doc_y is None or not o._reading_band_enabled
                 or not o._lyrics_loaded or o._sync_mode or o._edit_mode):
             return None
-        h = self.height()
-        band_h = max(2, int(h * o._reading_band_height_pct / 100.0))
+        band_h = o._reading_band_px(self.height())
         y = int(o._band_doc_y) - o._browser.verticalScrollBar().value()
         return QRect(0, y - band_h // 2, self.width(), band_h)
 
@@ -770,6 +769,7 @@ class LyricsWidget(QWidget):
         # intern#115: Timing-Parameter in ganzen Sekunden, negativ = frueher
         self._text_jump_offset = 0        # Auto-Scroll erreicht SyncPoints verschoben
         self._dynamic_swap_offset = 0     # Figuren-Grenzen von Dynamic Lyrics verschoben
+        self._reading_band_offset = 0     # intern#298: Lesebalken laeuft verschoben
         self._scroll_last_val = -1        # letzter gesetzter Scroll-Wert (Anti-Jitter)
         self._manual_scroll_until = 0.0   # bis hierhin Auto-Scroll aussetzen (monotonic)
         self._sync_move_anchor = None     # gesetzter Anker, der per Klick verschoben wird
@@ -1188,16 +1188,16 @@ class LyricsWidget(QWidget):
         if not issues:
             return html_text
         tags = ", ".join(sorted({t for t, _ in issues}))
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Warning)
-        box.setWindowTitle(_t("lyrics_html_broken_title"))
-        box.setText(_t("lyrics_html_broken_text", tags=tags))
-        b_fix = box.addButton(_t("lyrics_html_fix_now"), QMessageBox.AcceptRole)
-        box.addButton(_t("lyrics_html_fix_ignore"), QMessageBox.RejectRole)
-        box.setDefaultButton(b_fix)
-        box.exec()
-        if box.clickedButton() is not b_fix:
-            return html_text
+        with owned_dialog(QMessageBox(self)) as box:
+            box.setIcon(QMessageBox.Warning)
+            box.setWindowTitle(_t("lyrics_html_broken_title"))
+            box.setText(_t("lyrics_html_broken_text", tags=tags))
+            b_fix = box.addButton(_t("lyrics_html_fix_now"), QMessageBox.AcceptRole)
+            box.addButton(_t("lyrics_html_fix_ignore"), QMessageBox.RejectRole)
+            box.setDefaultButton(b_fix)
+            box.exec()
+            if box.clickedButton() is not b_fix:
+                return html_text
         fixed = self._fix_unclosed_inline_tags(html_text, issues)
         try:
             with open(path, "w", encoding="utf-8") as f:
@@ -2445,15 +2445,15 @@ class LyricsWidget(QWidget):
 
     def _ask_dynamic_mode_first_time(self):
         """Einmaliger Dialog: Option 1 vs. Option 2. Rueckgabe '1'/'2' oder None."""
-        box = QMessageBox(self)
-        box.setWindowTitle(_t("dynamic_mode_title"))
-        box.setIcon(QMessageBox.Question)
-        box.setText(_t("dynamic_mode_intro"))
-        btn1 = box.addButton(_t("dynamic_mode_opt1"), QMessageBox.AcceptRole)
-        btn2 = box.addButton(_t("dynamic_mode_opt2"), QMessageBox.AcceptRole)
-        box.addButton(QMessageBox.Cancel)
-        box.exec()
-        clicked = box.clickedButton()
+        with owned_dialog(QMessageBox(self)) as box:
+            box.setWindowTitle(_t("dynamic_mode_title"))
+            box.setIcon(QMessageBox.Question)
+            box.setText(_t("dynamic_mode_intro"))
+            btn1 = box.addButton(_t("dynamic_mode_opt1"), QMessageBox.AcceptRole)
+            btn2 = box.addButton(_t("dynamic_mode_opt2"), QMessageBox.AcceptRole)
+            box.addButton(QMessageBox.Cancel)
+            box.exec()
+            clicked = box.clickedButton()
         if clicked is btn1:
             return "1"
         if clicked is btn2:
@@ -2557,14 +2557,16 @@ class LyricsWidget(QWidget):
     _TIMING_OFFSET_DEFAULT = ini_keys.default("lyrics/text_jump_offset")
 
     def reload_timing_settings(self):
-        """intern#115: "Textsprung timen" und "Texttausch timen" aus der INI
-        lesen (Start und Settings-Live-Apply). Fehlt der Schluessel, gilt die
-        Vorgabe wie im Einstellungsdialog; unlesbare Werte gelten als 0."""
+        """intern#115: "Textsprung timen" und "Texttausch timen" (intern#298:
+        auch "Lesebalken timen") aus der INI lesen (Start und Settings-Live-
+        Apply). Fehlt der Schluessel, gilt die Vorgabe wie im
+        Einstellungsdialog; unlesbare Werte gelten als 0."""
         if self._settings is None:
             return
         lim = self._TIMING_OFFSET_LIMIT
         for attr, key in (("_text_jump_offset", "lyrics/text_jump_offset"),
-                          ("_dynamic_swap_offset", "lyrics/dynamic_swap_offset")):
+                          ("_dynamic_swap_offset", "lyrics/dynamic_swap_offset"),
+                          ("_reading_band_offset", "lyrics/reading_band_offset")):
             try:
                 val = int(float(ini_keys.get(self._settings, key) or 0))
             except (TypeError, ValueError):
@@ -3233,19 +3235,19 @@ class LyricsWidget(QWidget):
     def _ask_sync_method_with_saved(self, start: float, end: float) -> str:
         """Dialog wenn bereits Start/Ende gespeichert sind.
         Rueckgabe: 'auto_saved' | 'auto' | 'manual' | 'cancel'."""
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Question)
-        box.setWindowTitle(_t("lyric_sync_choice_title"))
-        box.setText(_t("lyric_sync_choice_text_saved").format(
-            start=self._fmt_mmss(start), end=self._fmt_mmss(end)))
-        b_saved = box.addButton(_t("lyric_sync_choice_use_saved"), QMessageBox.AcceptRole)
-        b_detect = box.addButton(_t("lyric_sync_choice_detect"), QMessageBox.ActionRole)
-        b_remeasure = box.addButton(_t("lyric_sync_choice_remeasure"), QMessageBox.ActionRole)
-        box.addButton(_t("lyric_sync_choice_manual"), QMessageBox.ActionRole)
-        b_cancel = box.addButton(QMessageBox.Cancel)
-        box.setDefaultButton(b_saved)
-        box.exec()
-        clicked = box.clickedButton()
+        with owned_dialog(QMessageBox(self)) as box:
+            box.setIcon(QMessageBox.Question)
+            box.setWindowTitle(_t("lyric_sync_choice_title"))
+            box.setText(_t("lyric_sync_choice_text_saved").format(
+                start=self._fmt_mmss(start), end=self._fmt_mmss(end)))
+            b_saved = box.addButton(_t("lyric_sync_choice_use_saved"), QMessageBox.AcceptRole)
+            b_detect = box.addButton(_t("lyric_sync_choice_detect"), QMessageBox.ActionRole)
+            b_remeasure = box.addButton(_t("lyric_sync_choice_remeasure"), QMessageBox.ActionRole)
+            box.addButton(_t("lyric_sync_choice_manual"), QMessageBox.ActionRole)
+            b_cancel = box.addButton(QMessageBox.Cancel)
+            box.setDefaultButton(b_saved)
+            box.exec()
+            clicked = box.clickedButton()
         if clicked is b_saved:
             return "auto_saved"
         if clicked is b_detect:
@@ -3259,17 +3261,17 @@ class LyricsWidget(QWidget):
     def _ask_sync_method(self) -> str:
         """Fragt beim ersten Sync, ob die Abschnitte automatisch berechnet werden
         sollen. Rueckgabe: 'auto' | 'manual' | 'cancel'."""
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Question)
-        box.setWindowTitle(_t("lyric_sync_choice_title"))
-        box.setText(_t("lyric_sync_choice_text"))
-        b_detect = box.addButton(_t("lyric_sync_choice_detect"), QMessageBox.AcceptRole)
-        b_auto = box.addButton(_t("lyric_sync_choice_auto"), QMessageBox.ActionRole)
-        box.addButton(_t("lyric_sync_choice_manual"), QMessageBox.ActionRole)
-        b_cancel = box.addButton(QMessageBox.Cancel)
-        box.setDefaultButton(b_detect)
-        box.exec()
-        clicked = box.clickedButton()
+        with owned_dialog(QMessageBox(self)) as box:
+            box.setIcon(QMessageBox.Question)
+            box.setWindowTitle(_t("lyric_sync_choice_title"))
+            box.setText(_t("lyric_sync_choice_text"))
+            b_detect = box.addButton(_t("lyric_sync_choice_detect"), QMessageBox.AcceptRole)
+            b_auto = box.addButton(_t("lyric_sync_choice_auto"), QMessageBox.ActionRole)
+            box.addButton(_t("lyric_sync_choice_manual"), QMessageBox.ActionRole)
+            b_cancel = box.addButton(QMessageBox.Cancel)
+            box.setDefaultButton(b_detect)
+            box.exec()
+            clicked = box.clickedButton()
         if clicked is b_detect:
             return "detect"
         if clicked is b_auto:
@@ -3486,10 +3488,11 @@ class LyricsWidget(QWidget):
         # Nur beim abgeleiteten Ende: optionaler Feinschliff (echtes Ende setzen).
         b_refine = (box.addButton(_t("lyric_sync_refine_end"), QMessageBox.ActionRole)
                     if derived else None)
-        box.exec()
-        if b_refine is not None and box.clickedButton() is b_refine:
-            self._enter_refine_end(start)
-            return
+        with owned_dialog(box):
+            box.exec()
+            if b_refine is not None and box.clickedButton() is b_refine:
+                self._enter_refine_end(start)
+                return
         self._label_status.setText(_t("lyric_sync_hint"))
 
     def apply_detected_body(self, result: dict):
@@ -3520,17 +3523,17 @@ class LyricsWidget(QWidget):
         text += "\n\n" + _t("lyric_sync_detect_lowconf" if ambiguous
                             else "lyric_sync_detect_confident")
 
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Warning if ambiguous else QMessageBox.Question)
-        box.setWindowTitle(_t("lyric_sync_choice_title"))
-        box.setText(text)
-        b_use = box.addButton(_t("lyric_sync_detect_use"), QMessageBox.AcceptRole)
-        b_manual = box.addButton(_t("lyric_sync_detect_manual"), QMessageBox.ActionRole)
-        box.addButton(QMessageBox.Cancel)
-        # Bei Mehrdeutigkeit ist "Selbst setzen" der sicherere Default.
-        box.setDefaultButton(b_manual if ambiguous else b_use)
-        box.exec()
-        clicked = box.clickedButton()
+        with owned_dialog(QMessageBox(self)) as box:
+            box.setIcon(QMessageBox.Warning if ambiguous else QMessageBox.Question)
+            box.setWindowTitle(_t("lyric_sync_choice_title"))
+            box.setText(text)
+            b_use = box.addButton(_t("lyric_sync_detect_use"), QMessageBox.AcceptRole)
+            b_manual = box.addButton(_t("lyric_sync_detect_manual"), QMessageBox.ActionRole)
+            box.addButton(QMessageBox.Cancel)
+            # Bei Mehrdeutigkeit ist "Selbst setzen" der sicherere Default.
+            box.setDefaultButton(b_manual if ambiguous else b_use)
+            box.exec()
+            clicked = box.clickedButton()
         if clicked is b_use:
             self._finish_auto_calc(start, end)
         elif clicked is b_manual:
@@ -4739,15 +4742,20 @@ class LyricsWidget(QWidget):
         if not (self._reading_band_enabled or self._auto_scroll_enabled):
             return
         geom = self._reading_geometry() if self._active_anchors() else None
+        # Dokument-Y, das die Begrenzung unten im Fenster haelt: der Lesebalken,
+        # ohne Lesebalken der gesungene Text (wird unten nachgeholt).
+        guard_y = None
         # intern#76: Lesebalken folgt dem gesungenen Text (ohne Textsprung-
         # Verschiebung), auch waehrend manuellen Scrollens; gemalt wird relativ
-        # zum Scroll-Wert.
+        # zum Scroll-Wert. intern#298: um "Lesebalken timen" verschoben; der
+        # Countdown zaehlt weiter mit der echten Zeit bis zum echten Wechsel.
         if self._reading_band_enabled:
             beats = None
             if self._band_countdown_enabled and geom:
                 beats = reading_band_path.beats_until_change(
                     pos, geom["changes"], bpm, self._band_countdown_beats)
-            self._update_reading_band(self._sung_doc_y(pos, dur, geom), beats)
+            guard_y = self._band_doc_y_at(pos, dur, geom)
+            self._update_reading_band(guard_y, beats)
 
         if not self._auto_scroll_enabled:
             return
@@ -4771,6 +4779,33 @@ class LyricsWidget(QWidget):
             # Leseposition (intern#76; vorher lief er oben am Fenster).
             target = int(self._sung_doc_y(pos, dur, geom) - self._read_offset())
 
+        # intern#298: Ohne Anker begrenzen nur, wenn der Balken verschoben laeuft;
+        # unverschoben steht er dort ohnehin auf der Leseposition.
+        band_shifted = guard_y is not None and bool(self._reading_band_offset)
+        if not self._sync_mode and (geom or band_shifted):
+            # intern#295: Der vorgezogene Scroll ("Textsprung timen") geht nur
+            # so weit, dass der gesungene Text samt Lesebalken eine Zeile unter
+            # der Oberkante bleibt; den Rest holt er mit dem Abschnittswechsel
+            # nach. Wo der Rest des Abschnitts passt, greift das nicht.
+            # intern#297: Ebenso unten: Vor einem Ruecksprung erreicht der
+            # verschobene Scroll das Abschnittsende frueher als der Balken und
+            # glitte schon zurueck, waehrend der Balken noch die letzten Zeilen
+            # markiert. Passen beide Raender nicht, gewinnt die Oberkante.
+            # intern#298: Mit "Lesebalken timen" schuetzt das den verschobenen
+            # Balken (guard_y), nicht den gesungenen Text.
+            if guard_y is None:
+                guard_y = self._sung_doc_y(pos, dur, geom)
+            keep = self._band_keep_px()
+            lo = int(guard_y + keep - self._browser.viewport().height())
+            hi = int(guard_y - keep)
+            limited = min(max(target, lo), hi)
+            if limited != target:
+                # Gleitet der Balken zurueck (Wiederholung), zieht der Scroll
+                # mit; nur Zittern von wenigen Pixeln bremst der Schutz unten.
+                snapping = (snapping
+                            or self._scroll_last_val - limited > self._CLAMP_JITTER_PX)
+                target = limited
+
         target = max(0, min(max_val, target))
         # Kleines Rueckwaerts-Zittern durch Audio-Positions-Jitter unterdruecken.
         # Echter Ruecksprung (Figur-Wiederholung, Loop) ist groesser als 5 % des
@@ -4793,7 +4828,7 @@ class LyricsWidget(QWidget):
             self._update_reading_band(None)
             return
         geom = self._reading_geometry() if self._active_anchors() else None
-        self._update_reading_band(self._sung_doc_y(self._sync_last_pos, dur, geom),
+        self._update_reading_band(self._band_doc_y_at(self._sync_last_pos, dur, geom),
                                   self._band_countdown)
 
     def _update_reading_band(self, doc_y, beats=None):
@@ -5018,6 +5053,25 @@ class LyricsWidget(QWidget):
         """Leseposition in Pixeln von der Viewport-Oberkante (intern#76)."""
         return int(self._browser.viewport().height() * self._SYNC_ANCHOR_VIEWPORT_FRAC)
 
+    def _reading_band_px(self, viewport_h: int) -> int:
+        """Hoehe des Lesebalkens in Pixeln bei dieser Viewport-Hoehe (intern#76)."""
+        return max(2, int(viewport_h * self._reading_band_height_pct / 100.0))
+
+    # intern#295: Rueckwaertsschritte der Begrenzung bis zu dieser Groesse gelten
+    # als Zittern der Audio-Position und werden wie bisher unterdrueckt.
+    _CLAMP_JITTER_PX = 4
+
+    def _band_keep_px(self) -> float:
+        """intern#295/#297: Mindestabstand vom Viewport-Rand (oben wie unten) bis
+        zum gesungenen Text: eine Textzeile (waechst mit dem Zoom) plus die halbe
+        Hoehe des Lesebalkens, ohne Lesebalken die halbe gesungene Zeile."""
+        line = QFontMetricsF(self._browser.font()).lineSpacing()
+        if self._reading_band_enabled:
+            half = self._reading_band_px(self._browser.viewport().height()) // 2
+        else:
+            half = line / 2
+        return line + half
+
     def _sync_scroll_target(self, pos: float, dur: float, max_val: int,
                             geom=None) -> int:
         """Ziel-Scrollposition: die Lesebalken-Kurve (reading_band_path), so
@@ -5030,7 +5084,7 @@ class LyricsWidget(QWidget):
         # intern#115: "Textsprung timen" verschiebt die Anker zeitlich (nur fuer
         # die Anzeige, gespeichert bleibt die echte Zeit). Im SyncPoint-Modus
         # nicht: Dort prueft und setzt man SyncPoints gegen die echte Zeit.
-        shift = 0.0 if self._sync_mode else float(self._text_jump_offset)
+        shift = self._display_shift(self._text_jump_offset)
         y, self._interp_snapping = reading_band_path.position(
             pos, self._reading_path(geom, dur, shift))
         return max(0, min(int(max_val), int(y - self._read_offset())))
@@ -5043,6 +5097,24 @@ class LyricsWidget(QWidget):
             doc_h = float(self._browser.document().size().height())
             return (pos / dur) * doc_h if dur > 0 else 0.0
         return reading_band_path.position(pos, self._reading_path(geom, dur))[0]
+
+    def _display_shift(self, offset) -> float:
+        """Zeitversatz eines Timing-Parameters fuer die Anzeige (intern#115,
+        intern#298): im SyncPoint-Modus 0, dort zaehlt die echte Zeit."""
+        return 0.0 if self._sync_mode else float(offset)
+
+    def _band_doc_y_at(self, pos: float, dur: float, geom) -> float:
+        """intern#298: Dokument-Y des Lesebalkens: der gesungene Text, um
+        "Lesebalken timen" zeitlich verschoben (negativ = frueher), mit und ohne
+        Anker. Im SyncPoint-Modus unverschoben (dort zaehlt die echte Zeit)."""
+        shift = self._display_shift(self._reading_band_offset)
+        if not shift:
+            return self._sung_doc_y(pos, dur, geom)
+        if not geom or not geom["anchors"]:
+            # Proportional: der Balken steht dort, wo der Text um -shift spaeter
+            # (bzw. frueher) stuende, innerhalb des Songs.
+            return self._sung_doc_y(max(0.0, min(float(dur), pos - shift)), dur, geom)
+        return reading_band_path.position(pos, self._reading_path(geom, dur, shift))[0]
 
     # ---- Refit nach Song-Wechsel ----
 

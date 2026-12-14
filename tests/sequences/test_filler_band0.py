@@ -9,7 +9,7 @@ Entity-IDs aus src/reference_calls.json.
 """
 import pytest
 
-from sequence_filter import filter_query_args
+from caddy.sequences.sequence_filter import filter_query_args
 
 CIRCLE_LEFT = "call_circle_left"            # Basic 1, 10.0001
 LOAD_THE_BOAT = "call_load_the_boat"        # Plus, 39.0007

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 import mapping_io
 from i18n import _t
+from ui_helpers import owned_dialog
 
 _COL_TEXT, _COL_A, _COL_B, _COL_CHOICE, _COL_RESULT = range(5)
 _CHOICES = ("A", "B", "C")
@@ -162,12 +163,12 @@ class MappingConflictDialog(QDialog):
         start = self._custom[row] if self._custom[row] is not None \
             else list(dict.fromkeys(loc + imp))
         unknown = self._unknown_fn(start) if self._unknown_fn else ()
-        dlg = CallFiguresPickerDialog(self._entities, selected=start,
-                                      parent=self, unknown_ids=unknown)
-        dlg.setWindowTitle(_t("seq_map_picker_text", text=ct))
-        if dlg.exec() != QDialog.Accepted:
-            return None
-        return dlg.selected_entity_ids()
+        with owned_dialog(CallFiguresPickerDialog(self._entities, selected=start,
+                                                  parent=self, unknown_ids=unknown)) as dlg:
+            dlg.setWindowTitle(_t("seq_map_picker_text", text=ct))
+            if dlg.exec() != QDialog.Accepted:
+                return None
+            return dlg.selected_entity_ids()
 
     def _set_all(self, choose):
         """Massen-Setzen; selbst gewaehlte Zeilen (C) bleiben unberuehrt.
@@ -229,16 +230,16 @@ def run_mapping_import(parent, db, data):
         from sequences_widget import picker_entities_from_to_calls
         to_calls = db.get_teaching_order_calls()
         entities, eid_to_label, _min_to = picker_entities_from_to_calls(to_calls)
-        dlg = MappingConflictDialog(
-            diff["conflicts"], entities, eid_to_label,
-            suggest_fn=mapping_io.make_pattern_suggester(
-                to_calls, db.get_all_call_text_figures()),
-            unknown_fn=db.unknown_figures, parent=parent)
-        if dlg.exec() != QDialog.Accepted:
-            return None
-        decisions += dlg.decisions()
-        for c in dlg.choices():
-            counts[c] += 1
+        with owned_dialog(MappingConflictDialog(
+                diff["conflicts"], entities, eid_to_label,
+                suggest_fn=mapping_io.make_pattern_suggester(
+                    to_calls, db.get_all_call_text_figures()),
+                unknown_fn=db.unknown_figures, parent=parent)) as dlg:
+            if dlg.exec() != QDialog.Accepted:
+                return None
+            decisions += dlg.decisions()
+            for c in dlg.choices():
+                counts[c] += 1
     written = db.apply_call_text_figures_decisions(decisions) if decisions else 0
     return {
         "new": len(diff["new"]),

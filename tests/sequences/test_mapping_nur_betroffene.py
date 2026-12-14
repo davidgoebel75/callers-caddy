@@ -298,6 +298,9 @@ def test_call_mapping_ok_waehlt_nach_split_done(monkeypatch, split, erwartet):
         def exec(self):
             return main.QDialog.Accepted
 
+        def deleteLater(self):               # intern#304: owned_dialog raeumt ab
+            pass
+
     monkeypatch.setattr(main, "CallMappingDialog", Dialog)
     log = []
     win = SimpleNamespace(

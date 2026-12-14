@@ -16,7 +16,7 @@ from typing import Optional
 
 from caddy.songs import recommendation
 from i18n import _t
-from ui_helpers import mark_toggle
+from ui_helpers import mark_toggle, owned_dialog
 from zoom_wheel import install_ctrl_wheel_zoom
 from PySide6.QtCore import Qt, Signal, QSize, QRect, QPoint, QTimer
 from PySide6.QtGui import (
@@ -1723,16 +1723,16 @@ class EveningPlannerWidget(QWidget):
                 exclude_ids=exclude, days_fallback=days_fb,
                 limit=None, genre_filter=self._active_genre_filter() or None)
 
-        dlg = CandidateDialog(
-            tip_num, slot_type, cands, current_id,
-            rules=self._rules,
-            singer_genres=tip.singer_genres,
-            singer_label=tip.singer_label,
-            parent=self,
-        )
-        if not dlg.exec():
-            return
-        chosen = dlg.get_selected()
+        with owned_dialog(CandidateDialog(
+                tip_num, slot_type, cands, current_id,
+                rules=self._rules,
+                singer_genres=tip.singer_genres,
+                singer_label=tip.singer_label,
+                parent=self,
+            )) as dlg:
+            if not dlg.exec():
+                return
+            chosen = dlg.get_selected()
         if not chosen:
             return
 
@@ -1768,19 +1768,19 @@ class EveningPlannerWidget(QWidget):
         self._refresh_views()
 
     def _show_rules(self):
-        dlg = PlannerRulesDialog(self._rules, parent=self)
-        if dlg.exec():
-            self._rules = dlg.get_rules()
-            self._rebuild_suggestions()
-            self._refresh_views()
+        with owned_dialog(PlannerRulesDialog(self._rules, parent=self)) as dlg:
+            if dlg.exec():
+                self._rules = dlg.get_rules()
+                self._rebuild_suggestions()
+                self._refresh_views()
 
     def _add_pause(self):
-        dlg = PauseDialog(len(self._tips), parent=self)
-        if dlg.exec():
-            after, dur = dlg.get_values()
-            self._pauses = [p for p in self._pauses if p.after_tip != after]
-            self._pauses.append(PauseBlock(after_tip=after, duration_min=dur))
-            self._rebuild_plan()
+        with owned_dialog(PauseDialog(len(self._tips), parent=self)) as dlg:
+            if dlg.exec():
+                after, dur = dlg.get_values()
+                self._pauses = [p for p in self._pauses if p.after_tip != after]
+                self._pauses.append(PauseBlock(after_tip=after, duration_min=dur))
+                self._rebuild_plan()
 
     def _reset_curve(self):
         """Setzt alle manuellen ERR-Korrekturen zurück."""
@@ -1841,16 +1841,16 @@ class EveningPlannerWidget(QWidget):
             except Exception:
                 self._genres_available = []
 
-        dlg = GenreFilterDialog(
-            self._genres_available, self._genre_filter, parent=self)
-        if dlg.exec():
-            self._genre_filter = dlg.get_selected()
-            # Genres gewählt → Toggle automatisch aktivieren
-            if self._genre_filter:
-                self._chk_genre_active.setChecked(True)
-            self._update_genre_btn()
-            self._rebuild_suggestions()
-            self._refresh_views()
+        with owned_dialog(GenreFilterDialog(
+                self._genres_available, self._genre_filter, parent=self)) as dlg:
+            if dlg.exec():
+                self._genre_filter = dlg.get_selected()
+                # Genres gewählt → Toggle automatisch aktivieren
+                if self._genre_filter:
+                    self._chk_genre_active.setChecked(True)
+                self._update_genre_btn()
+                self._rebuild_suggestions()
+                self._refresh_views()
 
     # ── Export ─────────────────────────────────────────────────────────────────
 
@@ -1860,30 +1860,31 @@ class EveningPlannerWidget(QWidget):
         Wenn confirmed == 0, wird nur 'Alle / Abbrechen' angeboten."""
         msg = QMessageBox(self)
         msg.setWindowTitle(_t("ep_export_title"))
-        if confirmed == 0:
-            msg.setText(_t("ep_export_none_confirmed_ask").format(n=unconfirmed))
-            btn_all    = msg.addButton(_t("ep_export_btn_all"),
-                                       QMessageBox.ButtonRole.AcceptRole)
-            msg.addButton(_t("ep_export_btn_cancel"),
-                          QMessageBox.ButtonRole.RejectRole)
-            msg.exec()
-            return "all" if msg.clickedButton() is btn_all else None
-        else:
-            msg.setText(_t("ep_export_partial_ask").format(
-                confirmed=confirmed, unconfirmed=unconfirmed))
-            btn_all  = msg.addButton(_t("ep_export_btn_all"),
-                                     QMessageBox.ButtonRole.AcceptRole)
-            btn_conf = msg.addButton(_t("ep_export_btn_confirmed_only"),
-                                     QMessageBox.ButtonRole.AcceptRole)
-            msg.addButton(_t("ep_export_btn_cancel"),
-                          QMessageBox.ButtonRole.RejectRole)
-            msg.exec()
-            clicked = msg.clickedButton()
-            if clicked is btn_all:
-                return "all"
-            elif clicked is btn_conf:
-                return "confirmed"
-            return None
+        with owned_dialog(msg):
+            if confirmed == 0:
+                msg.setText(_t("ep_export_none_confirmed_ask").format(n=unconfirmed))
+                btn_all    = msg.addButton(_t("ep_export_btn_all"),
+                                           QMessageBox.ButtonRole.AcceptRole)
+                msg.addButton(_t("ep_export_btn_cancel"),
+                              QMessageBox.ButtonRole.RejectRole)
+                msg.exec()
+                return "all" if msg.clickedButton() is btn_all else None
+            else:
+                msg.setText(_t("ep_export_partial_ask").format(
+                    confirmed=confirmed, unconfirmed=unconfirmed))
+                btn_all  = msg.addButton(_t("ep_export_btn_all"),
+                                         QMessageBox.ButtonRole.AcceptRole)
+                btn_conf = msg.addButton(_t("ep_export_btn_confirmed_only"),
+                                         QMessageBox.ButtonRole.AcceptRole)
+                msg.addButton(_t("ep_export_btn_cancel"),
+                              QMessageBox.ButtonRole.RejectRole)
+                msg.exec()
+                clicked = msg.clickedButton()
+                if clicked is btn_all:
+                    return "all"
+                elif clicked is btn_conf:
+                    return "confirmed"
+                return None
 
     def _transfer_to_playlist(self):
         """Button 'Übernehmen zur Playliste': Songs in Tip-Reihenfolge

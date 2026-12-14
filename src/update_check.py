@@ -47,6 +47,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QCheckBox, QMessageBox
 
 from i18n import _t
+from ui_helpers import owned_dialog
 from caddy.settings import ini_keys
 
 # Stabile Adresse — Redirect auf den jeweils aktuellen Download-Ordner.
@@ -351,8 +352,9 @@ class UpdateChecker(QObject):
             _t("update_download_now"), QMessageBox.AcceptRole)
         box.addButton(_t("update_later"), QMessageBox.RejectRole)
         box.setDefaultButton(download_btn)
-        box.exec()
-        if snooze_cb.isChecked():
-            self._set_snooze(latest_version)
-        if box.clickedButton() is download_btn:
-            QDesktopServices.openUrl(QUrl(download_url))
+        with owned_dialog(box):
+            box.exec()
+            if snooze_cb.isChecked():
+                self._set_snooze(latest_version)
+            if box.clickedButton() is download_btn:
+                QDesktopServices.openUrl(QUrl(download_url))

@@ -25,6 +25,7 @@ class _Stub:
         self._dyn_part_starts = [0.0, 30.0, 60.0, 90.0]
         self._dynamic_swap_offset = 0
         self._text_jump_offset = 0
+        self._reading_band_offset = 0
 
 
 def test_ohne_offset_wechselt_der_teil_am_syncpoint():
@@ -123,3 +124,14 @@ def test_textsprung_offset_wirkt_nicht_im_syncpoint_modus(widget):
     widget._text_jump_offset = -4
     widget._sync_mode = True
     assert _ziel(widget, 60.0) == am_syncpoint
+
+
+def test_lesebalken_timen_wird_gelesen_und_begrenzt(tmp_path):
+    """intern#298: "Lesebalken timen" wie die anderen Timing-Werte, Vorgabe 0."""
+    ini = QSettings(str(tmp_path / "t.ini"), QSettings.IniFormat)
+    s = _Stub(ini)
+    s.reload_timing_settings()
+    assert s._reading_band_offset == 0
+    ini.setValue("lyrics/reading_band_offset", "-25")
+    s.reload_timing_settings()
+    assert s._reading_band_offset == -10

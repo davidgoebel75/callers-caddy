@@ -18,6 +18,12 @@ Veranstaltungsort. Bestimmt Historie, Empfehlungen, Notizen und Tanzprogramm-Wah
 _EN_: Location
 _Avoid_: Club, Verein, Kontext
 
+**Lokations-Gruppe**:
+Lokationen, die ihre Historie teilen, etwa Mainstream und Class desselben Clubs.
+Im Player steht dann je Lokation ein Button zum Umschalten.
+_EN_: Location Group
+_Avoid_: Club, Club-Verbund, Verbund
+
 **Special**:
 Einzelveranstaltung mit eigenem Termin, im Gegensatz zum regelmaessigen Clubabend.
 
@@ -130,6 +136,7 @@ _Avoid_: Lese-Zone, Viewport-Anteil
 **Lesebalken**:
 Farbig hinterlegter Bereich im Lyric-Fenster ueber dem Text, der gerade zu singen
 ist. Folgt dem gesungenen Text, auch wenn "Textsprung timen" frueher scrollt.
+"Lesebalken timen" verschiebt ihn zeitlich, z. B. auf die Leseposition.
 _EN_: Reading Band
 _Avoid_: Band, Leseband
 
@@ -322,16 +329,41 @@ zu werden. Eine Sequenz liegt darunter, wenn jede Figur jeder ihrer Zuordnungen 
 _Synonym_: Figuren-Grenze
 _Avoid_: Grenze (allein), Programm-Grenze (ist etwas anderes)
 
+**Höchste Figur**:
+Die Figur einer Sequenz mit der höchsten Teaching-Order. An ihr entscheidet sich,
+ob die Sequenz unter dem Limit liegt; ihr Programm ist das Programm der Sequenz.
+_EN_: Highest Figure
+_Avoid_: Level (allein)
+
 **Nur-Filter**:
 Zeigt nur Sequenzen, die das oberste gewaehlte Programm wirklich brauchen, also mit
 den tieferen Programmen der Tanzprogramm-Wahl allein nicht tanzbar sind. Ohne
 Tanzprogramm-Wahl gilt das Programm des Limits.
 _EN_: Only Filter
 
+**Enthält-Filter**:
+Zeigt nur Sequenzen, die gewählte Figuren enthalten. Bei mehreren Figuren reicht
+wahlweise eine davon, oder alle müssen vorkommen.
+_EN_: Contains Filter
+_Avoid_: Call-Filter
+
+**Freitext-Filter**:
+Zeigt nur Sequenzen, in deren Call-Texten ein getippter Text vorkommt. Sucht im
+Wortlaut, nicht nach Figuren, und trifft so auch Zeilen ohne Zuordnung.
+_EN_: Free Text Filter
+_Avoid_: Volltextsuche
+
+**Filterspalte**:
+Spalte links im Sequenzen-Fenster mit allen Filtern der Sequenzliste. Lässt sich
+zu einer schmalen Leiste einklappen; bei schmalem Fenster liegt sie über der Liste.
+_EN_: Filter Column
+_Avoid_: Seitenleiste, Filterleiste
+
 **Ausgeblendete Sequenz**:
 Sequenz, die nur wegen fehlender Zuordnungen ihrer Call-Texte nicht in der Liste
 erscheint, typischerweise frisch importiert. "Auch ausgeblendete Sequenzen anzeigen"
-holt sie zurueck, ohne Typ, Schwierigkeit oder Tags anzutasten.
+holt sie zurueck, ohne Typ, Schwierigkeit oder Tags anzutasten. Eine Einstellung
+zeigt sie beim Start oder immer mit an.
 _EN_: Hidden Sequence
 _Avoid_: Neueste Sequenz, versteckte Sequenz
 

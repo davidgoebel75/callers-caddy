@@ -27,6 +27,7 @@ import perf
 from perf import perf_log, perf_split
 from song_db import CHECK_START_GENRE_NAME, CHECK_BEATSNAP_GENRE_NAME
 from i18n import _t
+from ui_helpers import owned_dialog
 from lyrics_widget import lyric_plain_text, lyric_section_lines
 import zip_import
 from caddy.lyrics.sync_keys import SINGING_BODY_BEATS, like_pattern, make_key
@@ -2906,10 +2907,10 @@ class PotentialWidget(QWidget):
             QMessageBox.information(self, _t('krabbel_btn_search'),
                                     _t('krabbel_no_songs'))
             return
-        opt = _KrabbelkisteOptionsDialog(self)
-        if opt.exec() != QDialog.Accepted:
-            return
-        recursive = opt.recursive()
+        with owned_dialog(_KrabbelkisteOptionsDialog(self)) as opt:
+            if opt.exec() != QDialog.Accepted:
+                return
+            recursive = opt.recursive()
         start_dir = self.paths.lyrics_dir or os.path.expanduser("~")
         folder = QFileDialog.getExistingDirectory(
             self, _t('krabbel_choose_folder'), start_dir)
@@ -2960,10 +2961,10 @@ class PotentialWidget(QWidget):
             QMessageBox.information(self, _t('krabbel_btn_search'),
                                     _t('krabbel_no_matches'))
             return
-        dlg = _KrabbelkisteResultDialog(results, self)
-        if dlg.exec() != QDialog.Accepted:
-            return
-        chosen = dlg.selected()
+        with owned_dialog(_KrabbelkisteResultDialog(results, self)) as dlg:
+            if dlg.exec() != QDialog.Accepted:
+                return
+            chosen = dlg.selected()
         if chosen:
             self._krabbel_apply(chosen)
 
@@ -3937,11 +3938,11 @@ class PotentialWidget(QWidget):
             QMessageBox.information(self, _t('pot_lyrics_fill'),
                                     _t('ceder_no_hits'))
             return
-        dlg = _CederCandidateDialog(cands, info, song.title,
-                                    getattr(song, "label", ""), self)
-        if dlg.exec() != QDialog.Accepted:
-            return
-        cand = dlg.selected()
+        with owned_dialog(_CederCandidateDialog(cands, info, song.title,
+                                                getattr(song, "label", ""), self)) as dlg:
+            if dlg.exec() != QDialog.Accepted:
+                return
+            cand = dlg.selected()
         if cand is None:
             return
         self._show_progress(_t('ceder_downloading'),
@@ -4142,10 +4143,10 @@ class PotentialWidget(QWidget):
     # ---- Metadaten-Tab Handlers (BL-114) ----
 
     def _on_meta_export(self):
-        dlg = _MetaFieldSelectDialog(self)
-        if dlg.exec() != QDialog.Accepted:
-            return
-        selected = dlg.selected()
+        with owned_dialog(_MetaFieldSelectDialog(self)) as dlg:
+            if dlg.exec() != QDialog.Accepted:
+                return
+            selected = dlg.selected()
         if not selected:
             return
 
@@ -4270,7 +4271,8 @@ class PotentialWidget(QWidget):
         btn_row.addStretch()
         btn_row.addWidget(btn_close)
         layout.addLayout(btn_row)
-        dlg.exec()
+        with owned_dialog(dlg):
+            dlg.exec()
 
     def _on_meta_import(self):
         filepath, _ = QFileDialog.getOpenFileName(
@@ -4343,11 +4345,11 @@ class PotentialWidget(QWidget):
 
         notice = (_t('pot_meta_import_no_titles', count=titles_missing)
                   if titles_missing else '')
-        prev_dlg = _MetaImportPreviewDialog(preview_rows, self, notice=notice)
-        if prev_dlg.exec() != QDialog.Accepted:
-            return
+        with owned_dialog(_MetaImportPreviewDialog(preview_rows, self, notice=notice)) as prev_dlg:
+            if prev_dlg.exec() != QDialog.Accepted:
+                return
 
-        confirmed = prev_dlg.confirmed()
+            confirmed = prev_dlg.confirmed()
         field_label_to_key = {lbl: k for k, lbl, _ in _META_EXPORT_FIELDS}
         stats = {}
         skipped = {}
@@ -4398,10 +4400,10 @@ class PotentialWidget(QWidget):
 
     def _on_meta_csv(self):
         # 1. Feld-Auswahl
-        dlg_fields = _MetaFieldSelectDialog(self)
-        if dlg_fields.exec() != QDialog.Accepted:
-            return
-        selected = dlg_fields.selected()
+        with owned_dialog(_MetaFieldSelectDialog(self)) as dlg_fields:
+            if dlg_fields.exec() != QDialog.Accepted:
+                return
+            selected = dlg_fields.selected()
         if not selected:
             return
 
@@ -4410,17 +4412,17 @@ class PotentialWidget(QWidget):
         catalog = song_catalog.get_catalog(app_dir)
         use_other = catalog is None
         if catalog is not None:
-            box = QMessageBox(self)
-            box.setWindowTitle(_t('pot_meta_csv_title'))
-            box.setText(_t('pot_meta_csv_source_text', count=len(catalog)))
-            btn_cat = box.addButton(_t('pot_meta_csv_use_catalog'), QMessageBox.AcceptRole)
-            btn_other = box.addButton(_t('pot_meta_csv_other_file'), QMessageBox.ActionRole)
-            box.addButton(QMessageBox.Cancel)
-            box.setDefaultButton(btn_cat)
-            box.exec()
-            if box.clickedButton() not in (btn_cat, btn_other):
-                return
-            use_other = box.clickedButton() is btn_other
+            with owned_dialog(QMessageBox(self)) as box:
+                box.setWindowTitle(_t('pot_meta_csv_title'))
+                box.setText(_t('pot_meta_csv_source_text', count=len(catalog)))
+                btn_cat = box.addButton(_t('pot_meta_csv_use_catalog'), QMessageBox.AcceptRole)
+                btn_other = box.addButton(_t('pot_meta_csv_other_file'), QMessageBox.ActionRole)
+                box.addButton(QMessageBox.Cancel)
+                box.setDefaultButton(btn_cat)
+                box.exec()
+                if box.clickedButton() not in (btn_cat, btn_other):
+                    return
+                use_other = box.clickedButton() is btn_other
         if use_other:
             med_dir = os.path.join(app_dir, song_catalog.CATALOG_DIR) if app_dir else ""
             default_dir = med_dir if os.path.isdir(med_dir) else ""
@@ -4535,12 +4537,12 @@ class PotentialWidget(QWidget):
             return
 
         # 6. Preview-Dialog
-        dlg = _CsvMatchDialog(match_rows, selected, self.db, self)
-        if dlg.exec() != QDialog.Accepted:
-            return
+        with owned_dialog(_CsvMatchDialog(match_rows, selected, self.db, self)) as dlg:
+            if dlg.exec() != QDialog.Accepted:
+                return
 
-        # 7. Änderungen übernehmen
-        changes = dlg.confirmed_changes()
+            # 7. Änderungen übernehmen
+            changes = dlg.confirmed_changes()
         all_genres = {name.lower(): name for _, name in self.db.get_all_genres()}
         stats = {}
         songs_changed = set()
@@ -4668,13 +4670,13 @@ class PotentialWidget(QWidget):
             QMessageBox.information(self, _t('pot_beautify_title'),
                                     _t('pot_beautify_nothing'))
             return
-        dlg = _BeautifyDialog(specs, self,
-                              loop_preset_names=self._loop_preset_names())
-        if dlg.exec() != QDialog.Accepted:
-            return
-        name = dlg.loop_preset_name()
-        self._bf_loop_preset = self._load_loop_preset(name) if name else None
-        keys = dlg.selected_keys()
+        with owned_dialog(_BeautifyDialog(specs, self,
+                                          loop_preset_names=self._loop_preset_names())) as dlg:
+            if dlg.exec() != QDialog.Accepted:
+                return
+            name = dlg.loop_preset_name()
+            self._bf_loop_preset = self._load_loop_preset(name) if name else None
+            keys = dlg.selected_keys()
         selected = [s for s in specs if s['key'] in keys and s['count'] > 0]
         if not selected:
             return
