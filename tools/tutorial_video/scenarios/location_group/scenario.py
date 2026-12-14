@@ -1,13 +1,14 @@
 """Tutorial location_group: Lokations-Gruppe im Player (intern#309, PR #238).
 
 Ablauf: Zeile mit je einem Button pro Lokation zeigen, Song laden (ohne
-Play) und Mainstream-Tempo zeigen, per Klick auf "BASIC1" in die Class wechseln (BPM
-und Sequenzliste ziehen nach), per "MS" zurueck, auf den aktiven Button
-zeigen (oeffnet den Programm-Picker, wird nicht geklickt), geteilte Historie.
+Play) und Mainstream-Tempo zeigen, per Klick auf "PL2026" nach Plus wechseln
+(BPM und Sequenzliste ziehen nach), per "MS2026" zurueck, auf den aktiven
+Button zeigen (oeffnet den Programm-Picker, wird nicht geklickt), geteilte
+Historie.
 
 Braucht im Demo-Ordner (Drehbuch tutorial-videos/location_group/drehbuch.md):
-- "Club X Mainstream": Programm MS, tempo_mode bpm, Ziel-BPM 128
-- "Club X Class": Programm BASIC1, Ziel-BPM 122, shared_history_with =
+- "Club X Mainstream": Programm MS2026, tempo_mode bpm, Ziel-BPM 128
+- "Club X Plus": Programm PL2026, Ziel-BPM 126, shared_history_with =
   id von "Club X Mainstream"
 - Song "Electro Blues" (YRR 049) in music/. Keine Musik: der Song wird nur
   geladen, nicht abgespielt (David, 14.12.).
@@ -27,8 +28,8 @@ SONG_QUERY = "YRR 049"                  # Electro Blues, mit Loop-Marken
 GROUP_ROW = "player._group_row"
 BPM = "player.label_bpm"
 GROUP_BTN = "location_group_btn"         # zur Laufzeit registriert
-CLASS_LABEL = "BASIC1"
-MS_LABEL = "MS"
+PLUS_LABEL = "PL2026"
+MS_LABEL = "MS2026"
 
 
 def SETUP(a):
@@ -41,8 +42,8 @@ def SETUP(a):
     win.dock_sequences.show()
     win.dock_sequences.raise_()
     # Im Demo-Ordner steht noch ein Typ-Filter aus dem sequence_filter-Dreh.
-    # "Nur hoechstes Programm" an: dann wird die Liste beim Wechsel auf BASIC1
-    # sichtbar kuerzer (Schritt 6b).
+    # "Nur hoechstes Programm" an: beim Wechsel auf PL2026 erscheinen dann
+    # andere Sequenzen (Schritt 7).
     seqs = win.sequences_widget
     seqs.reset_filters()
     seqs._check_only_program.setChecked(True)
@@ -71,17 +72,14 @@ def _click_group(a, next_label):
 
 
 def _load(a):
-    """Song anklicken (laedt ihn, ohne Play: keine Musik im Video), dann
-    Rahmen auf BPM."""
-    from PySide6.QtCore import QTimer
+    """Song anklicken (laedt ihn, ohne Play: keine Musik im Video). Laeuft am
+    Ende von Schritt 3, damit die BPM-Anzeige in Schritt 4 schon steht."""
     a.click(SONGS, 0)
-    QTimer.singleShot(1500, lambda: a.point(BPM))
-    QTimer.singleShot(1700, lambda: _group_button(a, CLASS_LABEL))
 
 
 STEPS = [
     dict(say={
-        "en": "Many clubs run a class during their mainstream club night, and "
+        "en": "Many clubs dance Mainstream and Plus on the same club night, and "
               "specials often offer several dance programs at the same time. "
               "Callers Caddy now switches between them with one click.",
     },
@@ -97,29 +95,30 @@ STEPS = [
               "dance program.",
     },
          point=GROUP_ROW,
-         zoom="player"),
+         zoom="player",
+         do=_load,
+         hold=2),
     dict(say={
         "en": "Right now we are in the mainstream part, with the mainstream "
               "tempo.",
     },
-         point=(SONGS, 0),
-         zoom=None,
-         do=_load,
-         hold=3),
+         point=BPM,
+         zoom="player",
+         do=lambda a: _group_button(a, PLUS_LABEL)),
     dict(say={
-        "en": "Time for the class tip. One click on Basic 1 switches the "
+        "en": "Time for a Plus tip. One click on Plus switches the "
               "location, with its tempo, dance programs and planning.",
     },
-         point=GROUP_BTN,                # BASIC1, registriert in _load
+         point=GROUP_BTN,                # PL2026, registriert in Schritt 4
          zoom="player",
-         do=lambda a: _click_group(a, CLASS_LABEL),
+         do=lambda a: _click_group(a, PLUS_LABEL),
          hold=2.5),
     dict(say={
         "en": "The BPM display follows right away.",
     },
          point=BPM),
     dict(say={
-        "en": "And the sequence list now only offers sequences for the class.",
+        "en": "And the sequence list now offers Plus sequences.",
     },
          point="sequences",
          zoom="sequences",
@@ -147,5 +146,6 @@ STEPS = [
     dict(say={
         "en": "That's it: one club night, several programs, one click.",
     },
-         zoom=None),
+         zoom=None,
+         hold=2),                        # Standbild, sonst reisst das Ende ab
 ]
