@@ -38,6 +38,13 @@ def SETUP(a):
         l for l in win.db.get_all_locations() if l.name == MAINSTREAM))
     win.song_list._filter_bar.edit_search.setText(SONG_QUERY)
     win.dock_sequences.show()
+    win.dock_sequences.raise_()
+    # Im Demo-Ordner steht noch ein Typ-Filter aus dem sequence_filter-Dreh.
+    # "Nur hoechstes Programm" an: dann wird die Liste beim Wechsel auf BASIC1
+    # sichtbar kuerzer (Schritt 6b).
+    seqs = win.sequences_widget
+    seqs.reset_filters()
+    seqs._check_only_program.setChecked(True)
 
 
 def _group_button(a, label):
