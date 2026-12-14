@@ -1,7 +1,7 @@
 """Tutorial location_group: Lokations-Gruppe im Player (intern#309, PR #238).
 
-Ablauf: Zeile mit je einem Button pro Lokation zeigen, Song im
-Mainstream-Tempo starten, per Klick auf "BASIC1" in die Class wechseln (BPM
+Ablauf: Zeile mit je einem Button pro Lokation zeigen, Song laden (ohne
+Play) und Mainstream-Tempo zeigen, per Klick auf "BASIC1" in die Class wechseln (BPM
 und Sequenzliste ziehen nach), per "MS" zurueck, auf den aktiven Button
 zeigen (oeffnet den Programm-Picker, wird nicht geklickt), geteilte Historie.
 
@@ -9,7 +9,8 @@ Braucht im Demo-Ordner (Drehbuch tutorial-videos/location_group/drehbuch.md):
 - "Club X Mainstream": Programm MS, tempo_mode bpm, Ziel-BPM 128
 - "Club X Class": Programm BASIC1, Ziel-BPM 122, shared_history_with =
   id von "Club X Mainstream"
-- Song "Electro Blues" (YRR 049) in music/. Musik an.
+- Song "Electro Blues" (YRR 049) in music/. Keine Musik: der Song wird nur
+  geladen, nicht abgespielt (David, 14.12.).
 
 Benutzt private Namen aus src/player_widget.py: PlayerWidget._group_row,
 _group_buttons (nach jedem Wechsel neu gebaut, Reihenfolge nach
@@ -69,14 +70,13 @@ def _click_group(a, next_label):
     QTimer.singleShot(1000, lambda: _group_button(a, next_label))
 
 
-def _load_and_play(a):
-    """Song anklicken (laedt ihn), dann Play, dann Rahmen auf BPM."""
+def _load(a):
+    """Song anklicken (laedt ihn, ohne Play: keine Musik im Video), dann
+    Rahmen auf BPM."""
     from PySide6.QtCore import QTimer
     a.click(SONGS, 0)
-    QTimer.singleShot(1500, lambda: a.point("player.btn_play"))
-    QTimer.singleShot(2800, lambda: a.click("player.btn_play"))
-    QTimer.singleShot(3600, lambda: a.point(BPM))
-    QTimer.singleShot(3800, lambda: _group_button(a, CLASS_LABEL))
+    QTimer.singleShot(1500, lambda: a.point(BPM))
+    QTimer.singleShot(1700, lambda: _group_button(a, CLASS_LABEL))
 
 
 STEPS = [
@@ -99,18 +99,18 @@ STEPS = [
          point=GROUP_ROW,
          zoom="player"),
     dict(say={
-        "en": "Right now we are in the mainstream part. The song plays at the "
-              "mainstream tempo.",
+        "en": "Right now we are in the mainstream part, with the mainstream "
+              "tempo.",
     },
          point=(SONGS, 0),
          zoom=None,
-         do=_load_and_play,
-         hold=5),
+         do=_load,
+         hold=3),
     dict(say={
         "en": "Time for the class tip. One click on Basic 1 switches the "
               "location, with its tempo, dance programs and planning.",
     },
-         point=GROUP_BTN,                # BASIC1, registriert in _load_and_play
+         point=GROUP_BTN,                # BASIC1, registriert in _load
          zoom="player",
          do=lambda a: _click_group(a, CLASS_LABEL),
          hold=2.5),
@@ -147,7 +147,5 @@ STEPS = [
     dict(say={
         "en": "That's it: one club night, several programs, one click.",
     },
-         zoom=None,
-         do=lambda a: a.click("player.btn_fade"),
-         hold=5),
+         zoom=None),
 ]
