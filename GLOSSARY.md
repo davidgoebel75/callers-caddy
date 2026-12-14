@@ -18,6 +18,12 @@ Veranstaltungsort. Bestimmt Historie, Empfehlungen, Notizen und Tanzprogramm-Wah
 _EN_: Location
 _Avoid_: Club, Verein, Kontext
 
+**Lokations-Gruppe**:
+Lokationen, die ihre Historie teilen, etwa Mainstream und Class desselben Clubs.
+Im Player steht dann je Lokation ein Button zum Umschalten.
+_EN_: Location Group
+_Avoid_: Club, Club-Verbund, Verbund
+
 **Special**:
 Einzelveranstaltung mit eigenem Termin, im Gegensatz zum regelmaessigen Clubabend.
 

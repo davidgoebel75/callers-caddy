@@ -295,7 +295,9 @@ def create_source_zip(version: str) -> Path:
     # Crash-Reports enthalten volle Dateipfade und damit den Windows-
     # Benutzernamen, Perf-Logs zusaetzlich Rechnernamen. Beides hat in einem
     # weitergegebenen Archiv nichts zu suchen.
+    # Werkzeug-Caches (pytest, mypy, ruff) entstehen beim lokalen Testen.
     EXCLUDE_DIRS = {".git", "__pycache__", "build", "dist", "output", ".venv",
+                    ".pytest_cache", ".mypy_cache", ".ruff_cache",
                     "_fallback", "tools", "docs",
                     "logs", "crash", "crashes", "perf_logs"}
     EXCLUDE_EXTS = {".pyc", ".pyo", ".exe", ".dll", ".so", ".pyd", ".bak",
