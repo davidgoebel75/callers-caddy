@@ -42,11 +42,12 @@ def SETUP(a):
     win.dock_sequences.show()
     win.dock_sequences.raise_()
     # Im Demo-Ordner steht noch ein Typ-Filter aus dem sequence_filter-Dreh.
-    # "Nur hoechstes Programm" an: beim Wechsel auf PL2026 erscheinen dann
-    # andere Sequenzen (Schritt 7).
+    # "Nur hoechstes Programm" AUS: sonst zeigt PL2026 nur die Sequenzen mit
+    # neuen 2026-Calls (4 Stueck). Ohne den Haken: MS2026 rund 2800, PL2026
+    # rund 5300 Sequenzen, der Wechsel ist im Zaehler gut sichtbar (Schritt 7).
     seqs = win.sequences_widget
     seqs.reset_filters()
-    seqs._check_only_program.setChecked(True)
+    seqs._check_only_program.setChecked(False)
 
 
 def _group_button(a, label):

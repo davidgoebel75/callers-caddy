@@ -1059,6 +1059,16 @@ def stage(name, app_dir, lang, probe=False):
         QApplication.processEvents()
         win.raise_()
         win.activateWindow()
+        if sys.platform == "win32" and not probe:
+            # Windows laesst ein Hintergrundprogramm nicht in den Vordergrund,
+            # solange der Nutzer gerade ein anderes Fenster bedient: dann nimmt
+            # gdigrab z. B. den Browser auf (location_group, 14.12.2026).
+            # Fenster fuer den Dreh ueber alle anderen legen, ohne Fokusklau.
+            import ctypes
+            HWND_TOPMOST, SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = -1, 0x1, 0x2, 0x10
+            ctypes.windll.user32.SetWindowPos(
+                ctypes.c_void_p(int(win.winId())), ctypes.c_void_p(HWND_TOPMOST),
+                0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
         QApplication.processEvents()
         frame = win.frameGeometry()
         if not avail.contains(frame):
