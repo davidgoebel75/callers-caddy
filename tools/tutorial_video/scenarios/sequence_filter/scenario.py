@@ -5,7 +5,7 @@ wieder aufklappen, bei Enthaelt zwei Figuren eintippen, "eine davon" gegen
 "alle", eine Figur per x entfernen, den Filter per "-> Filter" als Notiz
 ablegen.
 
-Braucht: Sequenzen mit Swing Thru und mit Relay the Deucey (2_Test: etwa
+Braucht: Sequenzen mit Swing Thru und mit Recycle (2_Test: etwa
 3050 mit einer davon, 30 mit beiden) und eine gesetzte Lokation (sonst
 fragt "-> Filter" erst danach). Keine Musik.
 
@@ -24,6 +24,7 @@ SKIN = "win11"
 # Mainstream-Figur Swing Thru faende kaum etwas.
 SETTINGS = {"sequences/only_program_default": False}
 
+LOCATION = "Square Breakers"           # im Demo-Ordner, ohne eigenes Programm
 PANEL = "sequences._filter_panel"
 RAIL = "sequences._filter_rail"
 TITLE = "sequences._label_filter_title"
@@ -35,7 +36,7 @@ CHIP_X = "seq_contains_x"               # x der zu entfernenden Figur, zur Laufz
 RADIO_ALL = "sequences._radio_all"
 TO_NOTES = "sequences._btn_filter_to_notes"
 FIG_1 = ("swing", "Swing Thru")
-FIG_2 = ("relay", "Relay the Deucey")
+FIG_2 = ("recy", "Recycle")       # Mainstream, wie Swing Thru
 TYPE_STEP_MS = 120                      # wie Stage.type_text
 
 
@@ -43,6 +44,11 @@ def SETUP(a):
     win = a.win
     seqs = win.sequences_widget
     win.tutorial_engine.register_widget(CONTAINS_EDIT, seqs._combo_contains.lineEdit())
+    # "-> Filter" legt eine Notiz nur mit gesetzter Lokation an. Eine Lokation
+    # ohne eigenes Programm laesst die Tanzprogramm-Wahl der Sitzung stehen.
+    if win.session.location is None:
+        win.session.set_location(next(
+            l for l in win.db.get_all_locations() if l.name == LOCATION))
     seqs.reset_filters()
     seqs.set_filter_panel_open(True)
     win.dock_sequences.show()
@@ -56,6 +62,10 @@ def _add_figure(a, typed, name):
     """Teil des Namens tippen, dann im Vorschlag die Figur anklicken."""
     from PySide6.QtCore import Qt
     combo = a.win.sequences_widget._combo_contains
+    # Nach dem Klick im Vorschlag bleibt der Name im Feld stehen (App-Verhalten,
+    # von David am 14.12.2026 so akzeptiert): vor der naechsten Figur leeren.
+    if combo.lineEdit().text():
+        combo.lineEdit().clear()
     a.type_text(CONTAINS_EDIT, typed)
     popup = combo.completer().popup()
 
