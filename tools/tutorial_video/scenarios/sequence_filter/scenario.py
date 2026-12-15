@@ -1,9 +1,11 @@
 """Tutorial sequence_filter: die Filterspalte im Sequenzen-Fenster (intern#186).
 
-Ablauf: Filterspalte zeigen, Kopf mit Anzahl, einklappen zur Leiste,
-wieder aufklappen, bei Enthaelt zwei Figuren eintippen, "eine davon" gegen
-"alle", eine Figur per x entfernen, den Filter per "-> Filter" als Notiz
-ablegen.
+Ablauf: Filterspalte zeigen, bei Enthaelt die erste Figur eintippen, Kopf
+mit Anzahl, einklappen zur Leiste, wieder aufklappen, zweite Figur, "eine
+davon" gegen "alle", eine Figur per x entfernen, den Filter per "-> Filter"
+als Notiz ablegen. Kopf und Leiste kommen erst nach der ersten Figur: SETUP
+leert alle Filter, ohne aktiven Filter zeigen sie keine Zahl und kein
+"Reset all" (Review Thomas zu #247).
 
 Braucht: Sequenzen mit Swing Thru und mit Recycle (2_Test: etwa
 3050 mit einer davon, 30 mit beiden) und eine gesetzte Lokation (sonst
@@ -139,14 +141,23 @@ STEPS = [
          point=PANEL,
          zoom="sequences"),
     dict(say={
-        "en": "The heading shows how many filters are active. Reset all clears "
-              "them in one go.",
+        "en": "New in Contains: you can add several figures. Just start typing, "
+              "and the field suggests every figure that matches.",
+    },
+         point=CONTAINS,
+         zoom=PANEL,
+         do=lambda a: _add_figure(a, *FIG_1),
+         hold=5),
+    dict(say={
+        "en": "Now a filter is active, and the heading shows how many. Reset "
+              "all clears them in one go.",
     },
          point=TITLE),
     dict(say={
         "en": "Need more room for the list? Collapse the column with the arrow.",
     },
          point=COLLAPSE,
+         zoom="sequences",
          do=lambda a: a.click(COLLAPSE),
          hold=1.5),
     dict(say={
@@ -158,17 +169,10 @@ STEPS = [
          do=lambda a: a.click(EXPAND),
          hold=1.5),
     dict(say={
-        "en": "New in Contains: you can add several figures. Just start typing, "
-              "and the field suggests every figure that matches.",
-    },
-         point=CONTAINS,
-         zoom=PANEL,
-         do=lambda a: _add_figure(a, *FIG_1),
-         hold=5),
-    dict(say={
         "en": "Each figure gets its own line. Let's add a second one.",
     },
          point=CONTAINS,
+         zoom=PANEL,
          do=lambda a: _add_figure(a, *FIG_2),
          hold=5),
     dict(say={
