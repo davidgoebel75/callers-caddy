@@ -13,7 +13,7 @@ import re
 import sqlite3
 
 import song_match
-from migration.sqview_reader import SqViewReader
+from migration.sqview_reader import SqViewReader, parse_sqview_name
 
 # Vorsatz vor dem eigentlichen Namen, den SqView-Nutzer gern ergaenzen oder
 # beim Umbenennen wieder entfernen: "N , ", Tracknummer "07 - " / "1 ".
@@ -36,7 +36,7 @@ def file_stem(filename: str) -> str:
 def parse_song_name(filename: str) -> song_match.ParsedName:
     """Titel/Label/Nummer aus einem SqView-Dateinamen (W7)."""
     stem = file_stem(filename)
-    parsed = song_match.parse_name(stem)
+    parsed = parse_sqview_name(stem)
     if not parsed.title:
         parsed.title = stem
     return parsed
@@ -87,7 +87,7 @@ class AudioFileIndex:
         for key in {f.lower(), SqViewReader.clean_text(f).lower()}:
             self._append(self.by_name, key, full)
         stem = file_stem(f)
-        parsed = song_match.parse_name(stem)
+        parsed = parse_sqview_name(stem)
         lk = label_key(parsed.label_name, parsed.number)
         if lk:
             self._append(self._by_label, lk, full)
@@ -123,7 +123,7 @@ class AudioFileIndex:
         """
         stem = file_stem(filename)
         vocal = _is_vocal(stem)
-        parsed = song_match.parse_name(stem)
+        parsed = parse_sqview_name(stem)
         lk = label_key(parsed.label_name, parsed.number)
         steps = []
         if lk:
@@ -143,7 +143,7 @@ class AudioFileIndex:
                 # Gleiche Nummer allein reicht nicht (Tippfehler, Doppel-
                 # belegung): der Titel muss auch grob passen.
                 free = [c for c in free if song_match.title_similarity(
-                    want_title, _PREFIX.sub("", song_match.parse_name(
+                    want_title, _PREFIX.sub("", parse_sqview_name(
                         file_stem(c)).title)) >= LABEL_TITLE_MIN_SIMILARITY]
             if len(free) == 1:
                 self.claim(free[0])

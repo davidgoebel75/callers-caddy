@@ -8,9 +8,27 @@ import os
 import re
 import sqlite3
 
+import song_catalog
 import song_match
 from migration.converter import Converter
 from zip_import import AUDIO_EXTENSIONS
+
+_known_labels_cache = None
+
+
+def known_labels() -> frozenset:
+    """Labelnamen und -kuerzel aus dem Song-Katalog (einmal geladen). Leer, wenn
+    kein Katalog da ist — dann greifen nur die generischen Muster."""
+    global _known_labels_cache
+    if _known_labels_cache is None:
+        cat = song_catalog.get_catalog()
+        _known_labels_cache = cat.label_names() if cat else frozenset()
+    return _known_labels_cache
+
+
+def parse_sqview_name(stem: str) -> song_match.ParsedName:
+    """Titel/Label/Nummer eines SqView-Dateinamens (mit Katalog-Labels)."""
+    return song_match.parse_name(stem, known_labels=known_labels())
 
 
 class SqViewReader:
@@ -210,8 +228,11 @@ class SqViewReader:
         # trennen ("SIR 0350 - Georgy Girl" -> "Georgy Girl" / "SIR 0350").
         # stem = ganzer bereinigter Name, weiter fuer die Lyrics-Heuristik.
         stem = SqViewReader.clean_text(os.path.splitext(filename)[0]).strip()
-        parsed = song_match.parse_name(stem)
+        parsed = parse_sqview_name(stem)
         title = parsed.title or stem
+        # intern#307: Label vermutet, aber nicht erkannt -> To-do-Marker
+        label_check = (not parsed.label_name and not parsed.number
+                       and song_match.label_suspected(stem))
         path_lower = fullpath.lower()
         path_is_singing = any(
             k in path_lower for k in ('singer', 'vocal', 'karaoke', 'singing')
@@ -227,6 +248,7 @@ class SqViewReader:
             'label': parsed.label_full,  # z. B. "SIR 0350"
             'label_name': parsed.label_name,
             'number': parsed.number,
+            'label_check': label_check,
             'path_is_singing': 1 if path_is_singing else 0,
             'path_is_patter': 1 if path_is_patter else 0,
             'is_pattern': 0,             # vorlaeufig — Worker finalisiert

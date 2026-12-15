@@ -155,7 +155,23 @@ _LABEL_PATTERN_DIGITS = re.compile(r'^[A-Za-z][A-Za-z0-9]*\s\d+[A-Za-z0-9+]*$')
 #    max. 3 Woerter, Nummer >= 3-stellig (sonst wuerden Titel wie 'Summer of 69'
 #    faelschlich als Label gewertet).
 _LABEL_PATTERN_MULTIWORD = re.compile(
-    r'^[A-Za-z]+(?:\s[A-Za-z]+){1,2}\s?\d{3,5}[A-Za-z0-9+]{0,3}$')
+    r"^[A-Za-z']+(?:\s[A-Za-z']+){1,2}\s?\d{3,5}[A-Za-z0-9+]{0,3}$")
+# b2) Label mit '&' im Kuerzel: 'C&W 2004', 'D&R 133', 'R&D 1009' (intern#307).
+_LABEL_PATTERN_AMP = re.compile(r'^[A-Za-z]+&[A-Za-z]+\s?\d+[A-Za-z0-9+]*$')
+# b3) Label, das mit einer Ziffer beginnt: '4B 6120', '1 World 005'. Nur rechts
+#     und mit mind. 3-stelliger Nummer (intern#307).
+_LABEL_PATTERN_DIGITLEAD = re.compile(
+    r'^\d{1,2}[A-Za-z]*(?:\s[A-Za-z]+)?\s\d{3,5}[A-Za-z0-9]{0,3}$')
+# b4) Suffix-Buchstabe mit Leerzeichen abgesetzt: 'UR 101 A', 'GP 950 M'.
+#     Wird zu 'UR 101A' zusammengezogen (intern#307).
+_LABEL_SPACED_SUFFIX = re.compile(r'^([A-Za-z]+\s?\d{1,5})\s([A-Za-z])$')
+# b5) Klammer-Modifier direkt am Label: 'ESP 227 (V)', 'GP 505 (NB)'.
+_LABEL_TRAILING_PAREN = re.compile(r'^(.*?\S)\s*\([^()]*\)$')
+# Ende einer Seite mit bekanntem Label: Nummer + kurzer Suffix ohne Leerzeichen.
+_KNOWN_LABEL_TAIL = re.compile(r'(?<![A-Za-z0-9])\d{1,5}[A-Za-z0-9+]{0,3}$')
+# b6) Kurzes Markierungs-Kuerzel mit Komma vor dem Label: 'N , RYL 0120 - Help'.
+#     Wird nur entfernt, wenn danach links ein Label steht (intern#307).
+_MARKER_PREFIX = re.compile(r'^[A-Za-z]{1,3}\s*,\s*(?=\S)')
 # c) Reine Nummer als Label, nur links ('123 - Chicken Plucker'). Rechts bewusst
 #    nicht (dort waere '... - 1999' eher Jahreszahl/Versionsnummer).
 _LABEL_PATTERN_NUMONLY = re.compile(r'^\d{1,5}[A-Za-z]?$')
@@ -402,6 +418,12 @@ def split_title_label(name: str, labelmap: Optional[dict] = None) -> tuple:
     am Anfang oder Ende, wird diese Seite bevorzugt als Label gewertet.
     """
     name = _normalize_name(name)
+    m = _MARKER_PREFIX.match(name)
+    if m:
+        rest = name[m.end():]
+        title, label = split_title_label(rest, labelmap)
+        if label and _norm_key(rest).startswith(_norm_key(label)):
+            return (title, label)
     masked, mapping = _mask_dash_labels(name, labelmap)
 
     def _out(title: str, label: str) -> tuple:
@@ -424,15 +446,33 @@ def split_title_label(name: str, labelmap: Optional[dict] = None) -> tuple:
 
     def _is_label(s: str) -> bool:
         return bool(s) and bool(_LABEL_PATTERN.match(s)
-                                or _LABEL_PATTERN_DIGITS.match(s))
+                                or _LABEL_PATTERN_DIGITS.match(s)
+                                or _LABEL_PATTERN_AMP.match(s))
+
+    def _label_core(s: str, right_side: bool) -> str:
+        """Label-Kern einer Seite oder '' (Klammer-Modifier wird abgestreift,
+        abgesetzter Suffix-Buchstabe zusammengezogen)."""
+        pm = _LABEL_TRAILING_PAREN.match(s)
+        for cand in (s, pm.group(1) if pm else None):
+            if not cand:
+                continue
+            sm = _LABEL_SPACED_SUFFIX.match(cand)
+            if sm:
+                cand = sm.group(1) + sm.group(2)
+            if _is_label(cand) or (right_side
+                                   and _LABEL_PATTERN_DIGITLEAD.match(cand)):
+                return cand
+        return ''
 
     m = _TITLE_SPACEDASH_DASHLABEL.match(masked)
     if m:
         return _out(m.group(1), m.group(2))
-    if _is_label(right):
-        return _out(left, right)
-    if _is_label(left2):
-        return _out(right2, left2)
+    core = _label_core(right, True)
+    if core:
+        return _out(left, core)
+    core = _label_core(left2, False)
+    if core:
+        return _out(right2, core)
 
     # 'Paper Doll - Windsor-4936B' / 'Windsor-4936 - Paper Doll' (Label-Nummer
     # mit Bindestrich, Label nicht in der Liste — sonst haette die Maskierung
@@ -450,9 +490,14 @@ def split_title_label(name: str, labelmap: Optional[dict] = None) -> tuple:
         known = {_norm_key(k) for k in labelmap if k}
 
         def _is_known_label(s: str) -> bool:
+            # Nach der Nummer hoechstens ein kurzer Suffix ohne Leerzeichen
+            # ('203a', '409h1'). Sonst wuerden mit vielen bekannten Labels
+            # (Song-Katalog) Zeilen wie 'CHIC 1040 Oh Happy Day' zum Label.
+            if not _KNOWN_LABEL_TAIL.search(s):
+                return False
             nk = _norm_key(s)
             return any(nk.startswith(k)
-                       and re.match(r'^\d+[a-z0-9]*$', nk[len(k):])
+                       and re.match(r'^\d+[a-z0-9]{0,3}$', nk[len(k):])
                        for k in known)
         if _is_known_label(right):
             return _out(left, right)

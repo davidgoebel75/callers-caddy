@@ -5407,6 +5407,16 @@
     "en": "{count} with comment",
     "ja": "{count} 曲にコメントあり"
   },
+  "mig_cat_label_check": {
+    "de": "Label vermutet, aber nicht erkannt – Marker CHECK: LABEL gesetzt",
+    "en": "Label suspected but not recognised – marker CHECK: LABEL set",
+    "ja": "レーベルが推定されましたが認識できません – マーカー CHECK: LABEL を設定"
+  },
+  "mig_sqv_songs_label_check": {
+    "de": "{count} mit Marker CHECK: LABEL (Label bitte nachtragen)",
+    "en": "{count} marked CHECK: LABEL (please add the label)",
+    "ja": "{count} 曲に CHECK: LABEL マーカー（レーベルを追加してください）"
+  },
   "mig_cat_quality": {
     "de": "Qualität übernommen",
     "en": "Quality imported",

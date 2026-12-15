@@ -45,6 +45,7 @@ from migration.sqview_variants import (AudioScope, best_match,
 from migration.sqview_variant_dialog import VariantDialog
 from migration.converter import Converter
 from migration.db_writer import DbWriter
+from song_db import CHECK_LABEL_GENRE_NAME
 
 
 # ===========================================================================
@@ -150,6 +151,7 @@ class MigrationLogger:
         "volume": "VOLUME",
         "tempo": "TEMPO",
         "comment": "COMMENT",
+        "label_check": "LABEL",
         "lyrics_marry": "LYRIC",
         "lyrics_marry_missing": "LYRIC",
         "lyrics_match": "LYRIC",
@@ -1069,6 +1071,8 @@ class SqViewWorker(_LoggingWorker):
         songs_with_volume = 0
         songs_with_tempo = 0
         songs_with_comment = 0
+        songs_label_check = 0
+        check_label_gid = None   # Genre-ID "CHECK: LABEL", lazy angelegt
         songs_with_loop = 0
         songs_with_pitch = 0
         songs_with_lyrics = 0
@@ -1125,7 +1129,7 @@ class SqViewWorker(_LoggingWorker):
                 # Bewusst ohne Musik-Ordner gestartet — kein Fehler
                 songs_blind += 1
                 self._file_step(MigrationLogger.WARNING, "mp3_blind",
-                                song_label, detail=fname)
+                                song_label, detail=raw["filename"])
             else:
                 # Laut SqView-DB vorhanden, aber nicht im Musik-Ordner gefunden
                 songs_blind += 1
@@ -1189,7 +1193,7 @@ class SqViewWorker(_LoggingWorker):
                         lyrics_file = fname
                         songs_lyrics_marry += 1
                         self._file_step(MigrationLogger.DONE, "lyrics_marry",
-                                        song_label, detail=fname)
+                                        song_label, detail=raw["filename"])
                     except Exception as e:
                         self._step(MigrationLogger.ERROR, "lyrics_copy_failed",
                                    song_label, detail=f"{fname}: {e}")
@@ -1208,7 +1212,7 @@ class SqViewWorker(_LoggingWorker):
                         use_lyric(os.path.join(self.lyrics_dir, fname), fname)
                         lyrics_file = fname
                         self._file_step(MigrationLogger.DONE, "lyrics_match",
-                                        song_label, detail=fname)
+                                        song_label, detail=raw["filename"])
                     except Exception as e:
                         self._step(MigrationLogger.ERROR, "lyrics_copy_failed",
                                    song_label, detail=f"{fname}: {e}")
@@ -1298,6 +1302,15 @@ class SqViewWorker(_LoggingWorker):
                 songs_with_comment += 1
                 self._file_step(MigrationLogger.DONE, "comment", song_label,
                                 detail=raw['comment'])
+            # intern#307: Label vermutet, aber nicht erkannt -> To-do-Marker
+            if raw.get('label_check'):
+                if check_label_gid is None:
+                    check_label_gid = writer.insert_genre(
+                        CHECK_LABEL_GENRE_NAME)
+                writer.link_song_genre(song_id, check_label_gid)
+                songs_label_check += 1
+                self._file_step(MigrationLogger.WARNING, "label_check",
+                                song_label, detail=raw["filename"])
 
             # Varianten (gleicher Song, andere Fassung) an den Song haengen
             for var_name, var_src in raw.get('_variants', []):
@@ -1353,6 +1366,9 @@ class SqViewWorker(_LoggingWorker):
         if songs_with_comment:
             self._both("     " + _t("mig_sqv_songs_comment",
                                       count=songs_with_comment))
+        if songs_label_check:
+            self._both("     " + _t("mig_sqv_songs_label_check",
+                                      count=songs_label_check))
         if songs_with_lyrics:
             self._both("     " + _t("mig_sqv_songs_lyrics", count=songs_with_lyrics))
         if songs_lyrics_marry:
