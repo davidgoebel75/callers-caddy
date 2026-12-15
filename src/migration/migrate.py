@@ -33,7 +33,7 @@ from i18n import _t, set_language, get_language
 from ui_helpers import owned_dialog
 from qt_translation import install_qt_translation
 from migration.mdb_reader import MdbReader
-from migration.sqview_reader import SqViewReader
+from migration.sqview_reader import SqViewReader, PREFIX_GENRE
 from migration.sqview_lyrics import (
     LyricsScope, is_office_lock, is_db_link, db_link_key, read_db_cuesheets,
     cuesheet_to_html, db_lyrics_filename, CUESHEET_CSS)
@@ -152,6 +152,7 @@ class MigrationLogger:
         "tempo": "TEMPO",
         "comment": "COMMENT",
         "label_check": "LABEL",
+        "title_mark": "GENRE",
         "lyrics_marry": "LYRIC",
         "lyrics_marry_missing": "LYRIC",
         "lyrics_match": "LYRIC",
@@ -1073,6 +1074,8 @@ class SqViewWorker(_LoggingWorker):
         songs_with_comment = 0
         songs_label_check = 0
         check_label_gid = None   # Genre-ID "CHECK: LABEL", lazy angelegt
+        mark_gids = {}           # Kennziffer -> Genre-ID "SqView <Ziffer>"
+        songs_title_mark = 0
         songs_with_loop = 0
         songs_with_pitch = 0
         songs_with_lyrics = 0
@@ -1311,6 +1314,16 @@ class SqViewWorker(_LoggingWorker):
                 songs_label_check += 1
                 self._file_step(MigrationLogger.WARNING, "label_check",
                                 song_label, detail=raw["filename"])
+            # intern#307: Kennziffer vor dem Titel ('1 Glory Days') -> Genre
+            mark = raw.get('title_mark')
+            if mark:
+                if mark not in mark_gids:
+                    mark_gids[mark] = writer.insert_genre(
+                        PREFIX_GENRE.format(mark=mark))
+                writer.link_song_genre(song_id, mark_gids[mark])
+                songs_title_mark += 1
+                self._file_step(MigrationLogger.DONE, "title_mark",
+                                song_label, detail=PREFIX_GENRE.format(mark=mark))
 
             # Varianten (gleicher Song, andere Fassung) an den Song haengen
             for var_name, var_src in raw.get('_variants', []):
@@ -1366,6 +1379,9 @@ class SqViewWorker(_LoggingWorker):
         if songs_with_comment:
             self._both("     " + _t("mig_sqv_songs_comment",
                                       count=songs_with_comment))
+        if songs_title_mark:
+            self._both("     " + _t("mig_sqv_songs_title_mark",
+                                      count=songs_title_mark))
         if songs_label_check:
             self._both("     " + _t("mig_sqv_songs_label_check",
                                       count=songs_label_check))

@@ -31,6 +31,27 @@ def parse_sqview_name(stem: str) -> song_match.ParsedName:
     return song_match.parse_name(stem, known_labels=known_labels())
 
 
+# Ziffer vor dem Titel (intern#307, Entscheidung David 15.12.2026):
+# - einzelne 0/1/2 + Leerzeichen ('1 Glory Days', '0 Avicii - Hey Brother'):
+#   Kennzeichen des Nutzers -> aus dem Titel, als Genre 'SqView <Ziffer>'
+# - CD-Tracknummer mit fuehrender Null ('02 Conquest of Paradise'): weg
+# Echte Titel mit Zahl ('8 Days A Week', '9 to 5', '10 Meter geh') bleiben.
+_TITLE_MARK = re.compile(r"^([0-2])\s+(?=\S)")
+_TITLE_TRACK = re.compile(r"^0\d\s+(?=\S)")
+PREFIX_GENRE = "SqView {mark}"
+
+
+def split_title_prefix(title: str) -> tuple:
+    """(Titel ohne Vorsatz, Kennziffer oder '')."""
+    m = _TITLE_MARK.match(title or "")
+    if m:
+        return title[m.end():], m.group(1)
+    m = _TITLE_TRACK.match(title or "")
+    if m:
+        return title[m.end():], ""
+    return title, ""
+
+
 class SqViewReader:
     """Liest Song-Einstellungen, Abspielhistorie und Lyrics-Zuordnungen aus SqView."""
 
@@ -229,7 +250,7 @@ class SqViewReader:
         # stem = ganzer bereinigter Name, weiter fuer die Lyrics-Heuristik.
         stem = SqViewReader.clean_text(os.path.splitext(filename)[0]).strip()
         parsed = parse_sqview_name(stem)
-        title = parsed.title or stem
+        title, title_mark = split_title_prefix(parsed.title or stem)
         # intern#307: Label vermutet, aber nicht erkannt -> To-do-Marker
         label_check = (not parsed.label_name and not parsed.number
                        and song_match.label_suspected(stem))
@@ -249,6 +270,7 @@ class SqViewReader:
             'label_name': parsed.label_name,
             'number': parsed.number,
             'label_check': label_check,
+            'title_mark': title_mark,    # Kennziffer 0/1/2 oder ''
             'path_is_singing': 1 if path_is_singing else 0,
             'path_is_patter': 1 if path_is_patter else 0,
             'is_pattern': 0,             # vorlaeufig — Worker finalisiert

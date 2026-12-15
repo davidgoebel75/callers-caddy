@@ -5417,6 +5417,16 @@
     "en": "{count} marked CHECK: LABEL (please add the label)",
     "ja": "{count} 曲に CHECK: LABEL マーカー（レーベルを追加してください）"
   },
+  "mig_cat_title_mark": {
+    "de": "Kennziffer vor dem Titel entfernt, als Genre übernommen",
+    "en": "Number mark before the title removed, kept as genre",
+    "ja": "タイトル前の番号マークを削除し、ジャンルとして保持"
+  },
+  "mig_sqv_songs_title_mark": {
+    "de": "{count} mit Kennziffer im Titel (jetzt Genre „SqView 0/1/2“)",
+    "en": "{count} with number mark in title (now genre \"SqView 0/1/2\")",
+    "ja": "{count} 曲のタイトルに番号マーク（ジャンル「SqView 0/1/2」に変換）"
+  },
   "mig_cat_quality": {
     "de": "Qualität übernommen",
     "en": "Quality imported",

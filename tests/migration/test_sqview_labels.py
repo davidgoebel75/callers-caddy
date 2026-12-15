@@ -94,3 +94,32 @@ def test_song_dict_setzt_label_check():
     d = SqViewReader._make_song_dict(None, "Big Sky - C&W 2004.mp3",
                                      "C:\\SqView\\MP3\\Big Sky - C&W 2004.mp3")
     assert d["label_check"] is False and d["label"] == "C&W 2004"
+
+
+# --- Kennziffer / Tracknummer vor dem Titel (intern#307) ---
+
+from migration.sqview_reader import split_title_prefix  # noqa: E402
+
+
+@pytest.mark.parametrize("title, expected", [
+    ("1 Glory Road", ("Glory Road", "1")),
+    ("0 Some Band - Some Tune", ("Some Band - Some Tune", "0")),
+    ("2 Arms of Sun", ("Arms of Sun", "2")),
+    ("0 8 Days A Week", ("8 Days A Week", "0")),    # nur EINE Ebene
+    ("02 Big Paradise", ("Big Paradise", "")),      # CD-Tracknummer
+    ("8 Days A Week", ("8 Days A Week", "")),       # echte Titel bleiben
+    ("9 to 5", ("9 to 5", "")),
+    ("10 Meter geh", ("10 Meter geh", "")),
+    ("50 Ways To Go", ("50 Ways To Go", "")),
+    ("1-800", ("1-800", "")),
+    ("Sunny Hill", ("Sunny Hill", "")),
+])
+def test_split_title_prefix(title, expected):
+    assert split_title_prefix(title) == expected
+
+
+def test_song_dict_kennziffer():
+    d = SqViewReader._make_song_dict(None, "RYL 610 - 1 Glory Road.mp3",
+                                     "C:\\SqView\\MP3\\RYL 610 - 1 Glory Road.mp3")
+    assert (d["title"], d["label"], d["title_mark"]) == (
+        "Glory Road", "RYL 610", "1")
