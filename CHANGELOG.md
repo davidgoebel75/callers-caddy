@@ -6,6 +6,12 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 
 ---
 
+## (Unreleased — seit 2.2.0)
+
+### Fehlerbehebungen
+- **Vorhören und Testläufe heben sich nicht mehr gegenseitig auf.** Liefen zwei davon gleichzeitig, etwa der Sync-Modus der Lyrics und das Vorhören im Loop Finder oder Player, beendete das Ende des einen auch die Sperre des anderen: Der nächste Play im Sync-Modus landete in der Historie, und am Song-Ende konnten Regeln wie Auto-Advance wieder greifen. Schon das Schließen des Loop Finders hob die Sperre des Sync-Modus oder der Wartemusik auf. Jetzt gilt jede Sperre, bis ihr eigener Anlass endet.
+- **Beat Snap und „Heute nicht mehr fragen“ wirken auch in abgelösten Fenstern.** War das Loop-Fenster vom Hauptfenster gelöst, löste das Song-Ende bei offenem Beat-Snap-Dialog trotzdem die Regeln aus (etwa Auto-Advance), und der Song kam in die Historie. War das Songdaten-Fenster gelöst, blieb der Haken „Heute nicht mehr fragen“ im Feedback-Dialog ohne Wirkung.
+
 ## 2.2.0 — Lokations-Gruppen & neues Sequenzen-Fenster (2026-12-11)
 
 ### Verbesserungen
@@ -27,8 +33,6 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 - **Sequenz-Editor: klarere Rückfrage zur Zuordnung und Hinweis auf ausgeblendete Sequenzen.** Die Rückfrage beim Speichern sagt jetzt, dass dein Text genau so bleibt und nur festgelegt wird, welche Figuren mit der Zeile gemeint sind. Hat eine gespeicherte Sequenz Zeilen ohne Zuordnung, nennt die Meldung nach dem Speichern diese Zeilen und sagt, wie du die Sequenz in der Liste siehst. Bisher hieß es nur „Sequenz gespeichert.“, und die Sequenz war nach dem nächsten Filterwechsel scheinbar verschwunden. Die Prüfung auf Duplikate sagt dazu, wenn die gefundene Sequenz ausgeblendet ist.
 
 ### Fehlerbehebungen
-- **Vorhören und Testläufe heben sich nicht mehr gegenseitig auf.** Liefen zwei davon gleichzeitig, etwa der Sync-Modus der Lyrics und das Vorhören im Loop Finder oder Player, beendete das Ende des einen auch die Sperre des anderen: Der nächste Play im Sync-Modus landete in der Historie, und am Song-Ende konnten Regeln wie Auto-Advance wieder greifen. Schon das Schließen des Loop Finders hob die Sperre des Sync-Modus oder der Wartemusik auf. Jetzt gilt jede Sperre, bis ihr eigener Anlass endet.
-- **Beat Snap und „Heute nicht mehr fragen“ wirken auch in abgelösten Fenstern.** War das Loop-Fenster vom Hauptfenster gelöst, löste das Song-Ende bei offenem Beat-Snap-Dialog trotzdem die Regeln aus (etwa Auto-Advance), und der Song kam in die Historie. War das Songdaten-Fenster gelöst, blieb der Haken „Heute nicht mehr fragen“ im Feedback-Dialog ohne Wirkung.
 - **Pfeil und Trichter der Filterspalte in allen Themes gut sichtbar.** In den hellen Themes Win11 und Light war der Pfeil zum Einklappen der Filterspalte weiß auf hellem Grund, in Elegant dunkel auf dunklem Grund, also kaum zu sehen; dasselbe galt für den Trichter der zugeklappten Leiste. Beide haben jetzt die Textfarbe des Themes. Außerdem sind die Links „alle zurücksetzen“ und „zurücksetzen“ in den Themes Default und Light etwas kräftiger und damit besser lesbar.
 - **Dialoge räumen beim Schließen hinter sich auf.** Alle Fenster und Rückfragen, etwa Einstellungen, Import, Feedback, Lokation, Call-Mapping, Abendplaner, Lyrics oder Songdaten, blieben nach dem Schließen unsichtbar im Speicher liegen und sammelten sich mit jedem Öffnen an. Das konnte wie beim Sequenz-Editor nach einiger Zeit zu einem Absturz führen. Jetzt werden sie beim Schließen abgeräumt.
 - **Diagnose-Center schließen, während Test F läuft.** Wer das Diagnose-Center bei laufendem Test „Externe Last“ schloss, riss die App mit, spätestens beim Beenden. Jetzt bricht der Test ab und läuft im Hintergrund aus.

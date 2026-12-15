@@ -112,7 +112,7 @@ SONG_ENDE = [
      False, False, False),
     ("Loop-Finder-Vorhoeren", (Enter(LOOP_FINDER_AUDITION), Leave(LOOP_FINDER_AUDITION)),
      False, False, True),
-    ("ZIP_AUDITION-Vorhoeren", (Enter(ZIP_AUDITION),), True, True, True),
+    ("ZIP-Vorhoeren", (Enter(ZIP_AUDITION),), True, True, True),
     ("Sync-Modus", (Enter(LYRIC_SYNC),), True, True, True),
     ("Wartemusik", (Enter(BREAK_MUSIC),), False, True, True),
 ]
@@ -186,7 +186,7 @@ def test_still_nur_aufraeumen():
     ((Enter(BREAK_MUSIC), Enter(ZIP_AUDITION)), True),
     # Vorhoeren beendet, Lauf aber noch markiert
     ((Enter(PLAYER_AUDITION), Leave(PLAYER_AUDITION)), True),
-], ids=["nichts", "nur Wartemusik", "Sync-Modus", "Wartemusik und ZIP_AUDITION",
+], ids=["nichts", "nur Wartemusik", "Sync-Modus", "Wartemusik und ZIP",
         "Vorhoeren-Lauf"])
 def test_nebenwiedergabe_ausser_wartemusik(ablauf, erwartet):
     """Ein Play waehrend Vorhoeren oder Testlauf beendet keine Pause
