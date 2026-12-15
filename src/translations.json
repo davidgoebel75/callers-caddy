@@ -11703,6 +11703,16 @@
     "en": "{count} audio files without a SqView entry in the music folders: {dirs}",
     "ja": "音楽フォルダ内の SqView 未登録のオーディオファイル {count} 件: {dirs}"
   },
+  "mig_cat_same_file_merged": {
+    "de": "Gleiche Datei, Einträge zusammengeführt",
+    "en": "Same file, entries merged",
+    "ja": "同じファイルのエントリを統合"
+  },
+  "mig_sqv_log_same_file": {
+    "de": "{count} SqView-Einträge zeigen auf eine schon vergebene Audiodatei (z. B. alter und neuer Pfad) und wurden mit diesem Song zusammengeführt",
+    "en": "{count} SqView entries point to an audio file that is already used (e.g. old and new path) and were merged into that song",
+    "ja": "{count} 件の SqView エントリが使用済みのオーディオファイル（旧パスと新パスなど）を指していたため、その曲に統合しました"
+  },
   "mig_sqv_log_variants": {
     "de": "{groups} Variantengruppen gefunden, {merged} zu einem Song zusammengeführt",
     "en": "{groups} variant groups found, {merged} merged into one song",

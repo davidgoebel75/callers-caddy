@@ -80,6 +80,71 @@ def assign_audio(songs: list, index: AudioFileIndex):
     for raw in songs:
         if not raw['_src']:
             raw['_src'], raw['_how'] = index.find_fuzzy(raw['filename'])
+    _resolve_shared_files(songs, index)
+
+
+def _parent_dir(path: str) -> str:
+    """Name des Ordners, in dem die Datei liegt (klein, ohne Pfad)."""
+    parts = _path_parts(path)
+    return parts[-2].lower() if len(parts) >= 2 else ""
+
+
+def _resolve_shared_files(songs: list, index: AudioFileIndex):
+    """Mehrere Songs auf derselben Datei: wer aus einem anderen Ordner kommt,
+    bekommt per unscharfer Suche eine freie Datei aus seinem Ordner
+    (intern#307: 'GrandMarch\\13 - X' liegt jetzt als 'GrandMarch\\03 - X' vor,
+    der direkte Treffer war 'Pattern\\13 - X').
+
+    Findet die Suche nichts, bleibt die gemeinsame Datei; die Songs werden
+    dann von merge_same_file() zusammengefuehrt.
+    """
+    by_src: dict[str, list] = {}
+    for raw in songs:
+        if raw.get('_src'):
+            by_src.setdefault(os.path.normcase(raw['_src']), []).append(raw)
+    for src_key, group in by_src.items():
+        if len(group) < 2:
+            continue
+        file_dir = _parent_dir(src_key)
+        for raw in group:
+            want_dir = _parent_dir(raw.get('fullpath', ''))
+            if not want_dir or want_dir == file_dir:
+                continue
+            path, how = index.find_fuzzy(raw['filename'], only_dir=want_dir)
+            if path:
+                raw['_src'], raw['_how'] = path, how
+
+
+def merge_same_file(songs: list):
+    """Fuehrt SqView-Songs zusammen, die auf dieselbe Audiodatei zeigen.
+
+    Typisch: derselbe Song unter altem und neuem Pfad
+    ('C:\\SqView\\MP3\\Afterparty\\X.mp3' und 'D:\\MP3\\Afterparty\\X.mp3').
+    Der erste Eintrag bleibt der Song; leere Einstellungen fuellt er aus den
+    weiteren, deren Historie haengt ueber '_aliases' am selben Song.
+    Rueckgabe: (neue Songliste, [(behaltener Song, entfallener Song)]).
+    """
+    first: dict[str, dict] = {}
+    pairs = []
+    drop = set()
+    for raw in songs:
+        if not raw.get('_src'):
+            continue
+        key = os.path.normcase(raw['_src'])
+        head = first.get(key)
+        if head is None:
+            first[key] = raw
+            continue
+        SqViewReader._merge_settings(head, raw)
+        for flag in ('title_mark', 'label_check'):
+            if not head.get(flag) and raw.get(flag):
+                head[flag] = raw[flag]
+        head.setdefault('_aliases', []).append(raw)
+        head['_aliases'].extend(raw.get('_aliases', []))
+        head.setdefault('_variants', []).extend(raw.get('_variants', []))
+        drop.add(id(raw))
+        pairs.append((head, raw))
+    return [r for r in songs if id(r) not in drop], pairs
 
 
 def _path_parts(path: str) -> list[str]:

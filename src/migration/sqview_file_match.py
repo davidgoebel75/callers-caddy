@@ -115,9 +115,12 @@ class AudioFileIndex:
         if path:
             self._claimed.add(os.path.normcase(path))
 
-    def find_fuzzy(self, filename: str) -> tuple[str, str]:
+    def find_fuzzy(self, filename: str,
+                   only_dir: str = "") -> tuple[str, str]:
         """Unscharfe Suche fuer einen nicht direkt gefundenen Song.
 
+        only_dir: nur Dateien in einem Ordner dieses Namens (Ordner des
+        alten SqView-Pfads); andere werden weder genommen noch reserviert.
         Rueckgabe (pfad, weg) mit weg in 'label' | 'spelling' | 'prefix',
         oder ('', '') ohne eindeutigen freien Treffer.
         """
@@ -145,6 +148,9 @@ class AudioFileIndex:
                 free = [c for c in free if song_match.title_similarity(
                     want_title, _PREFIX.sub("", parse_sqview_name(
                         file_stem(c)).title)) >= LABEL_TITLE_MIN_SIMILARITY]
+            if only_dir:
+                free = [c for c in free if os.path.basename(
+                    os.path.dirname(c)).lower() == only_dir.lower()]
             if len(free) == 1:
                 self.claim(free[0])
                 return free[0], how

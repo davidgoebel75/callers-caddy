@@ -41,7 +41,8 @@ from migration.sqview_file_match import (label_key,
                                          read_record_catalog)
 from migration.sqview_variants import (AudioScope, best_match,
                                       collect_songs, group_variants,
-                                      apply_variants, scan_groups)
+                                      apply_variants, scan_groups,
+                                      merge_same_file)
 from migration.sqview_variant_dialog import VariantDialog
 from migration.converter import Converter
 from migration.db_writer import DbWriter
@@ -993,6 +994,16 @@ class SqViewWorker(_LoggingWorker):
                 self._file_step(MigrationLogger.DONE, "variant_settings",
                                 f"{raw['title']}  [{raw['filename']}]",
                                 detail=os.path.basename(raw['_settings_from']))
+        # intern#307: mehrere SqView-Eintraege auf derselben Datei (alter und
+        # neuer Pfad) -> ein Song, Historie beider Eintraege bleibt erhalten
+        all_songs, same_file = merge_same_file(all_songs)
+        for head, other in same_file:
+            self._file_step(MigrationLogger.DONE, "same_file_merged",
+                            f"{head['title']}  [{head['fullpath']}]",
+                            detail=other['fullpath'])
+        if same_file:
+            self._both("  " + _t("mig_sqv_log_same_file",
+                                 count=len(same_file)))
         if groups:
             self._both("  " + _t("mig_sqv_log_variants", groups=len(groups),
                                  merged=merged))
@@ -1144,6 +1155,11 @@ class SqViewWorker(_LoggingWorker):
             #         2) Namens-Heuristik als Fallback
             lyrics_file = ""
             marry_path = marriages.get(SqViewReader.path_key(raw['fullpath']))
+            for alias in raw.get('_aliases', []):
+                if marry_path:
+                    break
+                marry_path = marriages.get(
+                    SqViewReader.path_key(alias['fullpath']))
             if marry_path and is_office_lock(marry_path):
                 # L4: Office-Sperrdatei ist keine Lyrics-Datei
                 self._file_step(MigrationLogger.WARNING, "lyrics_lock_skipped",
