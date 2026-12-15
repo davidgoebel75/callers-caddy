@@ -872,6 +872,7 @@ class SongDataWidget(QWidget):
         self.on_song_deleted = None   # callback(song_id) — nach Loeschen
         self.on_music_variant = None  # callback(filepath) — Musik-Variante gewaehlt
         self.on_lyric_variant = None  # callback(filename) — Lyric-Variante gewaehlt
+        self.on_feedback_suppressed = None  # () — "Heute nicht mehr fragen" (intern#306)
         self.on_marker_jump = None    # callback(time_seconds) — Sprung zu Custom-Marker (BL-185)
         self.on_markers_changed = None  # callback() — Marker geaendert (Jump-Widget refresh, BL-185)
         self.get_location_id = None   # callable() → int|None — aktuelle Lokation
@@ -1409,10 +1410,8 @@ class SongDataWidget(QWidget):
         with owned_dialog(FeedbackDialog(self._current_song, self, location_id=loc_id)) as dlg:
             result = dlg.exec()
             # Session-Suppression wirkt unabhaengig von Accept/Cancel
-            if dlg.suppress_session:
-                win = self.window()
-                if win is not None:
-                    win._feedback_suppressed_session = True
+            if dlg.suppress_session and self.on_feedback_suppressed:
+                self.on_feedback_suppressed()
             if result == QDialog.Accepted:
                 self._loading = True
                 self.spin_quality.setValue(dlg.quality)

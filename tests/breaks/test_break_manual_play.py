@@ -14,8 +14,20 @@ import pytest
 from PySide6.QtCore import QCoreApplication
 
 import main
+from caddy.playback.side_playback import (
+    BREAK_MUSIC, LYRIC_SYNC, PLAYER_AUDITION, Enter, Leave, SidePlaybackState,
+    reduce,
+)
 
 W = main.P29MainWindow
+
+
+def _modus(*aktionen):
+    """Zustand der Nebenwiedergabe nach den Aktionen (ohne Rule-Engine)."""
+    state = SidePlaybackState()
+    for aktion in aktionen:
+        state, _ = reduce(state, aktion)
+    return state
 
 PAUSEN_SONG = 1        # laeuft als Wartemusik
 VOR_DER_PAUSE = 2      # war vor der Pause geladen
@@ -50,15 +62,15 @@ class _Fenster:
     _leave_break_music = W._leave_break_music
     _on_break_stop_last = W._on_break_stop_last
     _on_break_finished = W._on_break_finished
+    _dispatch_side_playback = W._dispatch_side_playback
+    _break_music_active = W._break_music_active
 
     def __init__(self):
         # Zustand wie direkt nach _on_break_play_last
-        self._break_music_active = True
+        self._side_playback = _modus(Enter(BREAK_MUSIC))
         self._break_music_song_id = PAUSEN_SONG
         self._pre_break_song_id = VOR_DER_PAUSE
         self._break_music_timer = None
-        self._break_music_suppress_feedback = True
-        self._suppress_play_log = True
         self._was_playing = True
         self.session = _Sitzung(SimpleNamespace(id=PAUSEN_SONG))
         self.rule_engine = _Rules()
@@ -92,7 +104,7 @@ def test_manuelles_play_beendet_die_pause(fenster):
     fenster.session.set_song(SimpleNamespace(id=VON_HAND))
     fenster._end_break_on_manual_play()
     # Historie und Rules gelten sofort wieder fuer den neuen Song
-    assert not fenster._suppress_play_log
+    assert fenster._side_playback.logs_history
     assert "break_music" not in fenster.rule_engine.gesperrt
     assert not fenster._break_music_active
     # nichts gestoppt, nichts nachgeladen, Pausen-Uhr zurueckgesetzt
@@ -106,23 +118,24 @@ def test_manuelles_play_beendet_die_pause(fenster):
 
 
 def test_manuelles_play_ohne_wartemusik_beendet_die_pause(fenster):
-    fenster._break_music_active = False
+    fenster._side_playback = SidePlaybackState()
     fenster._break_music_song_id = None
     fenster._pre_break_song_id = None
-    fenster._suppress_play_log = False
     fenster.session.set_song(SimpleNamespace(id=VON_HAND))
     fenster._end_break_on_manual_play()
     assert fenster.pausen_uhr_beendet == [True]
     assert fenster.gestoppt == [] and fenster.nachgeladen == []
 
 
-@pytest.mark.parametrize("audition, suppress", [(True, True), (False, True)])
-def test_vorhoeren_beendet_die_pause_nicht(fenster, audition, suppress):
+@pytest.mark.parametrize("aktionen", [
+    (Enter(PLAYER_AUDITION),),
+    (Enter(PLAYER_AUDITION), Leave(PLAYER_AUDITION)),
+    (Enter(LYRIC_SYNC),),
+], ids=["Vorhoeren", "Vorhoeren-Lauf", "Sync-Modus"])
+def test_vorhoeren_beendet_die_pause_nicht(fenster, aktionen):
     """Audition bzw. Testlauf (Loop-Finder, Sync-Modus, ZIP-Vorhoeren) ohne
     Wartemusik ist kein manuelles Play."""
-    fenster._break_music_active = False
-    fenster._in_audition = audition
-    fenster._suppress_play_log = suppress
+    fenster._side_playback = _modus(*aktionen)
     fenster.session.set_song(SimpleNamespace(id=VON_HAND))
     fenster._end_break_on_manual_play()
     assert fenster.pausen_uhr_beendet == []

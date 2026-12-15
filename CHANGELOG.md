@@ -6,6 +6,12 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 
 ---
 
+## (Unreleased — seit 2.2.0)
+
+### Fehlerbehebungen
+- **Vorhören und Testläufe heben sich nicht mehr gegenseitig auf.** Liefen zwei davon gleichzeitig, etwa der Sync-Modus der Lyrics und das Vorhören im Loop Finder oder Player, beendete das Ende des einen auch die Sperre des anderen: Der nächste Play im Sync-Modus landete in der Historie, und am Song-Ende konnten Regeln wie Auto-Advance wieder greifen. Schon das Schließen des Loop Finders hob die Sperre des Sync-Modus oder der Wartemusik auf. Jetzt gilt jede Sperre, bis ihr eigener Anlass endet.
+- **Beat Snap und „Heute nicht mehr fragen“ wirken auch in abgelösten Fenstern.** War das Loop-Fenster vom Hauptfenster gelöst, löste das Song-Ende bei offenem Beat-Snap-Dialog trotzdem die Regeln aus (etwa Auto-Advance), und der Song kam in die Historie. War das Songdaten-Fenster gelöst, blieb der Haken „Heute nicht mehr fragen“ im Feedback-Dialog ohne Wirkung.
+
 ## 2.2.0 — Lokations-Gruppen & neues Sequenzen-Fenster (2026-12-11)
 
 ### Verbesserungen
