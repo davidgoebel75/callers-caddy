@@ -37,6 +37,7 @@ from migration.sqview_reader import SqViewReader, PREFIX_GENRE
 from migration.sqview_lyrics import (
     LyricsScope, is_office_lock, is_db_link, db_link_key, read_db_cuesheets,
     cuesheet_to_html, db_lyrics_filename, CUESHEET_CSS)
+from caddy.lyrics.convert import CONVERTIBLE_EXTS, convert_to_html
 from migration.sqview_file_match import (label_key,
                                          read_record_catalog)
 from migration.sqview_variants import (AudioScope, best_match,
@@ -162,6 +163,9 @@ class MigrationLogger:
         "lyrics_copy_failed": "LYRIC",
         "lyrics_db_created": "LYRIC",
         "lyrics_lock_skipped": "LYRIC",
+        "lyrics_converted": "LYRIC",
+        "lyrics_convert_failed": "LYRIC",
+        "lyrics_doc_kept": "LYRIC",
         "loops": "LOOP",
         "pitch": "PITCH",
         "bpm": "BPM",
@@ -1028,14 +1032,69 @@ class SqViewWorker(_LoggingWorker):
         current = 0
         lyrics_copied = 0
         lyrics_created = 0
+        lyrics_converted = 0
+        converted_lyrics = {}   # {Quellpfad: Name der erzeugten HTML-Datei}
+        doc_kept = set()        # .doc-Dateien, die schon gemeldet wurden
 
-        def use_lyric(src: str, fname: str):
-            """L3: Lyrics-Datei erst bei Verwendung ins Ziel kopieren."""
-            nonlocal lyrics_copied
+        def free_html_name(fname: str) -> str:
+            """Zielname fuer eine gewandelte Datei: 'Name.html'.
+
+            Belegt ist ein Name, wenn er im Ziel liegt oder im SqView-
+            Lyrics-Ordner als echte Datei existiert (die kommt evtl. spaeter
+            noch dazu). Dann 'Name (mht).html', 'Name (mht) 2.html' ...
+            """
+            stem, ext = os.path.splitext(fname)
+
+            def taken(name):
+                return (os.path.exists(os.path.join(lyrics_target, name))
+                        or (self.lyrics_dir and os.path.exists(
+                            os.path.join(self.lyrics_dir, name))))
+            name = stem + ".html"
+            n = 1
+            while taken(name):
+                suffix = f" ({ext[1:].lower()})" + (f" {n}" if n > 1 else "")
+                name = f"{stem}{suffix}.html"
+                n += 1
+            return name
+
+        def use_lyric(src: str, fname: str, song_label=None) -> str:
+            """L3: Lyrics-Datei erst bei Verwendung ins Ziel bringen.
+
+            L2: .mht/.docx/.pdf werden nach HTML gewandelt (Original bleibt
+            in SqView), .doc wird unveraendert kopiert und gemeldet.
+            Gibt den Dateinamen im Ziel zurueck.
+            """
+            nonlocal lyrics_copied, lyrics_converted
+            ext = os.path.splitext(fname)[1].lower()
+            if ext in CONVERTIBLE_EXTS:
+                key = os.path.normcase(os.path.abspath(src))
+                if key in converted_lyrics:
+                    return converted_lyrics[key]
+                try:
+                    html = convert_to_html(src)
+                except Exception as e:
+                    # Original kopieren, damit nichts verloren geht
+                    self._step(MigrationLogger.WARNING, "lyrics_convert_failed",
+                               song_label, detail=f"{fname}: {e}")
+                else:
+                    name = free_html_name(fname)
+                    with open(os.path.join(lyrics_target, name), "w",
+                              encoding="utf-8") as fh:
+                        fh.write(html)
+                    converted_lyrics[key] = name
+                    lyrics_converted += 1
+                    self._file_step(MigrationLogger.DONE, "lyrics_converted",
+                                    song_label, detail=f"{fname} -> {name}")
+                    return name
+            elif ext == ".doc" and src not in doc_kept:
+                doc_kept.add(src)
+                self._step(MigrationLogger.WARNING, "lyrics_doc_kept",
+                           song_label, detail=fname)
             dest = os.path.join(lyrics_target, fname)
             if not os.path.exists(dest):
                 shutil.copy2(src, dest)
                 lyrics_copied += 1
+            return fname
 
         # Stylesheet der SqView-Cuesheets (auch fuer erzeugte [db]-Lyrics)
         css_src = os.path.join(self.lyrics_dir or "", CUESHEET_CSS)
@@ -1200,6 +1259,11 @@ class SqViewWorker(_LoggingWorker):
                 src, fname = "", ""
                 if os.path.isfile(marry_path):
                     src, fname = marry_path, lyr_name
+                elif self.lyrics_dir and os.path.isfile(
+                        os.path.join(self.lyrics_dir, lyr_name)):
+                    # Genau die verknuepfte Datei (nicht X.html statt X.mht)
+                    src = os.path.join(self.lyrics_dir, lyr_name)
+                    fname = lyr_name
                 else:
                     fname = (lyrics_index.get(lyr_noext)
                              or lyrics_index.get(
@@ -1208,8 +1272,7 @@ class SqViewWorker(_LoggingWorker):
                         src = os.path.join(self.lyrics_dir, fname)
                 if src:
                     try:
-                        use_lyric(src, fname)
-                        lyrics_file = fname
+                        lyrics_file = use_lyric(src, fname, song_label)
                         songs_lyrics_marry += 1
                         self._file_step(MigrationLogger.DONE, "lyrics_marry",
                                         song_label, detail=raw["filename"])
@@ -1228,8 +1291,9 @@ class SqViewWorker(_LoggingWorker):
                     or SqViewReader.match_lyrics(title, lyrics_index))
                 if fname:
                     try:
-                        use_lyric(os.path.join(self.lyrics_dir, fname), fname)
-                        lyrics_file = fname
+                        lyrics_file = use_lyric(
+                            os.path.join(self.lyrics_dir, fname), fname,
+                            song_label)
                         self._file_step(MigrationLogger.DONE, "lyrics_match",
                                         song_label, detail=raw["filename"])
                     except Exception as e:
@@ -1476,6 +1540,8 @@ class SqViewWorker(_LoggingWorker):
             f"{_t('mig_log_summary_lyrics', count=lyrics_copied)}\n"
             + (_t('mig_sqv_summary_lyrics_db', count=lyrics_created) + "\n"
                if lyrics_created else "")
+            + (_t('mig_sqv_summary_lyrics_converted', count=lyrics_converted)
+               + "\n" if lyrics_converted else "")
             + f"{_t('mig_log_summary_db', path=db_path)}\n"
             + blind_note
             + f"{'='*50}"

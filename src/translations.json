@@ -5152,6 +5152,26 @@
     "en": "Lyrics created as HTML from SqView database",
     "ja": "SqView データベースから Lyrics を HTML として作成"
   },
+  "mig_cat_lyrics_converted": {
+    "de": "Lyrics nach HTML umgewandelt",
+    "en": "Lyrics converted to HTML",
+    "ja": "Lyrics を HTML に変換"
+  },
+  "mig_cat_lyrics_convert_failed": {
+    "de": "Lyrics nicht umwandelbar (Original kopiert)",
+    "en": "Lyrics could not be converted (original copied)",
+    "ja": "Lyrics を変換できません（元のファイルをコピー）"
+  },
+  "mig_cat_lyrics_doc_kept": {
+    "de": "Word-97-Datei (.doc) unverändert kopiert, Callers Caddy kann sie nicht anzeigen",
+    "en": "Word 97 file (.doc) copied unchanged, Callers Caddy cannot display it",
+    "ja": "Word 97 ファイル (.doc) をそのままコピー（Callers Caddy では表示できません）"
+  },
+  "mig_sqv_summary_lyrics_converted": {
+    "de": "Lyrics nach HTML umgewandelt (.mht/.docx/.pdf): {count}",
+    "en": "Lyrics converted to HTML (.mht/.docx/.pdf): {count}",
+    "ja": "HTML に変換した Lyrics (.mht/.docx/.pdf): {count}"
+  },
   "mig_cat_lyrics_lock_skipped": {
     "de": "Office-Sperrdatei als Lyrics verknüpft (übersprungen)",
     "en": "Office lock file linked as lyrics (skipped)",
