@@ -30,6 +30,9 @@ def _p(name, known=()):
     # Markierungs-Kuerzel mit Komma vor dem Label
     ("N , RYL 0120 - Blue Eyes", ("Blue Eyes", "RYL", "0120")),
     ("N, SIR 303 - Happy Hobo", ("Happy Hobo", "SIR", "303")),
+    # Label vorne und hinten (Download-Namen)
+    ("GP 508 (NL) - Sea Dance - GP 508 (NL)", ("Sea Dance", "GP", "508")),
+    ("ESP 227 - Bright Fire - ESP 227", ("Bright Fire", "ESP", "227")),
 ])
 def test_bisher_verpasste_labels(name, expected):
     assert _p(name) == expected
@@ -107,6 +110,9 @@ from migration.sqview_reader import split_title_prefix  # noqa: E402
     ("2 Arms of Sun", ("Arms of Sun", "2")),
     ("0 8 Days A Week", ("8 Days A Week", "0")),    # nur EINE Ebene
     ("02 Big Paradise", ("Big Paradise", "")),      # CD-Tracknummer
+    ("00Rock Night", ("Rock Night", "")),           # ... ohne Leerzeichen
+    ("007 Agent", ("007 Agent", "")),
+    ("0815 Tune", ("0815 Tune", "")),
     ("8 Days A Week", ("8 Days A Week", "")),       # echte Titel bleiben
     ("9 to 5", ("9 to 5", "")),
     ("10 Meter geh", ("10 Meter geh", "")),
@@ -123,3 +129,12 @@ def test_song_dict_kennziffer():
                                      "C:\\SqView\\MP3\\RYL 610 - 1 Glory Road.mp3")
     assert (d["title"], d["label"], d["title_mark"]) == (
         "Glory Road", "RYL 610", "1")
+
+
+def test_label_vorne_und_hinten_ist_variante():
+    """Die NL-Datei mit doppeltem Label gehoert zum Song ohne Zusatz."""
+    import zip_import
+    from migration import sqview_variants as v
+    m, l, r = v._lists()
+    assert (zip_import.song_key("GP 508 (NL) - Sea Dance - GP 508 (NL)", m, l, r)
+            == zip_import.song_key("GP 508 - Sea Dance", m, l, r))

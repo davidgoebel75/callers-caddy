@@ -34,10 +34,11 @@ def parse_sqview_name(stem: str) -> song_match.ParsedName:
 # Ziffer vor dem Titel (intern#307, Entscheidung David 15.12.2026):
 # - einzelne 0/1/2 + Leerzeichen ('1 Glory Days', '0 Avicii - Hey Brother'):
 #   Kennzeichen des Nutzers -> aus dem Titel, als Genre 'SqView <Ziffer>'
-# - CD-Tracknummer mit fuehrender Null ('02 Conquest of Paradise'): weg
+# - CD-Tracknummer mit fuehrender Null ('02 Conquest of Paradise'): weg,
+#   auch ohne Leerzeichen vor einem Buchstaben ('00Yakety Yak')
 # Echte Titel mit Zahl ('8 Days A Week', '9 to 5', '10 Meter geh') bleiben.
 _TITLE_MARK = re.compile(r"^([0-2])\s+(?=\S)")
-_TITLE_TRACK = re.compile(r"^0\d\s+(?=\S)")
+_TITLE_TRACK = re.compile(r"^0\d(?:\s+(?=\S)|(?=[^\W\d_]))")
 PREFIX_GENRE = "SqView {mark}"
 
 

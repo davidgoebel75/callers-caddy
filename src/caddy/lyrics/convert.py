@@ -24,6 +24,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 from urllib.parse import urljoin, unquote
 
+QT_FREE = True
+
 # Endungen, die convert_to_html() nach HTML bringt
 CONVERTIBLE_EXTS = (".docx", ".mht", ".mhtml", ".pdf")
 

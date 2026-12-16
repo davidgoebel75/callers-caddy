@@ -469,6 +469,13 @@ def split_title_label(name: str, labelmap: Optional[dict] = None) -> tuple:
         return _out(m.group(1), m.group(2))
     core = _label_core(right, True)
     if core:
+        # Label vorne und hinten ('GP 508 (NL) - The Dance - GP 508 (NL)',
+        # Download-Namen, intern#307): Titel ist das Mittelstueck
+        if '-' in left:
+            lead, mid = left.split('-', 1)
+            if (mid.strip() and _norm_key(_label_core(lead.strip(), False))
+                    == _norm_key(core)):
+                return _out(mid, core)
         return _out(left, core)
     core = _label_core(left2, False)
     if core:
