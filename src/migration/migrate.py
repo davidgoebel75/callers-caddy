@@ -45,6 +45,7 @@ from migration.sqview_variants import (AudioScope, best_match,
                                       apply_variants, scan_groups,
                                       merge_same_file)
 from migration.sqview_variant_dialog import VariantDialog
+from migration import sqview_playlists
 from migration.converter import Converter
 from migration.db_writer import DbWriter
 from song_db import CHECK_LABEL_GENRE_NAME
@@ -176,6 +177,12 @@ class MigrationLogger:
         "history_no_song": "HISTORY",
         "history_no_group": "HISTORY",
         "genres": "GENRE",
+        "mark_list": "GENRE",
+        "mark_no_song": "GENRE",
+        "playlist": "PLAYLIST",
+        "playlist_no_song": "PLAYLIST",
+        "playlist_empty": "PLAYLIST",
+        "playlist_write_failed": "PLAYLIST",
         "classified": "TYPE",
     }
 
@@ -1419,6 +1426,13 @@ class SqViewWorker(_LoggingWorker):
                 song_path_to_id.setdefault(alias['filename'].lower(), song_id)
                 song_path_to_id.setdefault(
                     SqViewReader.path_key(alias['fullpath']), song_id)
+            # Tatsaechlich gefundene Dateien (umbenannt, ' statt [¤], ...):
+            # M3U-Listen zeigen auf diese Namen, nicht auf den DB-Eintrag
+            for found in [raw.get('_src')] + [a.get('_src') for a in
+                                              raw.get('_aliases', [])]:
+                if found:
+                    song_path_to_id.setdefault(
+                        os.path.basename(found).lower(), song_id)
             songs_ok += 1
 
             current += 1
@@ -1521,6 +1535,10 @@ class SqViewWorker(_LoggingWorker):
         if no_song_match > 0:
             self._both("  \u26a0 " + _t("mig_sqv_history_no_song", count=no_song_match))
 
+        # --- P1 Markierungen, P2 M3U-Playlists ---
+        pl_written, pl_entries = self._import_lists(
+            reader, writer, song_path_to_id, [self.music_dir] + list(music_dirs))
+
         # Stats aufbauen
         writer.rebuild_stats()
 
@@ -1542,6 +1560,8 @@ class SqViewWorker(_LoggingWorker):
                if lyrics_created else "")
             + (_t('mig_sqv_summary_lyrics_converted', count=lyrics_converted)
                + "\n" if lyrics_converted else "")
+            + (_t('mig_sqv_summary_playlists', count=pl_written,
+                  entries=pl_entries) + "\n" if pl_written else "")
             + f"{_t('mig_log_summary_db', path=db_path)}\n"
             + blind_note
             + f"{'='*50}"
@@ -1554,6 +1574,65 @@ class SqViewWorker(_LoggingWorker):
         reader.close()
         self._logger.info(summary_text)
         self._finish(summary_text)
+
+    def _import_lists(self, reader, writer, song_path_to_id, music_dirs):
+        """P1: SqView-Markierungen als Genre, P2: M3U als CC-Playlists.
+        Gibt (geschriebene Playlists, Eintraege) zurueck."""
+        refs = {sid: sqview_playlists.SongRef(*v)
+                for sid, v in writer.song_refs().items()}
+
+        # P1: markext1..3 -> Genre "SqView Liste N"
+        marks, marks_missing = sqview_playlists.mark_song_ids(
+            reader.read_marks(), song_path_to_id)
+        for list_no, ids in marks.items():
+            name = _t("mig_sqv_genre_mark_list", n=list_no)
+            gid = writer.insert_genre(name)
+            for sid in ids:
+                writer.link_song_genre(sid, gid)
+            writer.commit()
+            self._file_step(MigrationLogger.DONE, "mark_list",
+                            detail=f"{name}: {len(ids)}")
+            self._both("  \u2705 " + _t("mig_sqv_marks_imported",
+                                         name=name, count=len(ids)))
+        if marks_missing:
+            self._file_step(MigrationLogger.WARNING, "mark_no_song",
+                            detail=str(marks_missing))
+
+        # P2: M3U -> playlists/SqView/<Ordner>/<Name>.txt
+        root = sqview_playlists.sqview_root(self.sqview_db_path, self.music_dir)
+        files = sqview_playlists.find_m3u_files(root, music_dirs)
+        if not files:
+            return 0, 0
+        self._both(f"\n--- {_t('mig_sqv_sec_playlists', count=len(files))} ---")
+        playlists_dir = os.path.join(self.target_dir, "playlists")
+        written = entries = missing = dupes = 0
+        for pl in sqview_playlists.convert_all(files, root, song_path_to_id, refs):
+            for entry in pl.missing:
+                self._file_step(MigrationLogger.WARNING, "playlist_no_song",
+                                detail=f"{pl.target}: {entry}")
+            missing += len(pl.missing)
+            dupes += pl.duplicates
+            if not pl.lines:
+                self._file_step(MigrationLogger.WARNING, "playlist_empty",
+                                detail=pl.source)
+                continue
+            try:
+                sqview_playlists.write_playlist(playlists_dir, pl)
+            except OSError as e:
+                self._file_step(MigrationLogger.ERROR, "playlist_write_failed",
+                                detail=f"{pl.target}: {e}")
+                continue
+            written += 1
+            entries += len(pl.lines)
+            self._file_step(MigrationLogger.DONE, "playlist",
+                            detail=f"{pl.target} ({len(pl.lines)})")
+        self._both("  \u2705 " + _t("mig_sqv_playlists_imported",
+                                     count=written, entries=entries))
+        if dupes:
+            self._both("     " + _t("mig_sqv_playlists_dupes", count=dupes))
+        if missing:
+            self._both("  \u26a0 " + _t("mig_sqv_playlists_no_song", count=missing))
+        return written, entries
 
 
 # ===========================================================================

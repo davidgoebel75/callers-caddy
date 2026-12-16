@@ -366,6 +366,21 @@ class SqViewReader:
             cur.execute("SELECT name, value FROM ini")
         return {row[0]: row[1] for row in cur.fetchall()}
 
+    def read_marks(self) -> dict[int, list[str]]:
+        """Markierte Songs der SqView-Listen 1-3 (markext1..3): {Nummer: [Pfade]}."""
+        cur = self._conn.cursor()
+        marks = {}
+        for n in (1, 2, 3):
+            try:
+                cur.execute(f'SELECT path FROM "markext{n}"')
+            except sqlite3.Error:
+                continue
+            paths = [str(p or "") for (p,) in cur.fetchall()]
+            paths = [p for p in paths if p.strip()]
+            if paths:
+                marks[n] = paths
+        return marks
+
     def get_music_dirs(self) -> list[str]:
         """Liest die konfigurierten Musik-Verzeichnisse aus der INI."""
         ini = self.read_ini("music - dirpath")

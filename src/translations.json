@@ -5172,6 +5172,71 @@
     "en": "Lyrics converted to HTML (.mht/.docx/.pdf): {count}",
     "ja": "HTML に変換した Lyrics (.mht/.docx/.pdf): {count}"
   },
+  "mig_sqv_sec_playlists": {
+    "de": "SqView-Playlists ({count})",
+    "en": "SqView playlists ({count})",
+    "ja": "SqView プレイリスト ({count})"
+  },
+  "mig_sqv_playlists_imported": {
+    "de": "{count} Playlists mit {entries} Einträgen nach playlists/SqView übernommen",
+    "en": "{count} playlists with {entries} entries imported to playlists/SqView",
+    "ja": "{count} 件のプレイリスト（{entries} 項目）を playlists/SqView にインポートしました"
+  },
+  "mig_sqv_playlists_dupes": {
+    "de": "{count} Mehrfach-Einträge weggelassen (Varianten sind ein Song)",
+    "en": "{count} repeated entries left out (variants are one song)",
+    "ja": "{count} 件の重複項目を省略しました（バリエーションは 1 曲）"
+  },
+  "mig_sqv_playlists_no_song": {
+    "de": "{count} Playlist-Einträge ohne Song (Details im Logfile)",
+    "en": "{count} playlist entries without a song (details in the log file)",
+    "ja": "曲のないプレイリスト項目 {count} 件（詳細はログファイル）"
+  },
+  "mig_sqv_summary_playlists": {
+    "de": "Playlists: {count} ({entries} Einträge)",
+    "en": "Playlists: {count} ({entries} entries)",
+    "ja": "プレイリスト: {count}（{entries} 項目）"
+  },
+  "mig_sqv_genre_mark_list": {
+    "de": "SqView Liste {n}",
+    "en": "SqView list {n}",
+    "ja": "SqView リスト {n}"
+  },
+  "mig_sqv_marks_imported": {
+    "de": "Markierte Songs als Genre „{name}“: {count}",
+    "en": "Marked songs as genre \"{name}\": {count}",
+    "ja": "マークされた曲をジャンル「{name}」に: {count}"
+  },
+  "mig_cat_mark_list": {
+    "de": "SqView-Markierungen als Genre übernommen",
+    "en": "SqView marks kept as genre",
+    "ja": "SqView のマークをジャンルとして保持"
+  },
+  "mig_cat_mark_no_song": {
+    "de": "SqView-Markierungen ohne Song",
+    "en": "SqView marks without a song",
+    "ja": "曲のない SqView マーク"
+  },
+  "mig_cat_playlist": {
+    "de": "M3U als Playlist übernommen",
+    "en": "M3U imported as playlist",
+    "ja": "M3U をプレイリストとしてインポート"
+  },
+  "mig_cat_playlist_no_song": {
+    "de": "Playlist-Eintrag ohne Song übersprungen",
+    "en": "Playlist entry skipped (no song match)",
+    "ja": "プレイリスト項目をスキップ（曲と一致せず）"
+  },
+  "mig_cat_playlist_empty": {
+    "de": "M3U ohne passende Songs übersprungen",
+    "en": "M3U skipped (no matching songs)",
+    "ja": "一致する曲のない M3U をスキップ"
+  },
+  "mig_cat_playlist_write_failed": {
+    "de": "Playlist konnte nicht geschrieben werden",
+    "en": "Playlist could not be written",
+    "ja": "プレイリストを書き込めませんでした"
+  },
   "mig_cat_lyrics_lock_skipped": {
     "de": "Office-Sperrdatei als Lyrics verknüpft (übersprungen)",
     "en": "Office lock file linked as lyrics (skipped)",
