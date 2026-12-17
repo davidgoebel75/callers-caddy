@@ -8527,6 +8527,11 @@ def main():
 
     app = QApplication(sys.argv)
 
+    # intern#314: zyklischer GC nur im Main-Thread, sonst zerstoert er
+    # Qt-Objekte in Worker-Threads
+    import gc_main_thread
+    gc_main_thread.install(app)
+
     # --- Audio-Backend-Selbsttest -----------------------------------------
     # sounddevice/soundfile laden native DLLs (PortAudio/libsndfile). Schlaegt
     # das fehl (Virenscanner blockiert die DLL, ZIP nicht entsperrt), starten

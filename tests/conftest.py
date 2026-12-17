@@ -87,6 +87,20 @@ def keep(qapp):
 
 
 @pytest.fixture(autouse=True)
+def _gc_im_main_thread():
+    """Wie in der App (gc_main_thread, intern#314): kein automatischer GC,
+    gesammelt wird nach jedem Test auf dem Main-Thread. Sonst raeumte ein
+    Worker-Thread Qt-Reste frueherer Tests ab, und Test F stuerzte ab.
+    Als autouse-Fixture zuletzt abgebaut, also nach `keep`."""
+    import gc
+
+    import gc_main_thread
+    gc.disable()
+    yield
+    gc_main_thread.collect_due()
+
+
+@pytest.fixture(autouse=True)
 def _fresh_fuzzy_cache(monkeypatch):
     """Der Fuzzy-Cache des Call-Mapping-Dialogs haelt die ganze Sitzung
     (sequence_mapper.fuzzy_suggest_cache). Jeder Test beginnt leer, sonst
