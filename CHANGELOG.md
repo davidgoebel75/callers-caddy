@@ -6,6 +6,14 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 
 ---
 
+## 2.2.1 — SqView-Migration (2026-12-17)
+
+### Verbesserungen
+- **Umstieg von SqView deutlich vollständiger.** Die Migration wurde an kompletten Datenbeständen von Umsteigern überarbeitet. Sie übernimmt jetzt alle Audiodateien und findet verschobene Dateien über den Namen wieder; Varianten eines Songs (etwa mit und ohne Melodie) werden zusammengeführt. Bewertung, Lautstärke, Kommentar und Tempo kommen mit, Marker werden zu Sprungmarken. Lyrics werden aus der SqView-Datenbank und dem Lyrics-Katalog übernommen, Word-, MHT- und PDF-Dateien in HTML umgewandelt, und nur die tatsächlich genutzten Lyrics kopiert. Playlists (M3U) und Markierungen landen als Playlists und Genre in Callers Caddy. Titel aus Dateinamen werden sauberer zerlegt (Label, Nummer, Tracknummer), und ein Absturz bei bestimmten Tonhöhen-Einträgen ist behoben.
+
+### Fehlerbehebungen
+- **Seltener Absturz bei laufender Hintergrundarbeit behoben.** Die Speicherbereinigung von Python lief bisher in dem Thread, der gerade Speicher brauchte, etwa beim Diagnose-Test „Externe Last“, beim Import oder in der Audio-Zufuhr. Lag dabei ein nicht mehr benutztes Fenster-Element im Speicher, wurde es dort gelöscht. Räumte die Oberfläche gleichzeitig ein Fenster ab, stürzte die App ab. Jetzt räumt nur noch die Oberfläche selbst auf, einmal pro Sekunde.
+
 ## 2.2.0 — Lokations-Gruppen & neues Sequenzen-Fenster (2026-12-11)
 
 ### Verbesserungen
@@ -29,7 +37,6 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 ### Fehlerbehebungen
 - **Pfeil und Trichter der Filterspalte in allen Themes gut sichtbar.** In den hellen Themes Win11 und Light war der Pfeil zum Einklappen der Filterspalte weiß auf hellem Grund, in Elegant dunkel auf dunklem Grund, also kaum zu sehen; dasselbe galt für den Trichter der zugeklappten Leiste. Beide haben jetzt die Textfarbe des Themes. Außerdem sind die Links „alle zurücksetzen“ und „zurücksetzen“ in den Themes Default und Light etwas kräftiger und damit besser lesbar.
 - **Dialoge räumen beim Schließen hinter sich auf.** Alle Fenster und Rückfragen, etwa Einstellungen, Import, Feedback, Lokation, Call-Mapping, Abendplaner, Lyrics oder Songdaten, blieben nach dem Schließen unsichtbar im Speicher liegen und sammelten sich mit jedem Öffnen an. Das konnte wie beim Sequenz-Editor nach einiger Zeit zu einem Absturz führen. Jetzt werden sie beim Schließen abgeräumt.
-- **Seltener Absturz bei laufender Hintergrundarbeit behoben.** Die Speicherbereinigung von Python lief bisher in dem Thread, der gerade Speicher brauchte, etwa beim Diagnose-Test „Externe Last“, beim Import oder in der Audio-Zufuhr. Lag dabei ein nicht mehr benutztes Fenster-Element im Speicher, wurde es dort gelöscht. Räumte die Oberfläche gleichzeitig ein Fenster ab, stürzte die App ab. Jetzt räumt nur noch die Oberfläche selbst auf, einmal pro Sekunde.
 - **Diagnose-Center schließen, während Test F läuft.** Wer das Diagnose-Center bei laufendem Test „Externe Last“ schloss, riss die App mit, spätestens beim Beenden. Jetzt bricht der Test ab und läuft im Hintergrund aus.
 - **Kein Absturz mehr nach mehrmaligem Bearbeiten von Sequenzen.** Wurde der Sequenz-Editor mehrmals hintereinander geöffnet und wieder geschlossen, beendete sich Callers Caddy nach einigen Malen ohne Meldung, oft erst beim nächsten Klick, etwa beim Filtern der Sequenzliste. Jetzt räumt der Editor beim Schließen hinter sich auf.
 - **„Ausgeblendete Sequenzen beim Start anzeigen“ wirkt wieder.** Setzte eine Regel mit „App Started“ den Sequenz-Typ oder einen anderen Filter, waren die ausgeblendeten Sequenzen gleich nach dem Start wieder verschwunden. Jetzt beendet erst der erste Filter- oder Programmwechsel danach das Einblenden.
