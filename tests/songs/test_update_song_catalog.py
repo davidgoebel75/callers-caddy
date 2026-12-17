@@ -44,6 +44,22 @@ def test_stark_geschrumpfter_katalog_wird_abgelehnt(tmp_path, target):
     assert err and "geschrumpft" in err
 
 
+def test_zeilen_ohne_titel_oder_code_werden_abgelehnt(tmp_path, target):
+    """Verschobene Scraper-Spalten (intern#319): Titel leer, Code im Label-Feld."""
+    good = [f"Song {i},Lbl,L,{i},Patter,,,," for i in range(100)]
+    for broken in (",CHIC-4108,Chic Recordings,,Easy,Patter,,,",   # Titel leer
+                   "Titel,Lbl,,7,Patter,,,,"):                      # Label Code leer
+        rows, err = tool.validate(_csv(tmp_path / "src.csv", good + [broken]))
+        assert rows == [] and "ohne Song Title oder Label Code" in err
+
+
+def test_zeile_ohne_nummer_ist_erlaubt(tmp_path, target):
+    """Im Katalog gibt es echte Songs ohne Nummer - die bleiben gueltig."""
+    good = [f"Song {i},Lbl,L,{i},Patter,,,," for i in range(100)]
+    rows, err = tool.validate(_csv(tmp_path / "src.csv", good + ["Annie,10+1,10+1,,Patter,,,,"]))
+    assert not err and len(rows) == 101
+
+
 def test_diff_neu_und_entfallen(tmp_path, target):
     lines = [f"Song {i},Lbl,L,{i},Patter,,,," for i in range(1, 100)] + ["Neu,Lbl,L,500,Patter,,,,"]
     rows, err = tool.validate(_csv(tmp_path / "src.csv", lines))

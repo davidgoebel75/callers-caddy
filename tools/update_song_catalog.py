@@ -73,6 +73,15 @@ def validate(source: Path) -> tuple:
         return [], f"Unerwartete Spalten: {header} (erwartet {COLUMNS})"
     if not rows:
         return [], "Quelle ist leer"
+    # Zeilen pruefen, nicht nur die Kopfzeile: ein Scraper mit verschobenen
+    # Spalten liefert sonst Songs ohne Titel (intern#319). Nummer darf fehlen.
+    bad = [(i, r) for i, r in enumerate(rows, start=2)
+           if not (r.get("Song Title") or "").strip() or not (r.get("Label Code") or "").strip()]
+    if bad:
+        examples = "; ".join(f"Zeile {i}: {r.get('Label Code', '')}-{r.get('Number', '')} "
+                             f"{r.get('Label', '')!r}" for i, r in bad[:5])
+        return [], (f"{len(bad)} Zeile(n) ohne Song Title oder Label Code "
+                    f"(z. B. {examples}) - Quelle pruefen, nichts uebernommen")
     if TARGET.is_file():
         _h, old = _read(TARGET)
         if old and len(rows) < len(old) * MIN_KEEP_RATIO:
