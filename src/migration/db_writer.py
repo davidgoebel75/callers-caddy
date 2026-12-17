@@ -225,6 +225,15 @@ class DbWriter:
         self.set_property(song_id, f"{kind}_{idx}_name", name)
         self.set_property(song_id, f"{kind}_{idx}_file", filename)
 
+    def song_refs(self) -> dict:
+        """{song_id: (title, filename, is_pattern, is_singing, loop_in,
+        loop_out)} aller Songs."""
+        cur = self._conn.execute(
+            "SELECT id, title, filename, is_pattern, is_singing, loop_in, loop_out "
+            "FROM songs;")
+        return {r[0]: (r[1], r[2], bool(r[3]), bool(r[4]), r[5], r[6])
+                for r in cur.fetchall()}
+
     def get_song_count(self) -> int:
         cur = self._conn.execute("SELECT COUNT(*) FROM songs;")
         return cur.fetchone()[0]

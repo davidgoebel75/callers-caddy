@@ -5117,6 +5117,131 @@
     "en": "{count} lyrics copied",
     "ja": "{count} 件の Lyrics をコピーしました"
   },
+  "mig_sqv_lyrics_scope_title": {
+    "de": "Welche Lyrics übernehmen?",
+    "en": "Which lyrics to import?",
+    "ja": "どの Lyrics を取り込みますか？"
+  },
+  "mig_sqv_lyrics_scope_text": {
+    "de": "Welche Lyrics sollen aus SqView übernommen werden?\n\n• Verknüpfte + per Namen gefundene (empfohlen): die Lyrics, die du in SqView einem Song zugeordnet hast, plus Dateien, deren Name zu einem Song passt. Kopiert werden nur diese Dateien.\n• Nur verknüpfte: ausschließlich die in SqView zugeordneten Lyrics. Ergibt die schlankste Bibliothek.\n• Ganze Bibliothek: alle Dateien aus dem Lyrics-Ordner, auch solche ohne passenden Song.\n\nLyrics, die SqView in seiner Datenbank speichert ([db]), werden in jedem Fall als HTML-Datei angelegt.",
+    "en": "Which lyrics should be imported from SqView?\n\n• Linked + found by name (recommended): the lyrics you assigned to a song in SqView, plus files whose name matches a song. Only these files are copied.\n• Linked only: just the lyrics assigned in SqView. Gives the leanest library.\n• Whole library: every file from the lyrics folder, including those without a matching song.\n\nLyrics that SqView keeps in its database ([db]) are always created as HTML files.",
+    "ja": "SqView からどの Lyrics を取り込みますか？\n\n• リンク済み + 名前で検出（推奨）: SqView で曲に割り当てた Lyrics と、名前が曲に一致するファイル。コピーされるのはこれらのファイルのみです。\n• リンク済みのみ: SqView で割り当てた Lyrics だけ。最もコンパクトなライブラリになります。\n• ライブラリ全体: Lyrics フォルダ内のすべてのファイル（一致する曲がないものも含む）。\n\nSqView がデータベースに保存している Lyrics（[db]）は、常に HTML ファイルとして作成されます。"
+  },
+  "mig_sqv_lyrics_scope_btn_matched": {
+    "de": "Verknüpfte + per Namen gefundene",
+    "en": "Linked + found by name",
+    "ja": "リンク済み + 名前で検出"
+  },
+  "mig_sqv_lyrics_scope_btn_linked": {
+    "de": "Nur verknüpfte",
+    "en": "Linked only",
+    "ja": "リンク済みのみ"
+  },
+  "mig_sqv_lyrics_scope_btn_all": {
+    "de": "Ganze Bibliothek",
+    "en": "Whole library",
+    "ja": "ライブラリ全体"
+  },
+  "mig_sqv_summary_lyrics_db": {
+    "de": "Lyrics aus der SqView-Datenbank erzeugt: {count}",
+    "en": "Lyrics created from the SqView database: {count}",
+    "ja": "SqView データベースから作成した Lyrics: {count}"
+  },
+  "mig_cat_lyrics_db_created": {
+    "de": "Lyrics aus SqView-Datenbank als HTML erzeugt",
+    "en": "Lyrics created as HTML from SqView database",
+    "ja": "SqView データベースから Lyrics を HTML として作成"
+  },
+  "mig_cat_lyrics_converted": {
+    "de": "Lyrics nach HTML umgewandelt",
+    "en": "Lyrics converted to HTML",
+    "ja": "Lyrics を HTML に変換"
+  },
+  "mig_cat_lyrics_convert_failed": {
+    "de": "Lyrics nicht umwandelbar (Original kopiert)",
+    "en": "Lyrics could not be converted (original copied)",
+    "ja": "Lyrics を変換できません（元のファイルをコピー）"
+  },
+  "mig_cat_lyrics_doc_kept": {
+    "de": "Word-97-Datei (.doc) unverändert kopiert, Callers Caddy kann sie nicht anzeigen",
+    "en": "Word 97 file (.doc) copied unchanged, Callers Caddy cannot display it",
+    "ja": "Word 97 ファイル (.doc) をそのままコピー（Callers Caddy では表示できません）"
+  },
+  "mig_sqv_summary_lyrics_converted": {
+    "de": "Lyrics nach HTML umgewandelt (.mht/.docx/.pdf): {count}",
+    "en": "Lyrics converted to HTML (.mht/.docx/.pdf): {count}",
+    "ja": "HTML に変換した Lyrics (.mht/.docx/.pdf): {count}"
+  },
+  "mig_sqv_sec_playlists": {
+    "de": "SqView-Playlists ({count})",
+    "en": "SqView playlists ({count})",
+    "ja": "SqView プレイリスト ({count})"
+  },
+  "mig_sqv_playlists_imported": {
+    "de": "{count} Playlists mit {entries} Einträgen nach playlists/SqView übernommen",
+    "en": "{count} playlists with {entries} entries imported to playlists/SqView",
+    "ja": "{count} 件のプレイリスト（{entries} 項目）を playlists/SqView にインポートしました"
+  },
+  "mig_sqv_playlists_dupes": {
+    "de": "{count} Mehrfach-Einträge weggelassen (Varianten sind ein Song)",
+    "en": "{count} repeated entries left out (variants are one song)",
+    "ja": "{count} 件の重複項目を省略しました（バリエーションは 1 曲）"
+  },
+  "mig_sqv_playlists_no_song": {
+    "de": "{count} Playlist-Einträge ohne Song (Details im Logfile)",
+    "en": "{count} playlist entries without a song (details in the log file)",
+    "ja": "曲のないプレイリスト項目 {count} 件（詳細はログファイル）"
+  },
+  "mig_sqv_summary_playlists": {
+    "de": "Playlists: {count} ({entries} Einträge)",
+    "en": "Playlists: {count} ({entries} entries)",
+    "ja": "プレイリスト: {count}（{entries} 項目）"
+  },
+  "mig_sqv_genre_mark_list": {
+    "de": "SqView Liste {n}",
+    "en": "SqView list {n}",
+    "ja": "SqView リスト {n}"
+  },
+  "mig_sqv_marks_imported": {
+    "de": "Markierte Songs als Genre „{name}“: {count}",
+    "en": "Marked songs as genre \"{name}\": {count}",
+    "ja": "マークされた曲をジャンル「{name}」に: {count}"
+  },
+  "mig_cat_mark_list": {
+    "de": "SqView-Markierungen als Genre übernommen",
+    "en": "SqView marks kept as genre",
+    "ja": "SqView のマークをジャンルとして保持"
+  },
+  "mig_cat_mark_no_song": {
+    "de": "SqView-Markierungen ohne Song",
+    "en": "SqView marks without a song",
+    "ja": "曲のない SqView マーク"
+  },
+  "mig_cat_playlist": {
+    "de": "M3U als Playlist übernommen",
+    "en": "M3U imported as playlist",
+    "ja": "M3U をプレイリストとしてインポート"
+  },
+  "mig_cat_playlist_no_song": {
+    "de": "Playlist-Eintrag ohne Song übersprungen",
+    "en": "Playlist entry skipped (no song match)",
+    "ja": "プレイリスト項目をスキップ（曲と一致せず）"
+  },
+  "mig_cat_playlist_empty": {
+    "de": "M3U ohne passende Songs übersprungen",
+    "en": "M3U skipped (no matching songs)",
+    "ja": "一致する曲のない M3U をスキップ"
+  },
+  "mig_cat_playlist_write_failed": {
+    "de": "Playlist konnte nicht geschrieben werden",
+    "en": "Playlist could not be written",
+    "ja": "プレイリストを書き込めませんでした"
+  },
+  "mig_cat_lyrics_lock_skipped": {
+    "de": "Office-Sperrdatei als Lyrics verknüpft (übersprungen)",
+    "en": "Office lock file linked as lyrics (skipped)",
+    "ja": "Office のロックファイルが Lyrics としてリンク（スキップ）"
+  },
   "mig_sqv_sec_db": {
     "de": "Datenbank",
     "en": "Database",
@@ -5257,6 +5382,26 @@
     "en": "Blind entry without MP3 (no music folder given)",
     "ja": "MP3 なしのブラインドエントリ（音楽フォルダ未指定）"
   },
+  "mig_cat_mp3_fuzzy": {
+    "de": "Datei unter abweichendem Namen gefunden und verknüpft",
+    "en": "File found under a different name and linked",
+    "ja": "別名のファイルを見つけてリンクしました"
+  },
+  "mig_sqv_songs_fuzzy": {
+    "de": "davon {count} unter abweichendem Dateinamen gefunden",
+    "en": "of which {count} found under a different file name",
+    "ja": "うち {count} 曲は別のファイル名で見つかりました"
+  },
+  "mig_sqv_songs_artist": {
+    "de": "{count} mit Caller aus dem SqView-Plattenkatalog",
+    "en": "{count} with caller from the SqView record catalog",
+    "ja": "{count} 曲に SqView レコードカタログのコーラーを設定"
+  },
+  "mig_cat_mp3_unsupported": {
+    "de": "Audioformat wird nicht unterstützt, Song übersprungen",
+    "en": "Audio format not supported, song skipped",
+    "ja": "非対応の音声形式のため曲をスキップしました"
+  },
   "mig_cat_mp3_copy_failed": {
     "de": "MP3-Kopie fehlgeschlagen",
     "en": "MP3 copy failed",
@@ -5276,6 +5421,11 @@
     "de": "Lyrics laut SqView-Zuordnung nicht gefunden",
     "en": "Lyrics from SqView assignment not found",
     "ja": "SqView の割り当ての Lyrics が見つかりません"
+  },
+  "mig_cat_lyrics_catalog": {
+    "de": "Lyrics über den SqView-Lyrics-Katalog (Label) gefunden",
+    "en": "Lyrics found via the SqView lyrics catalog (label)",
+    "ja": "SqView の Lyrics カタログ（レーベル）で Lyrics を検出"
   },
   "mig_cat_lyrics_match": {
     "de": "Lyrics gefunden und eingetragen",
@@ -5311,6 +5461,81 @@
     "de": "BPM übernommen",
     "en": "BPM imported",
     "ja": "BPM をインポート"
+  },
+  "mig_cat_tempo": {
+    "de": "Tempo übernommen",
+    "en": "Tempo imported",
+    "ja": "テンポをインポート"
+  },
+  "mig_cat_volume": {
+    "de": "Lautstärke übernommen",
+    "en": "Volume imported",
+    "ja": "音量をインポート"
+  },
+  "mig_cat_markers": {
+    "de": "Marker als Sprungmarken übernommen",
+    "en": "Markers imported as jump markers",
+    "ja": "マーカーをジャンプマーカーとしてインポート"
+  },
+  "mig_cat_speed_ignored": {
+    "de": "SqView-Geschwindigkeit (speed) nicht übernommen, bitte Tempo prüfen",
+    "en": "SqView speed not imported, please check the tempo",
+    "ja": "SqView の速度（speed）はインポートされていません。テンポを確認してください"
+  },
+  "mig_cat_comment": {
+    "de": "Kommentar als Song-Eigenschaft übernommen",
+    "en": "Comment imported as song property",
+    "ja": "コメントを曲のプロパティとしてインポート"
+  },
+  "mig_sqv_songs_quality": {
+    "de": "{count} mit Bewertung",
+    "en": "{count} with rating",
+    "ja": "{count} 曲に評価あり"
+  },
+  "mig_sqv_songs_tempo": {
+    "de": "{count} mit eigenem Tempo",
+    "en": "{count} with custom tempo",
+    "ja": "{count} 曲に個別のテンポあり"
+  },
+  "mig_sqv_songs_volume": {
+    "de": "{count} mit eigener Lautstärke",
+    "en": "{count} with custom volume",
+    "ja": "{count} 曲に個別の音量あり"
+  },
+  "mig_sqv_songs_markers": {
+    "de": "{count} mit Sprungmarken",
+    "en": "{count} with jump markers",
+    "ja": "{count} 曲にジャンプマーカーあり"
+  },
+  "mig_sqv_songs_speed_ignored": {
+    "de": "{count} mit SqView-Geschwindigkeit, nicht übernommen",
+    "en": "{count} with SqView speed, not imported",
+    "ja": "{count} 曲に SqView の速度設定あり（未インポート）"
+  },
+  "mig_sqv_songs_comment": {
+    "de": "{count} mit Kommentar",
+    "en": "{count} with comment",
+    "ja": "{count} 曲にコメントあり"
+  },
+  "mig_cat_label_check": {
+    "de": "Label vermutet, aber nicht erkannt – Marker CHECK: LABEL gesetzt",
+    "en": "Label suspected but not recognised – marker CHECK: LABEL set",
+    "ja": "レーベルが推定されましたが認識できません – マーカー CHECK: LABEL を設定"
+  },
+  "mig_sqv_songs_label_check": {
+    "de": "{count} mit Marker CHECK: LABEL (Label bitte nachtragen)",
+    "en": "{count} marked CHECK: LABEL (please add the label)",
+    "ja": "{count} 曲に CHECK: LABEL マーカー（レーベルを追加してください）"
+  },
+  "mig_cat_title_mark": {
+    "de": "Kennziffer vor dem Titel entfernt, als Genre übernommen",
+    "en": "Number mark before the title removed, kept as genre",
+    "ja": "タイトル前の番号マークを削除し、ジャンルとして保持"
+  },
+  "mig_sqv_songs_title_mark": {
+    "de": "{count} mit Kennziffer im Titel (jetzt Genre „SqView 0/1/2“)",
+    "en": "{count} with number mark in title (now genre \"SqView 0/1/2\")",
+    "ja": "{count} 曲のタイトルに番号マーク（ジャンル「SqView 0/1/2」に変換）"
   },
   "mig_cat_quality": {
     "de": "Qualität übernommen",
@@ -11572,5 +11797,125 @@
     "de": "Ohne Farbe",
     "en": "No color",
     "ja": "色なし"
+  },
+  "mig_cat_variant_merged": {
+    "de": "Variante dem Song zugeordnet",
+    "en": "Variant attached to the song",
+    "ja": "バリエーションを曲に割り当てました"
+  },
+  "mig_cat_variant_settings": {
+    "de": "Einstellungen von der Variante übernommen",
+    "en": "Settings taken from the variant",
+    "ja": "バリエーションの設定を引き継ぎました"
+  },
+  "mig_sqv_log_unlisted": {
+    "de": "{count} Audiodateien ohne SqView-Eintrag in den Musikordnern: {dirs}",
+    "en": "{count} audio files without a SqView entry in the music folders: {dirs}",
+    "ja": "音楽フォルダ内の SqView 未登録のオーディオファイル {count} 件: {dirs}"
+  },
+  "mig_cat_same_file_merged": {
+    "de": "Gleiche Datei, Einträge zusammengeführt",
+    "en": "Same file, entries merged",
+    "ja": "同じファイルのエントリを統合"
+  },
+  "mig_sqv_log_same_file": {
+    "de": "{count} SqView-Einträge zeigen auf eine schon vergebene Audiodatei (z. B. alter und neuer Pfad) und wurden mit diesem Song zusammengeführt",
+    "en": "{count} SqView entries point to an audio file that is already used (e.g. old and new path) and were merged into that song",
+    "ja": "{count} 件の SqView エントリが使用済みのオーディオファイル（旧パスと新パスなど）を指していたため、その曲に統合しました"
+  },
+  "mig_sqv_log_variants": {
+    "de": "{groups} Variantengruppen gefunden, {merged} zu einem Song zusammengeführt",
+    "en": "{groups} variant groups found, {merged} merged into one song",
+    "ja": "バリエーショングループ {groups} 件、うち {merged} 件を 1 曲にまとめました"
+  },
+  "mig_sqv_audio_scope_title": {
+    "de": "Welche Audiodateien übernehmen?",
+    "en": "Which audio files to import?",
+    "ja": "どのオーディオファイルを取り込みますか？"
+  },
+  "mig_sqv_audio_scope_text": {
+    "de": "In den SqView-Musikordnern liegen oft mehr Dateien, als SqView kennt (z. B. andere Tonarten, Fassungen mit oder ohne Harmony, nie eingetragene Songs).\n\nSollen auch diese Dateien als Songs übernommen werden? Sie bekommen keine Einstellungen (Loop, Tempo, Bewertung).",
+    "en": "The SqView music folders often contain more files than SqView knows about (e.g. other keys, versions with or without harmony, songs never entered).\n\nImport these files as songs too? They get no settings (loop, tempo, rating).",
+    "ja": "SqView の音楽フォルダには、SqView に登録されていないファイル（別キー、ハーモニー有無の版、未登録の曲など）がよくあります。\n\nこれらのファイルも曲として取り込みますか？ 設定（ループ、テンポ、評価）は付きません。"
+  },
+  "mig_sqv_audio_scope_btn_all": {
+    "de": "Alle Dateien der Musikordner",
+    "en": "All files in the music folders",
+    "ja": "音楽フォルダのすべてのファイル"
+  },
+  "mig_sqv_audio_scope_btn_listed": {
+    "de": "Nur Songs mit SqView-Eintrag",
+    "en": "Only songs with a SqView entry",
+    "ja": "SqView に登録済みの曲のみ"
+  },
+  "mig_sqv_var_title": {
+    "de": "Varianten zuordnen ({count} Gruppen)",
+    "en": "Assign variants ({count} groups)",
+    "ja": "バリエーションの割り当て（{count} グループ）"
+  },
+  "mig_sqv_var_intro": {
+    "de": "Diese Dateien sind vermutlich Fassungen desselben Songs (Tonart, Harmony, Leads …). Wähle je Zeile die Hauptdatei: Sie wird der Song, die anderen Dateien werden seine Varianten. Oder lass die Dateien als getrennte Songs.\n{star} = eigene SqView-Einstellungen (Loop, Tempo, Bewertung). Einstellungen einer Variante gehen beim Zusammenführen verloren, außer die Hauptdatei hat keine eigenen.",
+    "en": "These files are probably versions of the same song (key, harmony, leads …). Per row, choose the main file: it becomes the song, the other files become its variants. Or keep the files as separate songs.\n{star} = own SqView settings (loop, tempo, rating). A variant's settings are lost when merging, unless the main file has none of its own.",
+    "ja": "これらのファイルは同じ曲の別バージョン（キー、ハーモニー、リードなど）と思われます。行ごとにメインファイルを選んでください。メインファイルが曲になり、他のファイルはそのバリエーションになります。別々の曲のままにすることもできます。\n{star} = 独自の SqView 設定（ループ、テンポ、評価）。まとめるとバリエーションの設定は失われます（メインファイルに設定がない場合を除く）。"
+  },
+  "mig_sqv_var_col_song": {
+    "de": "Song",
+    "en": "Song",
+    "ja": "曲"
+  },
+  "mig_sqv_var_col_files": {
+    "de": "Dateien",
+    "en": "Files",
+    "ja": "ファイル数"
+  },
+  "mig_sqv_var_col_status": {
+    "de": "Vorschlag",
+    "en": "Suggestion",
+    "ja": "提案"
+  },
+  "mig_sqv_var_col_main": {
+    "de": "Hauptdatei",
+    "en": "Main file",
+    "ja": "メインファイル"
+  },
+  "mig_sqv_var_separate": {
+    "de": "— getrennte Songs —",
+    "en": "— separate songs —",
+    "ja": "— 別々の曲 —"
+  },
+  "mig_sqv_var_no_suffix": {
+    "de": "ohne Zusatz",
+    "en": "no suffix",
+    "ja": "付加なし"
+  },
+  "mig_sqv_var_status_clear": {
+    "de": "eindeutig",
+    "en": "clear",
+    "ja": "明確"
+  },
+  "mig_sqv_var_status_entry": {
+    "de": "SqView-Eintrag",
+    "en": "SqView entry",
+    "ja": "SqView 登録"
+  },
+  "mig_sqv_var_status_open": {
+    "de": "offen",
+    "en": "open",
+    "ja": "未定"
+  },
+  "mig_sqv_var_btn_apply": {
+    "de": "Übernehmen",
+    "en": "Apply",
+    "ja": "適用"
+  },
+  "mig_sqv_var_btn_all_separate": {
+    "de": "Alle getrennt lassen",
+    "en": "Keep all separate",
+    "ja": "すべて別々にする"
+  },
+  "mig_sqv_var_btn_cancel": {
+    "de": "Abbrechen",
+    "en": "Cancel",
+    "ja": "キャンセル"
   }
 }

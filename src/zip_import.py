@@ -61,8 +61,11 @@ DEFAULT_MODIFIERS = {
     'L':    'Lead',
     'NL':   'No Lead Instrument',
     'NB':   'No Backup Vocals',
+    'BGV':  'Background Vocals',
     'NBL':  'No Backup Vocals, No Lead',
     'NO MELODY': 'No Melody',
+    'NM':   'No Melody',
+    'NMBGV': 'No Melody, Background Vocals',
     'WL':   'With Lead',
     'K':    'Karaoke',
     'KAR':  'Karaoke',
@@ -155,7 +158,24 @@ _LABEL_PATTERN_DIGITS = re.compile(r'^[A-Za-z][A-Za-z0-9]*\s\d+[A-Za-z0-9+]*$')
 #    max. 3 Woerter, Nummer >= 3-stellig (sonst wuerden Titel wie 'Summer of 69'
 #    faelschlich als Label gewertet).
 _LABEL_PATTERN_MULTIWORD = re.compile(
-    r'^[A-Za-z]+(?:\s[A-Za-z]+){1,2}\s?\d{3,5}[A-Za-z0-9+]{0,3}$')
+    r"^[A-Za-z']+(?:\s[A-Za-z']+){1,2}\s?\d{3,5}[A-Za-z0-9+]{0,3}$")
+# b2) Label mit '&' im Kuerzel: 'C&W 2004', 'D&R 133', 'R&D 1009' (intern#307).
+_LABEL_PATTERN_AMP = re.compile(r'^[A-Za-z]+&[A-Za-z]+\s?\d+[A-Za-z0-9+]*$')
+# b3) Label, das mit einer Ziffer beginnt: '4B 6120', '1 World 005'. Nur rechts
+#     und mit mind. 3-stelliger Nummer (intern#307). Eine nackte Jahreszahl
+#     zaehlt nicht ('Shout - 50 Cent 2003' ist Kuenstler + Jahr).
+_LABEL_PATTERN_DIGITLEAD = re.compile(
+    r'^\d{1,2}[A-Za-z]*(?:\s[A-Za-z]+)?\s(?!(?:19|20)\d\d$)\d{3,5}[A-Za-z0-9]{0,3}$')
+# b4) Suffix-Buchstabe mit Leerzeichen abgesetzt: 'UR 101 A', 'GP 950 M'.
+#     Wird zu 'UR 101A' zusammengezogen (intern#307).
+_LABEL_SPACED_SUFFIX = re.compile(r'^([A-Za-z]+\s?\d{1,5})\s([A-Za-z])$')
+# b5) Klammer-Modifier direkt am Label: 'ESP 227 (V)', 'GP 505 (NB)'.
+_LABEL_TRAILING_PAREN = re.compile(r'^(.*?\S)\s*\([^()]*\)$')
+# Ende einer Seite mit bekanntem Label: Nummer + kurzer Suffix ohne Leerzeichen.
+_KNOWN_LABEL_TAIL = re.compile(r'(?<![A-Za-z0-9])\d{1,5}[A-Za-z0-9+]{0,3}$')
+# b6) Kurzes Markierungs-Kuerzel mit Komma vor dem Label: 'N , RYL 0120 - Help'.
+#     Wird nur entfernt, wenn danach links ein Label steht (intern#307).
+_MARKER_PREFIX = re.compile(r'^[A-Za-z]{1,3}\s*,\s*(?=\S)')
 # c) Reine Nummer als Label, nur links ('123 - Chicken Plucker'). Rechts bewusst
 #    nicht (dort waere '... - 1999' eher Jahreszahl/Versionsnummer).
 _LABEL_PATTERN_NUMONLY = re.compile(r'^\d{1,5}[A-Za-z]?$')
@@ -173,6 +193,11 @@ _TITLE_DASH_LABELDASHNUM = re.compile(
     r'^(.+?)\s*-\s*([A-Za-z]{1,9})-(\d{1,5}[A-Za-z0-9]{0,3})$')
 _LABELDASHNUM_DASH_TITLE = re.compile(
     r'^([A-Za-z]{1,9})-(\d{1,5}[A-Za-z0-9]{0,3})\s*-\s*(.+)$')
+# f) Unbekanntes Label mit Bindestrich IM Namen, durch ' - ' abgetrennt:
+#    'Hot Stuff - C-Bar-C 602'. Ohne diese Regel zerlegt der Split am letzten
+#    Bindestrich in 'Hot Stuff - C-Bar' / 'C 602'.
+_TITLE_SPACEDASH_DASHLABEL = re.compile(
+    r'^(.+?)\s+-\s+([A-Za-z]+(?:-[A-Za-z]+)+\s?\d{1,5}[A-Za-z0-9+]{0,3})$')
 # Klammer-Modifier an beliebiger Stelle. Beide Label-Schemata kommen vor:
 #   'Title - GP 509 (V)'      (Modifier am Ende, GP)
 #   'Title (V) - STING 22209' (Modifier vor dem Label, STING)
@@ -397,6 +422,12 @@ def split_title_label(name: str, labelmap: Optional[dict] = None) -> tuple:
     am Anfang oder Ende, wird diese Seite bevorzugt als Label gewertet.
     """
     name = _normalize_name(name)
+    m = _MARKER_PREFIX.match(name)
+    if m:
+        rest = name[m.end():]
+        title, label = split_title_label(rest, labelmap)
+        if label and _norm_key(rest).startswith(_norm_key(label)):
+            return (title, label)
     masked, mapping = _mask_dash_labels(name, labelmap)
 
     def _out(title: str, label: str) -> tuple:
@@ -419,12 +450,40 @@ def split_title_label(name: str, labelmap: Optional[dict] = None) -> tuple:
 
     def _is_label(s: str) -> bool:
         return bool(s) and bool(_LABEL_PATTERN.match(s)
-                                or _LABEL_PATTERN_DIGITS.match(s))
+                                or _LABEL_PATTERN_DIGITS.match(s)
+                                or _LABEL_PATTERN_AMP.match(s))
 
-    if _is_label(right):
-        return _out(left, right)
-    if _is_label(left2):
-        return _out(right2, left2)
+    def _label_core(s: str, right_side: bool) -> str:
+        """Label-Kern einer Seite oder '' (Klammer-Modifier wird abgestreift,
+        abgesetzter Suffix-Buchstabe zusammengezogen)."""
+        pm = _LABEL_TRAILING_PAREN.match(s)
+        for cand in (s, pm.group(1) if pm else None):
+            if not cand:
+                continue
+            sm = _LABEL_SPACED_SUFFIX.match(cand)
+            if sm:
+                cand = sm.group(1) + sm.group(2)
+            if _is_label(cand) or (right_side
+                                   and _LABEL_PATTERN_DIGITLEAD.match(cand)):
+                return cand
+        return ''
+
+    m = _TITLE_SPACEDASH_DASHLABEL.match(masked)
+    if m:
+        return _out(m.group(1), m.group(2))
+    core = _label_core(right, True)
+    if core:
+        # Label vorne und hinten ('GP 508 (NL) - The Dance - GP 508 (NL)',
+        # Download-Namen, intern#307): Titel ist das Mittelstueck
+        if '-' in left:
+            lead, mid = left.split('-', 1)
+            if (mid.strip() and _norm_key(_label_core(lead.strip(), False))
+                    == _norm_key(core)):
+                return _out(mid, core)
+        return _out(left, core)
+    core = _label_core(left2, False)
+    if core:
+        return _out(right2, core)
 
     # 'Paper Doll - Windsor-4936B' / 'Windsor-4936 - Paper Doll' (Label-Nummer
     # mit Bindestrich, Label nicht in der Liste — sonst haette die Maskierung
@@ -442,9 +501,18 @@ def split_title_label(name: str, labelmap: Optional[dict] = None) -> tuple:
         known = {_norm_key(k) for k in labelmap if k}
 
         def _is_known_label(s: str) -> bool:
+            # Nach der Nummer hoechstens ein kurzer Suffix ohne Leerzeichen
+            # ('203a', '409h1'). Sonst wuerden mit vielen bekannten Labels
+            # (Song-Katalog) Zeilen wie 'CHIC 1040 Oh Happy Day' zum Label.
+            # Ein Klammer-Modifier am Ende ('... 123 (V)') zaehlt nicht mit.
+            pm = _LABEL_TRAILING_PAREN.match(s)
+            if pm:
+                s = pm.group(1)
+            if not _KNOWN_LABEL_TAIL.search(s):
+                return False
             nk = _norm_key(s)
             return any(nk.startswith(k)
-                       and re.match(r'^\d+[a-z0-9]*$', nk[len(k):])
+                       and re.match(r'^\d+[a-z0-9]{0,3}$', nk[len(k):])
                        for k in known)
         if _is_known_label(right):
             return _out(left, right)
@@ -501,25 +569,49 @@ def strip_label_suffix_modifier(label: str, modmap: dict) -> tuple:
     return (label, '')
 
 
+def split_trailing_modifiers(stem: str, modmap: dict) -> tuple:
+    """Spaltet freie Modifier-Woerter am Dateinamen-Ende ab (intern#307).
+
+    Erkennt auch mehrwortige Tokens ('No Melody') und bis zu zwei Modifier
+    hintereinander: 'One Call Away BGV No Melody' -> ('One Call Away',
+    ['BGV', 'No Melody']). Ein Titelwort bleibt immer stehen.
+    Rueckgabe (rest, [tokens in Lesereihenfolge]).
+    """
+    tokens = sorted({_norm_key(t): t for t in modmap if t and _norm_key(t)}.items(),
+                    key=lambda kv: -len(kv[1].split()))
+    parts = stem.split()
+    found = []
+    while len(found) < 2 and len(parts) >= 2:
+        hit = None
+        for nk, tok in tokens:
+            n = len(tok.split())
+            # Zweiter Modifier nur, wenn er mehr als ein Zeichen hat: sonst
+            # verliert 'Special K V' sein Titelwort 'K'
+            if found and len(nk) < 2:
+                continue
+            if n < len(parts) and _norm_key(''.join(parts[-n:])) == nk:
+                hit = (n, ' '.join(parts[-n:]))
+                break
+        if not hit:
+            break
+        found.insert(0, hit[1])
+        parts = parts[:-hit[0]]
+    return (' '.join(parts).strip(), found)
+
+
 def strip_trailing_word_modifier(stem: str, modmap: dict) -> tuple:
     """Spaltet einen Modifier ab, der als freies Wort am Dateinamen-Ende steht.
 
     'I Cant Fight This Feeling VJ' -> ('I Cant Fight This Feeling', 'VJ'), aber nur
     wenn das letzte Wort ein bekannter Modifier-Token ist. Sonst bleibt es Teil des
-    Titels ('... Feeling' wird nicht angetastet).
+    Titels ('... Feeling' wird nicht angetastet). Mehrere/mehrwortige Tokens
+    siehe split_trailing_modifiers(); sie kommen mit Leerzeichen verbunden zurueck.
     Rueckgabe (rest, modifier); modifier='' wenn nichts abgespalten.
     """
-    parts = stem.split()
-    if len(parts) < 2:
+    rest, found = split_trailing_modifiers(stem, modmap)
+    if not found:
         return (stem, '')
-    last = parts[-1]
-    nk = _norm_key(last)
-    if not nk:
-        return (stem, '')
-    for tok in modmap:
-        if tok and _norm_key(tok) == nk:
-            return (' '.join(parts[:-1]).strip(), last)
-    return (stem, '')
+    return (rest, ' '.join(found))
 
 
 def modifier_label(token: str, modmap: dict) -> str:
@@ -561,10 +653,11 @@ def classify_audio(stem: str, modmap: dict, labelmap: dict, rolemap: dict) -> di
     if suffix_mod:
         return {'modifier': suffix_mod,
                 'label_text': modifier_label(suffix_mod, modmap), 'is_main': False}
-    _rest, word_mod = strip_trailing_word_modifier(title, modmap)
-    if word_mod:
-        return {'modifier': word_mod,
-                'label_text': modifier_label(word_mod, modmap), 'is_main': False}
+    _rest, word_mods = split_trailing_modifiers(title, modmap)
+    if word_mods:
+        return {'modifier': ' '.join(word_mods),
+                'label_text': ', '.join(modifier_label(t, modmap) for t in word_mods),
+                'is_main': False}
     kw, role = _role_for(stem, rolemap)
     if role:
         return {'modifier': '', 'label_text': role, 'is_main': False}

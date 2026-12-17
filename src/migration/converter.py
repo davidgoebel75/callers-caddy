@@ -42,6 +42,19 @@ class Converter:
             return 0.0
 
     @staticmethod
+    def convert_tempo_percent(tempo) -> float:
+        """SqView-Tempo (Prozent Aenderung zum Original, z. B. -3) ->
+        CC-Tempofaktor (0.97). SqView speichert immer Prozent; die Option
+        "Tempo in Prozent statt BPM" aendert nur die Anzeige (intern#307 W1).
+        Begrenzt auf den Bereich des CC-Songdaten-Dialogs (0.5-1.5).
+        """
+        try:
+            t = float(tempo or 0)
+        except (ValueError, TypeError):
+            return 1.0
+        return round(min(1.5, max(0.5, 1.0 + t / 100.0)), 4)
+
+    @staticmethod
     def convert_volume(volume) -> float:
         """Alte Lautstaerke (0-100) → neuer Faktor (0.0-1.0).
 

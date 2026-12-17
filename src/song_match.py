@@ -176,19 +176,56 @@ def _maps(lists: Optional["zip_import.ImportLists"]) -> tuple:
     return (lists.labels.effective(), lists.modifiers.effective())
 
 
-def parse_name(raw: str, lists: Optional["zip_import.ImportLists"] = None) -> ParsedName:
+def parse_name(raw: str, lists: Optional["zip_import.ImportLists"] = None,
+               known_labels=()) -> ParsedName:
     """Zerlegt einen Rohnamen in Titel/Labelname/Nummer.
 
     `raw` ist ein Dateiname OHNE Endung oder eine einzelne Textzeile (z.B. der
     Kopf eines Cue Sheets). Nutzt den zip_import-Parser fuer Titel/Label und
     spaltet danach die Nummer ab.
+
+    known_labels: zusaetzliche bekannte Labelnamen (z. B. aus dem Song-Katalog).
+    Fuer sie gilt auch eine kurze Nummer als Label ('Chicago Country 23'),
+    was die generischen Muster bewusst nicht erlauben (intern#307).
     """
     labelmap, modmap = _maps(lists)
+    if known_labels:
+        labelmap = dict(labelmap)
+        for k in known_labels:
+            labelmap.setdefault(k, '')
     title, label = zip_import.split_title_label(raw or "", labelmap)
     clean_label, _mod = zip_import.strip_label_suffix_modifier(label, modmap)
     lname, number = split_label_number(clean_label or label)
     return ParsedName(title=title.strip(), label_name=lname.strip(),
                       number=number.strip())
+
+
+# Seite eines Namens, die nach Label aussieht, ohne als Label erkannt zu sein:
+# max. 5 Woerter, endet auf Nummer oder roemische Ziffer ('Royal GE III',
+# 'County Line 4') oder beginnt mit Kuerzel+Nummer ('GWR 143 FOR BOY').
+# Reine Kuerzel ('JB') zaehlen bewusst nicht: in echten Daten sind das meist
+# Kuenstler ('RPO - Hooked on Bach', 'SD - Sway').
+_SUSPECT_END = re.compile(r"(?:(?:^|\s)\d{1,5}[A-Za-z]?|\s[IVX]{1,4})$")
+_SUSPECT_START = re.compile(r"^[A-Z][A-Z&]{0,5}\s?\d{2,5}\b")
+
+
+def label_suspected(raw: str) -> bool:
+    """True, wenn ein Name wohl ein Label enthaelt, parse_name aber keins
+    gefunden hat. Grundlage fuer den To-do-Marker 'CHECK: LABEL' (intern#307).
+    Nur Namen mit Bindestrich-Trenner; fuehrende Tracknummern ('1 Kaoma -
+    Lambada') zaehlen nicht."""
+    name = zip_import._normalize_name(raw or "")
+    if '-' not in name:
+        return False
+    left, right = (s.strip() for s in name.split('-', 1))
+    right_last = name.rsplit('-', 1)[1].strip()
+    for side in {left, right, right_last}:
+        if not side or len(side.split()) > 5:
+            continue
+        side = _BRACKETS.sub("", side).strip()
+        if _SUSPECT_END.search(side) or _SUSPECT_START.match(side):
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 """Callers Caddy — Musik-Player fuer Square Dance Caller."""
 
-__version__ = "2.2.0"
+__version__ = "2.2.1"
 
 import sys
 import os
@@ -8526,6 +8526,11 @@ def main():
     import crash_handler as _crash_handler
 
     app = QApplication(sys.argv)
+
+    # intern#314: zyklischer GC nur im Main-Thread, sonst zerstoert er
+    # Qt-Objekte in Worker-Threads
+    import gc_main_thread
+    gc_main_thread.install(app)
 
     # --- Audio-Backend-Selbsttest -----------------------------------------
     # sounddevice/soundfile laden native DLLs (PortAudio/libsndfile). Schlaegt
