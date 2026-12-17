@@ -6,11 +6,15 @@ Deren Update ruft dieses Skript nach jedem Lauf auf (intern#126); man kann es
 aber auch von Hand starten.
 
 Ablauf, wenn sich der Katalog geaendert hat:
-  1. CSV pruefen: Spalten wie song_catalog.COLUMNS, nicht leer, nicht drastisch
-     geschrumpft (Schutz vor einer kaputten Lieferung).
-  2. Branch chore/song-catalog-JJJJ-MM-TT von origin/develop anlegen.
+  1. CSV pruefen: Spalten wie song_catalog.COLUMNS, nicht leer, jede Zeile mit
+     Song Title und Label Code, nicht drastisch geschrumpft (Schutz vor einer
+     kaputten Lieferung, intern#319).
+  2. Ist schon ein Katalog-PR (Branch chore/song-catalog-*) offen: bei gleichem
+     Inhalt nichts tun, sonst dessen Branch aktualisieren - nie ein zweiter PR.
+     Sonst Branch chore/song-catalog-JJJJ-MM-TT von origin/develop anlegen.
   3. music-extended-data/music_extended_data.csv ersetzen, committen, pushen.
-  4. Pull Request nach develop oeffnen (gh). Gemergt wird von Hand.
+  4. Pull Request nach develop oeffnen bzw. Titel/Text des offenen PRs
+     aktualisieren (gh). Gemergt wird von Hand.
   5. Zurueck auf den vorherigen Branch.
 
 Nie direkt auf develop/main. Bricht ab, wenn das Repo getrackte, nicht
@@ -28,6 +32,8 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
+import io
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -35,6 +41,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TARGET = REPO_ROOT / "music-extended-data" / "music_extended_data.csv"
 BASE_BRANCH = "develop"
+BRANCH_PREFIX = "chore/song-catalog-"
 
 sys.path.insert(0, str(REPO_ROOT / "src"))
 from song_catalog import COLUMNS  # noqa: E402  (Spalten an einer Stelle)
@@ -78,8 +85,10 @@ def validate(source: Path) -> tuple:
     bad = [(i, r) for i, r in enumerate(rows, start=2)
            if not (r.get("Song Title") or "").strip() or not (r.get("Label Code") or "").strip()]
     if bad:
-        examples = "; ".join(f"Zeile {i}: {r.get('Label Code', '')}-{r.get('Number', '')} "
-                             f"{r.get('Label', '')!r}" for i, r in bad[:5])
+        # Rohwerte der Zeile zeigen: bei verschobenen Spalten sagen die
+        # Feldnamen nichts mehr
+        examples = "; ".join(f"Zeile {i}: " + _short(",".join(r.get(c) or "" for c in COLUMNS))
+                             for i, r in bad[:5])
         return [], (f"{len(bad)} Zeile(n) ohne Song Title oder Label Code "
                     f"(z. B. {examples}) - Quelle pruefen, nichts uebernommen")
     if TARGET.is_file():
@@ -106,8 +115,38 @@ def _git(*args, check=True) -> str:
     return res.stdout.strip()
 
 
+def _short(text: str, n: int = 60) -> str:
+    return text if len(text) <= n else text[:n - 1] + "…"
+
+
+def _gh(*args) -> subprocess.CompletedProcess:
+    return subprocess.run(["gh", *args], cwd=REPO_ROOT, capture_output=True,
+                          text=True, encoding="utf-8")
+
+
+def pick_catalog_pr(prs: list) -> dict | None:
+    """Aeltesten offenen Katalog-PR aus 'gh pr list --json' waehlen (oder None)."""
+    cands = [p for p in prs if str(p.get("headRefName", "")).startswith(BRANCH_PREFIX)]
+    return min(cands, key=lambda p: p["number"]) if cands else None
+
+
+def _open_catalog_pr() -> dict | None:
+    res = _gh("pr", "list", "--base", BASE_BRANCH, "--state", "open", "--limit", "100",
+              "--json", "number,headRefName,url")
+    if res.returncode != 0:
+        # Ohne diese Auskunft lieber abbrechen als einen Doppel-PR riskieren
+        raise RuntimeError(f"gh pr list: {res.stderr.strip() or res.stdout.strip()}")
+    return pick_catalog_pr(json.loads(res.stdout or "[]"))
+
+
+def _rows_on_branch(branch: str) -> list:
+    rel = TARGET.relative_to(REPO_ROOT).as_posix()
+    text = _git("show", f"origin/{branch}:{rel}")
+    return list(csv.DictReader(io.StringIO(text)))
+
+
 def _branch_name() -> str:
-    base = f"chore/song-catalog-{dt.date.today().isoformat()}"
+    base = f"{BRANCH_PREFIX}{dt.date.today().isoformat()}"
     existing = set(_git("branch", "--all", "--format=%(refname:short)").split())
     name, n = base, 2
     while name in existing or f"origin/{name}" in existing:
@@ -163,9 +202,21 @@ def main() -> int:
             print("[Katalog] ABBRUCH: detached HEAD. Erst einen Branch auschecken.")
             return 2
         _git("fetch", "origin", BASE_BRANCH)
-        branch = _branch_name()
-        # --no-track: sonst waere origin/develop der Upstream (intern#121)
-        _git("switch", "-c", branch, "--no-track", f"origin/{BASE_BRANCH}")
+        # Schon ein Katalog-PR offen? Dann keinen zweiten anlegen (intern#319):
+        # gleicher Inhalt -> nichts tun, anderer Inhalt -> dessen Branch aktualisieren.
+        open_pr = _open_catalog_pr()
+        if open_pr:
+            branch = open_pr["headRefName"]
+            _git("fetch", "origin", branch)
+            if _rows_on_branch(branch) == rows:
+                print(f"[Katalog] Schon offen in PR #{open_pr['number']} ({open_pr['url']}) "
+                      "- nichts zu tun, erst mergen.")
+                return 0
+            _git("switch", "-C", branch, "--no-track", f"origin/{branch}")
+        else:
+            branch = _branch_name()
+            # --no-track: sonst waere origin/develop der Upstream (intern#121)
+            _git("switch", "-c", branch, "--no-track", f"origin/{BASE_BRANCH}")
         try:
             # Mit LF schreiben (.gitattributes: eol=lf), sonst meldet der
             # naechste Lauf / git status eine Scheinaenderung
@@ -176,12 +227,20 @@ def main() -> int:
             if args.no_pr:
                 print(f"[Katalog] Commit auf {branch} (ohne Push/PR).")
                 return 0
+            title = f"Song-Katalog aktualisiert ({summary})"
+            body = _pr_body(added, removed, len(rows))
+            if open_pr:
+                _git("push", "origin", branch)
+                # Titel/Text auf den neuen Stand bringen (Zaehler im Titel)
+                res = _gh("pr", "edit", str(open_pr["number"]), "--title", title, "--body", body)
+                if res.returncode != 0:
+                    print(f"[Katalog] Push ok, PR-Text nicht aktualisiert: {res.stderr.strip()}")
+                    return 2
+                print(f"[Katalog] Offenen PR #{open_pr['number']} aktualisiert: {open_pr['url']}")
+                return 0
             _git("push", "-u", "origin", branch)
-            res = subprocess.run(
-                ["gh", "pr", "create", "--base", BASE_BRANCH, "--head", branch,
-                 "--title", f"Song-Katalog aktualisiert ({summary})",
-                 "--body", _pr_body(added, removed, len(rows))],
-                cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8")
+            res = _gh("pr", "create", "--base", BASE_BRANCH, "--head", branch,
+                      "--title", title, "--body", body)
             if res.returncode != 0:
                 print(f"[Katalog] Push ok, PR fehlgeschlagen: {res.stderr.strip()}")
                 return 2

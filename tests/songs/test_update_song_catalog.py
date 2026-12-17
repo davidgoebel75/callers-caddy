@@ -81,3 +81,77 @@ def test_crlf_quelle_gilt_als_unveraendert(tmp_path, target):
 def test_fmt_ohne_nummer():
     assert tool._fmt(("Annie’s Song", "10+1", "")) == "Annie’s Song (10+1)"
     assert tool._fmt(("Titel", "", "")) == "Titel"
+
+
+def test_fehlermeldung_zeigt_rohwerte(tmp_path, target):
+    good = [f"Song {i},Lbl,L,{i},Patter,,,," for i in range(100)]
+    _rows, err = tool.validate(_csv(tmp_path / "src.csv",
+                                    good + [",CHIC-4108,Chic Recordings,,Easy,Patter,,,"]))
+    assert "Zeile 102: ,CHIC-4108,Chic Recordings,,Easy" in err
+
+
+# --- kein zweiter Katalog-PR, solange einer offen ist (intern#319) ---------
+
+def test_pick_catalog_pr_nimmt_aeltesten_katalog_pr():
+    prs = [{"number": 260, "headRefName": "chore/song-catalog-2026-12-20", "url": "u260"},
+           {"number": 252, "headRefName": "fix/song-catalog-validate-rows", "url": "u252"},
+           {"number": 253, "headRefName": "chore/song-catalog-2026-12-17", "url": "u253"}]
+    assert tool.pick_catalog_pr(prs)["number"] == 253
+    assert tool.pick_catalog_pr([prs[1]]) is None
+    assert tool.pick_catalog_pr([]) is None
+
+
+class _FakeGit:
+    """Zeichnet git-/gh-Aufrufe auf, statt sie auszufuehren."""
+
+    def __init__(self):
+        self.git, self.gh = [], []
+
+    def run_git(self, *args, check=True):
+        self.git.append(args)
+        return "develop" if args[:2] == ("rev-parse", "--abbrev-ref") else ""
+
+    def run_gh(self, *args):
+        self.gh.append(args)
+        import subprocess
+        return subprocess.CompletedProcess(args, 0, stdout="https://pr/new", stderr="")
+
+
+@pytest.fixture
+def fake(tmp_path, target, monkeypatch):
+    f = _FakeGit()
+    monkeypatch.setattr(tool, "_git", f.run_git)
+    monkeypatch.setattr(tool, "_gh", f.run_gh)
+    monkeypatch.setattr(tool, "REPO_ROOT", target.parent.parent)
+    src = _csv(tmp_path / "src.csv",
+               [f"Song {i},Lbl,L,{i},Patter,,,," for i in range(100)] + ["Neu,Lbl,L,500,Patter,,,,"])
+    monkeypatch.setattr("sys.argv", ["x", "--source", str(src)])
+    f.src = src
+    return f
+
+
+OPEN_PR = {"number": 253, "headRefName": "chore/song-catalog-2026-12-17", "url": "u253"}
+
+
+def test_offener_pr_mit_gleichem_inhalt_nichts_tun(fake, monkeypatch):
+    monkeypatch.setattr(tool, "_open_catalog_pr", lambda: OPEN_PR)
+    monkeypatch.setattr(tool, "_rows_on_branch", lambda b: tool._read(fake.src)[1])
+    assert tool.main() == 0
+    assert not any(a[0] in ("switch", "commit", "push") for a in fake.git)
+    assert fake.gh == []
+
+
+def test_offener_pr_mit_anderem_inhalt_wird_aktualisiert(fake, monkeypatch):
+    monkeypatch.setattr(tool, "_open_catalog_pr", lambda: OPEN_PR)
+    monkeypatch.setattr(tool, "_rows_on_branch", lambda b: [])
+    assert tool.main() == 0
+    branch = OPEN_PR["headRefName"]
+    assert ("switch", "-C", branch, "--no-track", f"origin/{branch}") in fake.git
+    assert ("push", "origin", branch) in fake.git
+    assert [a[:2] for a in fake.gh] == [("pr", "edit")]      # kein "pr create"
+
+
+def test_ohne_offenen_pr_neuer_pr(fake, monkeypatch):
+    monkeypatch.setattr(tool, "_open_catalog_pr", lambda: None)
+    assert tool.main() == 0
+    assert [a[:2] for a in fake.gh] == [("pr", "create")]
