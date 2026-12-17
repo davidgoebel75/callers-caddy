@@ -172,3 +172,23 @@ def test_preview_duplikat_bietet_anhaengen_an(qapp, make_zip, analyze, tmp_path)
     ui["dup_chk"].setChecked(False)
     by_title = {d["title"]: d for d in dlg.get_decisions()}
     assert by_title["Let's Dance"]["attach_new"] is False
+
+
+# --- Grenzfaelle der Label-/Modifier-Erkennung (Selbst-Review PR #249) ------
+
+def test_zweiter_modifier_nur_mit_mehr_als_einem_zeichen():
+    mm = zip_import.DEFAULT_MODIFIERS
+    assert zip_import.strip_trailing_word_modifier("Special K V", mm) == ("Special K", "V")
+    assert zip_import.split_trailing_modifiers(
+        "One Call Away BGV No Melody", mm) == ("One Call Away", ["BGV", "No Melody"])
+
+
+def test_kuenstler_mit_ziffer_und_jahr_ist_kein_label():
+    assert zip_import.split_title_label("Shout - 50 Cent 2003") == ("Shout - 50 Cent 2003", "")
+    assert zip_import.split_title_label("Hello - 4B 6120") == ("Hello", "4B 6120")
+
+
+def test_bekanntes_label_mit_klammer_modifier():
+    lm = {"Chicago Country": ""}
+    assert zip_import.split_title_label(
+        "Some Song - Chicago Country 123 (V)", lm) == ("Some Song", "Chicago Country 123 (V)")

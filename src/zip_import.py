@@ -162,9 +162,10 @@ _LABEL_PATTERN_MULTIWORD = re.compile(
 # b2) Label mit '&' im Kuerzel: 'C&W 2004', 'D&R 133', 'R&D 1009' (intern#307).
 _LABEL_PATTERN_AMP = re.compile(r'^[A-Za-z]+&[A-Za-z]+\s?\d+[A-Za-z0-9+]*$')
 # b3) Label, das mit einer Ziffer beginnt: '4B 6120', '1 World 005'. Nur rechts
-#     und mit mind. 3-stelliger Nummer (intern#307).
+#     und mit mind. 3-stelliger Nummer (intern#307). Eine nackte Jahreszahl
+#     zaehlt nicht ('Shout - 50 Cent 2003' ist Kuenstler + Jahr).
 _LABEL_PATTERN_DIGITLEAD = re.compile(
-    r'^\d{1,2}[A-Za-z]*(?:\s[A-Za-z]+)?\s\d{3,5}[A-Za-z0-9]{0,3}$')
+    r'^\d{1,2}[A-Za-z]*(?:\s[A-Za-z]+)?\s(?!(?:19|20)\d\d$)\d{3,5}[A-Za-z0-9]{0,3}$')
 # b4) Suffix-Buchstabe mit Leerzeichen abgesetzt: 'UR 101 A', 'GP 950 M'.
 #     Wird zu 'UR 101A' zusammengezogen (intern#307).
 _LABEL_SPACED_SUFFIX = re.compile(r'^([A-Za-z]+\s?\d{1,5})\s([A-Za-z])$')
@@ -503,6 +504,10 @@ def split_title_label(name: str, labelmap: Optional[dict] = None) -> tuple:
             # Nach der Nummer hoechstens ein kurzer Suffix ohne Leerzeichen
             # ('203a', '409h1'). Sonst wuerden mit vielen bekannten Labels
             # (Song-Katalog) Zeilen wie 'CHIC 1040 Oh Happy Day' zum Label.
+            # Ein Klammer-Modifier am Ende ('... 123 (V)') zaehlt nicht mit.
+            pm = _LABEL_TRAILING_PAREN.match(s)
+            if pm:
+                s = pm.group(1)
             if not _KNOWN_LABEL_TAIL.search(s):
                 return False
             nk = _norm_key(s)
@@ -580,6 +585,10 @@ def split_trailing_modifiers(stem: str, modmap: dict) -> tuple:
         hit = None
         for nk, tok in tokens:
             n = len(tok.split())
+            # Zweiter Modifier nur, wenn er mehr als ein Zeichen hat: sonst
+            # verliert 'Special K V' sein Titelwort 'K'
+            if found and len(nk) < 2:
+                continue
             if n < len(parts) and _norm_key(''.join(parts[-n:])) == nk:
                 hit = (n, ' '.join(parts[-n:]))
                 break
