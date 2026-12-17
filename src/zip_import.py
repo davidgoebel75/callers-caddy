@@ -61,8 +61,11 @@ DEFAULT_MODIFIERS = {
     'L':    'Lead',
     'NL':   'No Lead Instrument',
     'NB':   'No Backup Vocals',
+    'BGV':  'Background Vocals',
     'NBL':  'No Backup Vocals, No Lead',
     'NO MELODY': 'No Melody',
+    'NM':   'No Melody',
+    'NMBGV': 'No Melody, Background Vocals',
     'WL':   'With Lead',
     'K':    'Karaoke',
     'KAR':  'Karaoke',
@@ -561,25 +564,45 @@ def strip_label_suffix_modifier(label: str, modmap: dict) -> tuple:
     return (label, '')
 
 
+def split_trailing_modifiers(stem: str, modmap: dict) -> tuple:
+    """Spaltet freie Modifier-Woerter am Dateinamen-Ende ab (intern#307).
+
+    Erkennt auch mehrwortige Tokens ('No Melody') und bis zu zwei Modifier
+    hintereinander: 'One Call Away BGV No Melody' -> ('One Call Away',
+    ['BGV', 'No Melody']). Ein Titelwort bleibt immer stehen.
+    Rueckgabe (rest, [tokens in Lesereihenfolge]).
+    """
+    tokens = sorted({_norm_key(t): t for t in modmap if t and _norm_key(t)}.items(),
+                    key=lambda kv: -len(kv[1].split()))
+    parts = stem.split()
+    found = []
+    while len(found) < 2 and len(parts) >= 2:
+        hit = None
+        for nk, tok in tokens:
+            n = len(tok.split())
+            if n < len(parts) and _norm_key(''.join(parts[-n:])) == nk:
+                hit = (n, ' '.join(parts[-n:]))
+                break
+        if not hit:
+            break
+        found.insert(0, hit[1])
+        parts = parts[:-hit[0]]
+    return (' '.join(parts).strip(), found)
+
+
 def strip_trailing_word_modifier(stem: str, modmap: dict) -> tuple:
     """Spaltet einen Modifier ab, der als freies Wort am Dateinamen-Ende steht.
 
     'I Cant Fight This Feeling VJ' -> ('I Cant Fight This Feeling', 'VJ'), aber nur
     wenn das letzte Wort ein bekannter Modifier-Token ist. Sonst bleibt es Teil des
-    Titels ('... Feeling' wird nicht angetastet).
+    Titels ('... Feeling' wird nicht angetastet). Mehrere/mehrwortige Tokens
+    siehe split_trailing_modifiers(); sie kommen mit Leerzeichen verbunden zurueck.
     Rueckgabe (rest, modifier); modifier='' wenn nichts abgespalten.
     """
-    parts = stem.split()
-    if len(parts) < 2:
+    rest, found = split_trailing_modifiers(stem, modmap)
+    if not found:
         return (stem, '')
-    last = parts[-1]
-    nk = _norm_key(last)
-    if not nk:
-        return (stem, '')
-    for tok in modmap:
-        if tok and _norm_key(tok) == nk:
-            return (' '.join(parts[:-1]).strip(), last)
-    return (stem, '')
+    return (rest, ' '.join(found))
 
 
 def modifier_label(token: str, modmap: dict) -> str:
@@ -621,10 +644,11 @@ def classify_audio(stem: str, modmap: dict, labelmap: dict, rolemap: dict) -> di
     if suffix_mod:
         return {'modifier': suffix_mod,
                 'label_text': modifier_label(suffix_mod, modmap), 'is_main': False}
-    _rest, word_mod = strip_trailing_word_modifier(title, modmap)
-    if word_mod:
-        return {'modifier': word_mod,
-                'label_text': modifier_label(word_mod, modmap), 'is_main': False}
+    _rest, word_mods = split_trailing_modifiers(title, modmap)
+    if word_mods:
+        return {'modifier': ' '.join(word_mods),
+                'label_text': ', '.join(modifier_label(t, modmap) for t in word_mods),
+                'is_main': False}
     kw, role = _role_for(stem, rolemap)
     if role:
         return {'modifier': '', 'label_text': role, 'is_main': False}

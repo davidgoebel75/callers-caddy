@@ -5422,6 +5422,11 @@
     "en": "Lyrics from SqView assignment not found",
     "ja": "SqView の割り当ての Lyrics が見つかりません"
   },
+  "mig_cat_lyrics_catalog": {
+    "de": "Lyrics über den SqView-Lyrics-Katalog (Label) gefunden",
+    "en": "Lyrics found via the SqView lyrics catalog (label)",
+    "ja": "SqView の Lyrics カタログ（レーベル）で Lyrics を検出"
+  },
   "mig_cat_lyrics_match": {
     "de": "Lyrics gefunden und eingetragen",
     "en": "Lyrics found and linked",
@@ -5467,6 +5472,16 @@
     "en": "Volume imported",
     "ja": "音量をインポート"
   },
+  "mig_cat_markers": {
+    "de": "Marker als Sprungmarken übernommen",
+    "en": "Markers imported as jump markers",
+    "ja": "マーカーをジャンプマーカーとしてインポート"
+  },
+  "mig_cat_speed_ignored": {
+    "de": "SqView-Geschwindigkeit (speed) nicht übernommen, bitte Tempo prüfen",
+    "en": "SqView speed not imported, please check the tempo",
+    "ja": "SqView の速度（speed）はインポートされていません。テンポを確認してください"
+  },
   "mig_cat_comment": {
     "de": "Kommentar als Song-Eigenschaft übernommen",
     "en": "Comment imported as song property",
@@ -5486,6 +5501,16 @@
     "de": "{count} mit eigener Lautstärke",
     "en": "{count} with custom volume",
     "ja": "{count} 曲に個別の音量あり"
+  },
+  "mig_sqv_songs_markers": {
+    "de": "{count} mit Sprungmarken",
+    "en": "{count} with jump markers",
+    "ja": "{count} 曲にジャンプマーカーあり"
+  },
+  "mig_sqv_songs_speed_ignored": {
+    "de": "{count} mit SqView-Geschwindigkeit, nicht übernommen",
+    "en": "{count} with SqView speed, not imported",
+    "ja": "{count} 曲に SqView の速度設定あり（未インポート）"
   },
   "mig_sqv_songs_comment": {
     "de": "{count} mit Kommentar",

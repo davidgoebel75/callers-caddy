@@ -109,6 +109,23 @@ def test_song_key_zieht_modifier_und_rollen_ab():
     assert zip_import.song_key("Red Feather (V)", *args) == "redfeather"
 
 
+@pytest.mark.parametrize("stem,label", [
+    ("XY 412 - One Call Away BGV", "Background Vocals"),
+    ("XY 412 - One Call Away No Melody", "No Melody"),
+    ("XY 412 - One Call Away BGV No Melody", "Background Vocals, No Melody"),
+])
+def test_freie_zusatzwoerter_am_ende_mehrwortig(stem, label):
+    """intern#307: 'No Melody' (zwei Woerter) und zwei Zusaetze hintereinander."""
+    lists = zip_import.ImportLists.defaults()
+    args = (lists.modifiers.effective(), lists.labels.effective(),
+            lists.roles.effective())
+    assert zip_import.song_key(stem, *args) == "onecallaway"
+    cls = zip_import.classify_audio(stem, *args)
+    assert cls['label_text'] == label and not cls['is_main']
+    # Ein Titel, der nur aus Zusatzwoertern besteht, bleibt stehen.
+    assert zip_import.song_key("No Melody", *args) == "nomelody"
+
+
 # ---------------------------------------------------------------------------
 # Preview-Dialog
 # ---------------------------------------------------------------------------

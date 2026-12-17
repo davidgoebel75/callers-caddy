@@ -209,7 +209,36 @@ class SqViewReader:
     # Default-Werte der Song-Einstellungen; gilt beim Zusammenfuehren als leer
     _SETTING_DEFAULTS = {'loop_in': 0.0, 'loop_out': 0.0, 'pitch': 0,
                          'comment': '', 'quality': 0, 'volume': 1.0,
-                         'tempo': 1.0}
+                         'tempo': 1.0, 'markers': ()}
+
+    # Uebliche Abtastraten. SqView-'speed' ist sonst die Abtastrate der Datei;
+    # ein anderer Wert ist eine Geschwindigkeitsaenderung, die CC nicht
+    # uebernimmt (Entscheidung David 17.12.2026: nur warnen).
+    STANDARD_SAMPLE_RATES = frozenset((8000, 11025, 12000, 16000, 22050, 24000,
+                                       32000, 44100, 48000, 88200, 96000))
+
+    @staticmethod
+    def parse_markers(text) -> tuple:
+        """SqView-Marker '01:00;01:22;' -> (60.0, 82.0) (intern#307 F3).
+
+        Sortiert, ohne Dubletten und ohne 0-Zeiten."""
+        times = set()
+        for m in re.finditer(r"(\d+):(\d{1,2}(?:[.,]\d+)?)", str(text or "")):
+            t = int(m.group(1)) * 60 + float(m.group(2).replace(",", "."))
+            if t > 0:
+                times.add(round(t, 3))
+        return tuple(sorted(times))
+
+    @staticmethod
+    def odd_speed(raw: dict) -> int:
+        """SqView-'speed', wenn er keine uebliche Abtastrate ist, sonst 0."""
+        try:
+            speed = int(float(raw.get('speed') or 0))
+        except (ValueError, TypeError):
+            return 0
+        if speed <= 0 or speed in SqViewReader.STANDARD_SAMPLE_RATES:
+            return 0
+        return speed
 
     @staticmethod
     def _settings_from(raw: dict) -> dict:
@@ -225,6 +254,10 @@ class SqViewReader:
             'volume': Converter.convert_volume(raw.get('volume')),
             # W1: Tempo in % Aenderung -> Faktor (-3 -> 0.97)
             'tempo': Converter.convert_tempo_percent(raw.get('tempo')),
+            # F3: Marker -> CC-Sprungmarken
+            'markers': SqViewReader.parse_markers(raw.get('markers')),
+            # speed wird nicht uebernommen, nur gemeldet
+            'odd_speed': SqViewReader.odd_speed(raw),
         }
 
     @classmethod
@@ -234,10 +267,11 @@ class SqViewReader:
         if not (target['loop_in'] or target['loop_out']):
             target['loop_in'] = extra['loop_in']
             target['loop_out'] = extra['loop_out']
-        for k in ('pitch', 'comment', 'quality', 'volume', 'tempo'):
-            default = cls._SETTING_DEFAULTS[k]
+        for k in ('pitch', 'comment', 'quality', 'volume', 'tempo',
+                  'markers', 'odd_speed'):
+            default = cls._SETTING_DEFAULTS.get(k, 0)
             if target.get(k, default) == default:
-                target[k] = extra[k]
+                target[k] = extra.get(k, default)
 
     def _make_song_dict(self, filename: str, fullpath: str) -> dict:
         """Erstellt ein Song-Basis-Dict aus Dateiname und vollstaendigem Pfad.
@@ -283,6 +317,8 @@ class SqViewReader:
             'quality': 0,
             'volume': 1.0,
             'tempo': 1.0,
+            'markers': (),
+            'odd_speed': 0,
         }
 
     @staticmethod

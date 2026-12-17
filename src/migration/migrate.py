@@ -36,7 +36,8 @@ from migration.mdb_reader import MdbReader
 from migration.sqview_reader import SqViewReader, PREFIX_GENRE
 from migration.sqview_lyrics import (
     LyricsScope, is_office_lock, is_db_link, db_link_key, read_db_cuesheets,
-    cuesheet_to_html, db_lyrics_filename, CUESHEET_CSS)
+    cuesheet_to_html, db_lyrics_filename, CUESHEET_CSS,
+    read_cuesheet_catalog, match_catalog)
 from caddy.lyrics.convert import CONVERTIBLE_EXTS, convert_to_html
 from migration.sqview_file_match import (label_key,
                                          read_record_catalog)
@@ -154,11 +155,14 @@ class MigrationLogger:
         "volume": "VOLUME",
         "tempo": "TEMPO",
         "comment": "COMMENT",
+        "markers": "MARKER",
+        "speed_ignored": "TEMPO",
         "label_check": "LABEL",
         "title_mark": "GENRE",
         "lyrics_marry": "LYRIC",
         "lyrics_marry_missing": "LYRIC",
         "lyrics_match": "LYRIC",
+        "lyrics_catalog": "LYRIC",
         "lyrics_missing": "LYRIC",
         "lyrics_none": "LYRIC",
         "lyrics_copy_failed": "LYRIC",
@@ -1032,6 +1036,9 @@ class SqViewWorker(_LoggingWorker):
         db_cuesheets = read_db_cuesheets(os.path.join(
             os.path.dirname(self.sqview_db_path), "utility.db"))
         db_lyrics_made = {}    # {label_key: Dateiname} - je Label nur einmal
+        # L5: SqView-Lyrics-Katalog (Label -> Datei) vor der Namens-Heuristik
+        lyrics_catalog = (read_cuesheet_catalog(self.sqview_db_path)
+                          if lyrics_index else {})
 
         copy_all_lyrics = self.lyrics_scope == LyricsScope.ALL
         total = (len(all_songs) + len(raw_track)
@@ -1149,6 +1156,8 @@ class SqViewWorker(_LoggingWorker):
         songs_with_volume = 0
         songs_with_tempo = 0
         songs_with_comment = 0
+        songs_with_markers = 0
+        songs_odd_speed = 0
         songs_label_check = 0
         check_label_gid = None   # Genre-ID "CHECK: LABEL", lazy angelegt
         mark_gids = {}           # Kennziffer -> Genre-ID "SqView <Ziffer>"
@@ -1290,7 +1299,8 @@ class SqViewWorker(_LoggingWorker):
                     # Laut SqView-Zuordnung vorhanden, aber nicht auffindbar
                     self._step(MigrationLogger.ERROR, "lyrics_marry_missing",
                                song_label, detail=marry_path)
-            # Namens-Heuristik nur, wenn der Nutzer das gewaehlt hat (L3/F4)
+            # Namens-Heuristik und Katalog nur, wenn der Nutzer das gewaehlt
+            # hat (L3/F4)
             if (not lyrics_file and lyrics_index
                     and self.lyrics_scope != LyricsScope.LINKED):
                 fname = (
@@ -1303,6 +1313,21 @@ class SqViewWorker(_LoggingWorker):
                             song_label)
                         self._file_step(MigrationLogger.DONE, "lyrics_match",
                                         song_label, detail=raw["filename"])
+                    except Exception as e:
+                        self._step(MigrationLogger.ERROR, "lyrics_copy_failed",
+                                   song_label, detail=f"{fname}: {e}")
+            # L5: danach der SqView-Lyrics-Katalog (Label + passender Titel)
+            if (not lyrics_file and lyrics_catalog
+                    and self.lyrics_scope != LyricsScope.LINKED):
+                fname = match_catalog(raw['label_name'], raw['number'], title,
+                                      lyrics_catalog, lyrics_index)
+                if fname:
+                    try:
+                        lyrics_file = use_lyric(
+                            os.path.join(self.lyrics_dir, fname), fname,
+                            song_label)
+                        self._file_step(MigrationLogger.DONE, "lyrics_catalog",
+                                        song_label, detail=fname)
                     except Exception as e:
                         self._step(MigrationLogger.ERROR, "lyrics_copy_failed",
                                    song_label, detail=f"{fname}: {e}")
@@ -1392,6 +1417,22 @@ class SqViewWorker(_LoggingWorker):
                 songs_with_comment += 1
                 self._file_step(MigrationLogger.DONE, "comment", song_label,
                                 detail=raw['comment'])
+            # F3: SqView-Marker -> Sprungmarken (marker_N_time, wie
+            # SongDatabase.add_marker), ohne Beschriftung
+            markers = raw.get('markers') or ()
+            for i, t in enumerate(markers, start=1):
+                writer.set_property(song_id, f"marker_{i}_time", f"{t:.3f}")
+            if markers:
+                songs_with_markers += 1
+                self._file_step(
+                    MigrationLogger.DONE, "markers", song_label,
+                    detail=", ".join(f"{int(t // 60):02d}:{t % 60:04.1f}"
+                                     for t in markers))
+            # speed: Abtastrate; ein anderer Wert wird nicht uebernommen
+            if raw.get('odd_speed'):
+                songs_odd_speed += 1
+                self._file_step(MigrationLogger.WARNING, "speed_ignored",
+                                song_label, detail=str(raw['odd_speed']))
             # intern#307: Label vermutet, aber nicht erkannt -> To-do-Marker
             if raw.get('label_check'):
                 if check_label_gid is None:
@@ -1473,6 +1514,12 @@ class SqViewWorker(_LoggingWorker):
         if songs_with_comment:
             self._both("     " + _t("mig_sqv_songs_comment",
                                       count=songs_with_comment))
+        if songs_with_markers:
+            self._both("     " + _t("mig_sqv_songs_markers",
+                                      count=songs_with_markers))
+        if songs_odd_speed:
+            self._both("     " + _t("mig_sqv_songs_speed_ignored",
+                                      count=songs_odd_speed))
         if songs_title_mark:
             self._both("     " + _t("mig_sqv_songs_title_mark",
                                       count=songs_title_mark))

@@ -143,3 +143,67 @@ def db_lyrics_filename(label: str, title: str) -> str:
                                   (title or "").strip()) if p)
     name = _BAD_CHARS.sub("_", name).strip(" .") or "lyrics"
     return name[:150] + ".html"
+
+
+def read_cuesheet_catalog(sqview_db_path: str) -> dict:
+    """Liest den Lyrics-Katalog `sqview.db.cuesheet` (L5).
+
+    Rueckgabe {label_key: [(titel, dateiname_ohne_endung)]}. SqView fuehrt dort
+    zu jedem Label die Lyrics-Datei; das ist ein sichererer Index als die
+    Titel-Heuristik. Fehlt die Tabelle, ist das Ergebnis leer.
+    """
+    if not sqview_db_path or not os.path.isfile(sqview_db_path):
+        return {}
+    con = sqlite3.connect(f"file:{sqview_db_path}?mode=ro", uri=True)
+    con.text_factory = lambda b: b.decode("cp1252", errors="replace")
+    try:
+        rows = con.execute("SELECT label, title, path FROM cuesheet").fetchall()
+    except sqlite3.Error:
+        rows = []
+    finally:
+        con.close()
+    result: dict = {}
+    for label, title, path in rows:
+        name, number = song_match.split_label_number((label or "").strip())
+        key = label_key(name, number)
+        base = re.split(r"[\\/]", path or "")[-1]
+        stem = os.path.splitext(base)[0].strip()
+        if key and stem:
+            result.setdefault(key, []).append(((title or "").strip(), stem))
+    return result
+
+
+def _title_fits(title: str, cat_title: str) -> bool:
+    """Passt der Song-Titel zum Katalog-Titel? Tippfehler und Zusaetze wie
+    'The ...' oder '... Us' sind erlaubt, ein anderer Song unter demselben
+    Label (Rueckseite, eigener Text) nicht."""
+    a, b = song_match.compact_title(title), song_match.compact_title(cat_title)
+    if not a or not b:
+        return False
+    short, long_ = sorted((a, b), key=len)
+    if len(short) >= 6 and short in long_:
+        return True
+    return (song_match.title_similarity(title, cat_title)
+            >= song_match.SAME_TITLE_MIN_SIMILARITY)
+
+
+def match_catalog(label_name: str, number: str, title: str,
+                  catalog: dict, lyrics_index: dict) -> str:
+    """Sucht die Lyrics-Datei eines Songs ueber den SqView-Katalog (L5).
+
+    Treffer nur ueber Label+Nummer UND passenden Titel: Unter einem Label
+    fuehrt der Katalog auch Rueckseiten oder einen anderen Song, und eigene
+    Texte (anderer Titel auf derselben Musik) brauchen ihre eigene Datei.
+    Rueckgabe: Dateiname im Lyrics-Ordner oder ''.
+    """
+    entries = catalog.get(label_key(label_name, number)) if catalog else None
+    if not entries:
+        return ""
+    for cat_title, stem in entries:
+        if not _title_fits(title or "", cat_title):
+            continue
+        for key in (stem.lower(), SqViewReader.clean_text(stem).lower()):
+            fname = lyrics_index.get(key)
+            if fname:
+                return fname
+    return ""
