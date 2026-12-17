@@ -272,6 +272,11 @@ CHECK_START_GENRE_NAME = "CHECK: START"
 # Lauf doch einen Offset, wird er wieder abgeraeumt.
 CHECK_BEATSNAP_GENRE_NAME = "CHECK: BEATSNAP"
 
+# Label-Marker (intern#307): Die Migration vermutet im Dateinamen ein Label
+# ('Royal GE III', 'County Line 4'), konnte es aber nicht sicher erkennen.
+# Der Caller traegt das Label nach und entfernt den Marker.
+CHECK_LABEL_GENRE_NAME = "CHECK: LABEL"
+
 _INSERT_GENRE = "INSERT OR IGNORE INTO genres (name) VALUES (:name);"
 _SELECT_ALL_GENRES = "SELECT id, name FROM genres ORDER BY name;"
 _RENAME_GENRE = "UPDATE genres SET name = :name WHERE id = :id;"

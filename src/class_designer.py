@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from i18n import _t, set_language
-from ui_helpers import owned_dialog
+from dialog_owner import owned_dialog
 from qt_translation import install_qt_translation
 from zoom_wheel import install_ctrl_wheel_zoom
 
