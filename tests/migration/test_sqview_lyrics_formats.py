@@ -8,7 +8,7 @@ import zipfile
 
 from migration.migrate import SqViewWorker
 from migration.sqview_lyrics import LyricsScope
-from tests.migration.test_sqview_reader import SCHEMA
+from test_sqview_reader import SCHEMA
 
 SRC = "C:\\SqView\\MP3\\Singing\\"
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"

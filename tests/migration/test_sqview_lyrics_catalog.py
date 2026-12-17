@@ -7,7 +7,7 @@ import sqlite3
 from migration.migrate import SqViewWorker
 from migration.sqview_lyrics import (LyricsScope, match_catalog,
                                      read_cuesheet_catalog)
-from tests.migration.test_sqview_reader import SCHEMA
+from test_sqview_reader import SCHEMA
 
 SRC = "C:\\SqView\\MP3\\Singing\\"
 TXT = "C:\\SqView\\Text\\"

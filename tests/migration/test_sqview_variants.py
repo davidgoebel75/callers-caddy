@@ -9,7 +9,7 @@ from migration.sqview_variants import (CLEAR, ENTRY, OPEN, AudioScope,
                                        apply_variants, group_variants,
                                        map_music_dirs, scan_groups,
                                        song_from_file)
-from tests.migration.test_sqview_reader import SCHEMA
+from test_sqview_reader import SCHEMA
 
 SRC = "C:\\sqview\\MP3\\"
 

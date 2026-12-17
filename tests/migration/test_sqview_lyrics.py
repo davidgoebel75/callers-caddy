@@ -9,7 +9,7 @@ from migration.sqview_lyrics import (LyricsScope, cuesheet_to_html,
                                      db_link_key, db_lyrics_filename,
                                      is_db_link, is_office_lock,
                                      read_db_cuesheets)
-from tests.migration.test_sqview_reader import SCHEMA
+from test_sqview_reader import SCHEMA
 
 CUESHEET = (
     "<br>[header]OPENER </FONT><P><BR><BR>Heads square thru<BR>"
