@@ -3420,8 +3420,21 @@ class P29MainWindow(QMainWindow):
 
     def _reset_song_end_detection(self):
         """Vor jedem Laden einer Datei: der Play-Timer soll das Ende des alten
-        Songs nicht als Songende werten (intern#320)."""
+        Songs nicht als Songende werten (intern#320).
+
+        Was _trigger_song_stopped sonst am Songende aufraeumt, gilt auch beim
+        Wechsel: Eine Loop-Finder-Audition endet mit dem alten Song, ihr
+        Rule-Suspend muss zurueck, sonst bleiben die Rules fuer den neuen Song
+        aus. Der Wartemusik-Latch gehoert ebenfalls zum alten Song
+        (_on_break_play_last setzt ihn erst NACH dem Laden).
+        """
         self._was_playing = False
+        # getattr: on_before_load ist vor der Rule-Engine verdrahtet
+        engine = getattr(self, "rule_engine", None)
+        if engine is not None and engine.is_suspended_for("loop_finder_audition"):
+            engine.resume("loop_finder_audition")
+            self._in_audition = False
+        self._break_music_suppress_feedback = False
 
     def _goto_playlist_song(self, target: str, mark_current: bool):
         """Springt in der Playlist zum Ziel und laedt den Song (kein Autoplay).

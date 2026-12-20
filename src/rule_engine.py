@@ -638,6 +638,10 @@ class RuleEngine:
     def is_suspended(self) -> bool:
         return self._suspend_count > 0
 
+    def is_suspended_for(self, reason: str) -> bool:
+        """True, wenn ein suspend() mit diesem Grund noch offen ist."""
+        return reason in self._suspend_reasons
+
     def suspended(self, reason: str = ""):
         """Kontext-Manager fuer `with engine.suspended('loop_finder'): ...`.
 
