@@ -56,7 +56,8 @@ def test_set_loop_active_setzt_eindeutig(keep):
     win = _Win()
     win.loop_widget = types.SimpleNamespace(chk_loop=chk)
     win.rule_engine = types.SimpleNamespace(
-        register_action=lambda t, h: handlers.__setitem__(t, h))
+        register_action=lambda t, h, **kw: handlers.__setitem__(t, h),
+        set_scheduler=lambda fn: None)
     main.P29MainWindow._register_rule_actions(win)
 
     set_loop = handlers["set_loop_active"]
