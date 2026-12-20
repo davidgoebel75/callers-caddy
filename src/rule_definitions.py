@@ -4,6 +4,7 @@ Rule Definitions V1 — Whitelist der erlaubten Trigger, Bedingungen und Aktione
 Alle Namen bleiben Englisch (keine i18n). Zielgruppe: Fortgeschrittene User.
 """
 
+import playlist_navigation
 from rule_engine import RuleEngine
 
 
@@ -273,6 +274,17 @@ def register_v1_definitions(engine: RuleEngine):
 
     # Workflow
     reg.add_action("auto_advance",        "Auto-Advance (Next Playlist Song)", {}, group="Workflow")
+    # intern#320: In der Playlist springen. Laedt nur (kein Autoplay); ein
+    # "Play" danach in derselben Rule laeuft in der angezeigten Reihenfolge.
+    # mark_played Auto = Next/Next unplayed markieren den aktuellen Song.
+    reg.add_action("playlist_goto", "Go To Playlist Song",
+                   {"target": {"type": "choice",
+                               "choices": list(playlist_navigation.TARGETS),
+                               "default": playlist_navigation.NEXT_UNPLAYED},
+                    "mark_played": {"type": "choice",
+                                    "choices": list(playlist_navigation.MARK_CHOICES),
+                                    "default": playlist_navigation.MARK_AUTO}},
+                   group="Workflow")
     reg.add_action("open_location_dialog","Open Location Dialog",              {}, group="Workflow")
     reg.add_action("toggle_manager",      "Toggle Playlist Manager",           {}, group="Workflow")
 
