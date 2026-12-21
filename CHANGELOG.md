@@ -6,6 +6,11 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 
 ---
 
+## (Unreleased — seit 2.2.1)
+
+### Fehlerbehebungen
+- **Cue-Sheet-Suche auf ceder.net hängt nicht mehr.** Bisher erschien beim Klick auf die Suche „Callers Caddy läuft bereits“, danach blieb „Suche …“ stehen, und auch das Beenden kam nicht zum Ende. Die Suche startete versehentlich das Programm ein zweites Mal. Der System-Snapshot und das Bundle im Diagnose-Center nutzten denselben Weg und sind mit korrigiert.
+
 ## 2.2.1 — SqView-Migration (2026-12-17)
 
 ### Verbesserungen

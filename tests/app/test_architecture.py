@@ -18,6 +18,9 @@ gar nicht erst entstehen:
 5. Ein lokal gebauter Dialog, der per exec() laeuft, steht in
    `with owned_dialog(...)` (intern#304). Sonst bleibt er am Parent haengen,
    und liegengebliebene Dialoge brachten die App zum Absturz (intern#303).
+6. Niemand in src/ importiert main, auch nicht in einer Funktion (intern#321):
+   das Programm laeuft als __main__, der Import fuehrte main.py ein zweites Mal
+   aus und loeste den Doppelstart-Schutz aus.
 
 Ratsche wie in test_settings_reachable.py: die heutigen Verstoesse gegen
 Regel 2 und 3 stehen in _KNOWN_CONN_ACCESS bzw. _KNOWN_SQLITE_IMPORTS
@@ -154,6 +157,16 @@ def test_sqlite_only_in_song_db():
         f"sqlite3-Importe ausserhalb von song_db: {dict(found)}, erwartet "
         f"{_KNOWN_SQLITE_IMPORTS}. Abfragen gehoeren als Methode nach "
         f"song_db; behobene Stellen aus _KNOWN_SQLITE_IMPORTS streichen.")
+
+
+def test_niemand_importiert_main():
+    found = [path.relative_to(_SRC).as_posix() for path in _SRC.rglob("*.py")
+             if path.relative_to(_SRC).parts[0] != "_fallback"
+             and "main" in _imports(_parse(path))]
+    assert not found, (
+        f"`import main` in {found}: startet main.py ein zweites Mal. Die Version "
+        f"liefert caddy/app_version.py, anderes reicht main beim Verdrahten herein.")
+
 
 _SYNC_KEYS = "caddy/lyrics/sync_keys.py"
 # Schluessel-Fragmente (auch in SQL- und Regex-Texten): "lyric_sync_",

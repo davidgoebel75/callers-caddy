@@ -37,17 +37,9 @@ import song_data_io
 import song_match
 import song_catalog
 import loop_windows
+from caddy.app_version import app_version
 from caddy.bulk.bulk_jobs import bpm_step
 from caddy.bulk.bulk_worker import BulkWorker
-
-
-def _app_version():
-    """App-Version lazy aus main lesen (vermeidet Import-Zirkel)."""
-    try:
-        import main
-        return getattr(main, "__version__", "?")
-    except Exception:
-        return "?"
 
 
 class _BulkTimingWorker(QThread):
@@ -998,9 +990,9 @@ class _CederLookupWorker(QThread):
     def run(self):
         try:
             labels = ceder_lookup.load_labels(
-                self._labels_path, version=_app_version())
+                self._labels_path, version=app_version())
             cands, info = ceder_lookup.find_candidates(
-                self._title, self._label, labels, version=_app_version())
+                self._title, self._label, labels, version=app_version())
             self.finished_ok.emit(cands, info)
         except ceder_lookup.CederError as e:
             self.failed.emit(str(e))
@@ -1021,7 +1013,7 @@ class _CederDownloadWorker(QThread):
     def run(self):
         try:
             frag = ceder_lookup.fetch_cuesheet(
-                self._rid, version=_app_version())
+                self._rid, version=app_version())
             if not frag or len(frag.strip()) < 40:
                 self.failed.emit(_t('ceder_empty_sheet'))
                 return
