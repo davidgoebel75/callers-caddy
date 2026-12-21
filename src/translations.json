@@ -2736,9 +2736,9 @@
     "ja": "ceder.net でのキューシート検索"
   },
   "setting_tip_network_ceder_lookup_enabled": {
-    "de": "Blendet im Potenzial-Fenster den Tab „Lyrics ergänzen“ ein. Greift auf einen fremden Server zu — nur mit Erlaubnis des Betreibers nutzen. Geholte Cue Sheets sind für den eigenen Gebrauch bestimmt und dürfen nicht weitergegeben werden.",
-    "en": "Shows the “Add lyrics” tab in the Potential window. Accesses a third-party server — use only with the operator's permission. Fetched cue sheets are for personal use and must not be shared.",
-    "ja": "「潜在」ウィンドウに「歌詞を追加」タブを表示します。外部サーバーにアクセスします — 運営者の許可がある場合のみ使用してください。取得したキューシートは個人利用のためのもので、共有してはいけません。"
+    "de": "Blendet im Potenzial-Fenster unter „Ohne Lyrics“ den Knopf „Suche auf ceder.net“ ein. Greift auf einen fremden Server zu — nur mit Erlaubnis des Betreibers nutzen. Geholte Cue Sheets sind für den eigenen Gebrauch bestimmt und dürfen nicht weitergegeben werden.",
+    "en": "Shows the “Search ceder.net” button under “No Lyrics” in the Potential window. Accesses a third-party server — use only with the operator's permission. Fetched cue sheets are for personal use and must not be shared.",
+    "ja": "「潜在」ウィンドウの「Lyrics なし」に「ceder.net で探す」ボタンを表示します。外部サーバーにアクセスします — 運営者の許可がある場合のみ使用してください。取得したキューシートは個人利用のためのもので、共有してはいけません。"
   },
   "setting_section_sequences": {
     "de": "Sequenzen",
@@ -10098,15 +10098,10 @@
     "en": "Fill lyrics",
     "ja": "歌詞を補完"
   },
-  "pot_desc_lyrics_fill": {
-    "de": "Singing Call ohne Lyric-Datei — Cue Sheet bei ceder.net suchen",
-    "en": "Singing call without lyric file — search ceder.net for a cue sheet",
-    "ja": "歌詞ファイルのないシンギングコール — ceder.net で Cue Sheet を検索"
-  },
   "ceder_btn_search": {
-    "de": "Cue Sheet suchen",
-    "en": "Search cue sheet",
-    "ja": "Cue Sheet を検索"
+    "de": "Suche auf ceder.net",
+    "en": "Search ceder.net",
+    "ja": "ceder.net で探す"
   },
   "ceder_dialog_title": {
     "de": "Treffer auf ceder.net",

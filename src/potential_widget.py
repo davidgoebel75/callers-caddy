@@ -1569,10 +1569,6 @@ class PotentialWidget(QWidget):
     # Check-Definitionen: (check_type, translation_key, description_key)
     _CHECKS = [
         ('singing_no_lyrics', 'pot_singing_no_lyrics', 'pot_desc_singing_no_lyrics'),
-        # Cue-Sheet-Suche auf ceder.net. Der Tab laesst sich ueber
-        # network/ceder_lookup_enabled ausblenden — bis die Erlaubnis von
-        # Vic Ceder vorliegt, soll er nicht in einem Release auftauchen.
-        ('singing_no_lyrics_fill', 'pot_lyrics_fill', 'pot_desc_lyrics_fill'),
         ('singing_no_song_points', 'pot_singing_no_song_points', 'pot_desc_singing_no_song_points'),
         ('singing_no_sync_points', 'pot_singing_no_sync_points', 'pot_desc_singing_no_sync_points'),
         ('pattern_no_loop', 'pot_pattern_no_loop', 'pot_desc_pattern_no_loop'),
@@ -1682,8 +1678,6 @@ class PotentialWidget(QWidget):
 
         # ③ Singing-Kette: Lyrics ▸ Liedpunkte ▸ Songanfang ▸ SyncPunkte
         _add_check('singing_no_lyrics')
-        if self._ceder_enabled():
-            _add_check('singing_no_lyrics_fill')
         _add_check('singing_no_song_points')
         self._no_sstart_idx = self._tabs.addTab(nosstart_w, _t('pot_no_sstart'))
         _add_check('singing_no_sync_points')
@@ -2598,15 +2592,12 @@ class PotentialWidget(QWidget):
                 btn_fix_all.setText(_t('krabbel_btn_search'))
                 btn_fix_all.setVisible(True)
                 btn_fix_all.setEnabled(True)
-        elif check_type == 'singing_no_lyrics_fill':
-            # Dieselbe Grundmenge wie "Ohne Lyrics" — hier aber mit der
-            # Moeglichkeit, das Cue Sheet direkt bei ceder.net zu holen.
-            rows = self.db.potential_singing_no_lyrics()
-            desc = _t('pot_desc_lyrics_fill')
-            tw['data'] = [(r[0], r[1] or r[2], desc) for r in rows]
-            if rows:
-                btn_fix_sel.setText(_t('ceder_btn_search'))
-                btn_fix_sel.setVisible(True)
+                # Cue Sheet des markierten Songs bei ceder.net holen. Nur mit
+                # network/ceder_lookup_enabled — bis die Erlaubnis von Vic
+                # Ceder vorliegt, soll das in keinem Release auftauchen.
+                if self._ceder_enabled():
+                    btn_fix_sel.setText(_t('ceder_btn_search'))
+                    btn_fix_sel.setVisible(True)
         elif check_type == 'singing_no_song_points':
             rows = self.db.potential_singing_no_song_points()
             desc = _t('pot_desc_singing_no_song_points')
@@ -2874,7 +2865,7 @@ class PotentialWidget(QWidget):
 
     def _on_fix_selected(self, check_type, tw):
         """Massenlauf nur fuer die markierten Zeilen."""
-        if check_type == 'singing_no_lyrics_fill':
+        if check_type == 'singing_no_lyrics':
             self._ceder_start_lookup(tw)
             return
         if check_type != 'singing_no_sync_points':
@@ -3865,7 +3856,7 @@ class PotentialWidget(QWidget):
             jobs.append((sid, path, song.lyrics_file, name, start, end))
         return jobs, missing
 
-    # ---- Cue-Sheet-Suche auf ceder.net (Tab "Lyrics ergaenzen") ----
+    # ---- Cue-Sheet-Suche auf ceder.net (Knopf im Tab "Ohne Lyrics") ----
 
     def _ceder_enabled(self) -> bool:
         """Schalter network/ceder_lookup_enabled. Standard: AUS.
@@ -3968,7 +3959,7 @@ class PotentialWidget(QWidget):
         QMessageBox.information(
             self, _t('pot_lyrics_fill'),
             _t('ceder_saved').format(file=fname, title=song.title or ""))
-        self._load_check('singing_no_lyrics_fill')
+        self._load_check('singing_no_lyrics')
 
     def _syncpts_start_every(self):
         """Komplettlauf ueber ALLE Singing Calls mit Lyrics.

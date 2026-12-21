@@ -8,7 +8,11 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 
 ## (Unreleased — seit 2.2.1)
 
+### Verbesserungen
+- **Potenzial-Fenster: ein Tab weniger.** Die Suche auf ceder.net sitzt jetzt als Knopf direkt im Tab „Ohne Lyrics“, neben der Suche in der Krabbelkiste. Der eigene Tab „Lyrics ergänzen“ entfällt. Der Knopf erscheint wie bisher nur, wenn die Suche in den Einstellungen eingeschaltet ist.
+
 ### Fehlerbehebungen
+- **Pfeile zum Blättern in Tab-Leisten sind in allen Themes sichtbar.** Bisher kamen ihre Farben von Windows statt vom Theme.
 - **Cue-Sheet-Suche auf ceder.net hängt nicht mehr.** Bisher erschien beim Klick auf die Suche „Callers Caddy läuft bereits“, danach blieb „Suche …“ stehen, und auch das Beenden kam nicht zum Ende. Die Suche startete versehentlich das Programm ein zweites Mal. Der System-Snapshot und das Bundle im Diagnose-Center nutzten denselben Weg und sind mit korrigiert.
 
 ## 2.2.1 — SqView-Migration (2026-12-17)

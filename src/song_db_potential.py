@@ -404,8 +404,6 @@ class PotentialMixin:
         """Zaehlt die Eintraege fuer einen Check-Typ (ohne ignorierte)."""
         method_map = {
             'singing_no_lyrics': self.potential_singing_no_lyrics,
-            # Cue-Sheet-Suche arbeitet auf derselben Grundmenge wie "ohne Lyrics"
-            'singing_no_lyrics_fill': self.potential_singing_no_lyrics,
             'singing_no_song_points': self.potential_singing_no_song_points,
             'singing_no_sync_points': self.potential_singing_no_sync_points,
             'pattern_no_loop': self.potential_pattern_no_loop,

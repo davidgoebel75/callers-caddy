@@ -270,7 +270,7 @@ SETTINGS_META: dict[str, dict] = {
         "label": "Cue-Sheet-Suche auf ceder.net",
         "widget": "checkbox",
         "default": False,
-        "tooltip": ("Blendet im Potenzial-Fenster den Tab „Lyrics ergänzen“ ein. "
+        "tooltip": ("Blendet im Potenzial-Fenster unter „Ohne Lyrics“ den Knopf „Suche auf ceder.net“ ein. "
                     "Greift auf einen fremden Server zu — nur mit Erlaubnis des "
                     "Betreibers nutzen. Geholte Cue Sheets sind für den eigenen "
                     "Gebrauch bestimmt und dürfen nicht weitergegeben werden."),
