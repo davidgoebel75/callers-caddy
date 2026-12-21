@@ -2740,6 +2740,11 @@
     "en": "Shows the “Search ceder.net” button under “No Lyrics” in the Potential window. Accesses a third-party server — use only with the operator's permission. Fetched cue sheets are for personal use and must not be shared.",
     "ja": "「潜在」ウィンドウの「Lyrics なし」に「ceder.net で探す」ボタンを表示します。外部サーバーにアクセスします — 運営者の許可がある場合のみ使用してください。取得したキューシートは個人利用のためのもので、共有してはいけません。"
   },
+  "setting_section_songlist": {
+    "de": "Songliste",
+    "en": "Song List",
+    "ja": "曲リスト"
+  },
   "setting_section_sequences": {
     "de": "Sequenzen",
     "en": "Sequences",
@@ -2914,6 +2919,16 @@
     "de": "Feedback-Dialog nach Songende",
     "en": "Feedback dialog after song end",
     "ja": "曲の終了後にフィードバックダイアログを表示"
+  },
+  "setting_label_songlist_zoom_pct": {
+    "de": "Zoom",
+    "en": "Zoom",
+    "ja": "Zoom"
+  },
+  "setting_tip_songlist_zoom_pct": {
+    "de": "Schriftgröße der Songliste. Geht auch direkt in der Liste mit Strg+Mausrad; Strg+0 setzt auf 100 % zurück.",
+    "en": "Font size of the Song List. You can also use Ctrl+mouse wheel directly in the list; Ctrl+0 resets it to 100 %.",
+    "ja": "曲リストの文字サイズ。リスト上でCtrl+マウスホイールでも変更できます。Ctrl+0で100 %に戻ります。"
   },
   "setting_label_sequences_zoom_pct": {
     "de": "Zoom",
