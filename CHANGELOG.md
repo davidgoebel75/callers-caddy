@@ -11,6 +11,24 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 ### Fehlerbehebungen
 - **Vorhören und Testläufe heben sich nicht mehr gegenseitig auf.** Liefen zwei davon gleichzeitig, etwa der Sync-Modus der Lyrics und das Vorhören im Loop Finder oder Player, beendete das Ende des einen auch die Sperre des anderen: Der nächste Play im Sync-Modus landete in der Historie, und am Song-Ende konnten Regeln wie Auto-Advance wieder greifen. Schon das Schließen des Loop Finders hob die Sperre des Sync-Modus oder der Wartemusik auf. Jetzt gilt jede Sperre, bis ihr eigener Anlass endet.
 - **Beat Snap und „Heute nicht mehr fragen“ wirken auch in abgelösten Fenstern.** War das Loop-Fenster vom Hauptfenster gelöst, löste das Song-Ende bei offenem Beat-Snap-Dialog trotzdem die Regeln aus (etwa Auto-Advance), und der Song kam in die Historie. War das Songdaten-Fenster gelöst, blieb der Haken „Heute nicht mehr fragen“ im Feedback-Dialog ohne Wirkung.
+## (Unreleased — seit 2.2.1)
+
+### Verbesserungen
+- **Schriftgröße der Songliste einstellbar.** Strg+Mausrad über der Liste macht die Schrift größer oder kleiner, in Schritten von 10 % zwischen 70 und 200 %; die Zeilen wachsen mit. Strg+0 setzt auf 100 % zurück. Den Wert findest du auch in den Einstellungen unter „Songliste“, er bleibt nach dem Neustart erhalten.
+- **Potenzial-Fenster: ein Tab weniger.** Die Suche auf ceder.net sitzt jetzt als Knopf direkt im Tab „Ohne Lyrics“, neben der Suche in der Krabbelkiste. Der eigene Tab „Lyrics ergänzen“ entfällt. Der Knopf erscheint wie bisher nur, wenn die Suche in den Einstellungen eingeschaltet ist.
+
+### Fehlerbehebungen
+- **Pfeile zum Blättern in Tab-Leisten sind in allen Themes sichtbar.** Bisher kamen ihre Farben von Windows statt vom Theme.
+- **Cue-Sheet-Suche auf ceder.net hängt nicht mehr.** Bisher erschien beim Klick auf die Suche „Callers Caddy läuft bereits“, danach blieb „Suche …“ stehen, und auch das Beenden kam nicht zum Ende. Die Suche startete versehentlich das Programm ein zweites Mal. Der System-Snapshot und das Bundle im Diagnose-Center nutzten denselben Weg und sind mit korrigiert.
+- **„Abbrechen“ bei der Cue-Sheet-Suche auf ceder.net verwirft das Ergebnis.** Bisher lief die Suche im Hintergrund weiter, und ein abgebrochener Download konnte beim nächsten gesuchten Song landen. Nach dem Speichern eines Cue Sheets stimmt außerdem die Zahl im Tab „Ohne Lyrics“ sofort.
+
+## 2.2.1 — SqView-Migration (2026-12-17)
+
+### Verbesserungen
+- **Umstieg von SqView deutlich vollständiger.** Die Migration wurde an kompletten Datenbeständen von Umsteigern überarbeitet. Sie übernimmt jetzt alle Audiodateien und findet verschobene Dateien über den Namen wieder; Varianten eines Songs (etwa mit und ohne Melodie) werden zusammengeführt. Bewertung, Lautstärke, Kommentar und Tempo kommen mit, Marker werden zu Sprungmarken. Lyrics werden aus der SqView-Datenbank und dem Lyrics-Katalog übernommen, Word-, MHT- und PDF-Dateien in HTML umgewandelt, und nur die tatsächlich genutzten Lyrics kopiert. Playlists (M3U) und Markierungen landen als Playlists und Genre in Callers Caddy. Titel aus Dateinamen werden sauberer zerlegt (Label, Nummer, Tracknummer), und ein Absturz bei bestimmten Tonhöhen-Einträgen ist behoben.
+
+### Fehlerbehebungen
+- **Seltener Absturz bei laufender Hintergrundarbeit behoben.** Die Speicherbereinigung von Python lief bisher in dem Thread, der gerade Speicher brauchte, etwa beim Diagnose-Test „Externe Last“, beim Import oder in der Audio-Zufuhr. Lag dabei ein nicht mehr benutztes Fenster-Element im Speicher, wurde es dort gelöscht. Räumte die Oberfläche gleichzeitig ein Fenster ab, stürzte die App ab. Jetzt räumt nur noch die Oberfläche selbst auf, einmal pro Sekunde.
 
 ## 2.2.0 — Lokations-Gruppen & neues Sequenzen-Fenster (2026-12-11)
 

@@ -1,6 +1,6 @@
 """Callers Caddy — Musik-Player fuer Square Dance Caller."""
 
-__version__ = "2.2.0"
+__version__ = "2.2.1"
 
 import sys
 import os
@@ -141,6 +141,9 @@ def _warn_already_running_and_exit():
 _LOCK_FILE = _acquire_single_instance_lock()
 if _LOCK_FILE is None:
     _warn_already_running_and_exit()
+
+from caddy.app_version import set_app_version
+set_app_version(__version__)
 
 from audio_engine import ALERT_IDLE_SR, AudioEngine
 from system_report import generate_report
@@ -808,6 +811,11 @@ class P29MainWindow(QMainWindow):
         _td0b = perf_split("    Player: widget", _td0)
         # Variante C: kein on_before_load-Snapshot mehr noetig
         # (Live-Aenderungen werden sofort in DB persistiert).
+        # intern#320: Ein neuer Song beendet den laufenden. Das ist ein
+        # gewollter Wechsel, kein Songende (Entscheidung David 20.12.2026):
+        # Song-Ende-Erkennung zuruecksetzen, sonst feuert sie song_stopped und
+        # Auto-Advance ueberschreibt den gerade gewaehlten Song.
+        self.player.on_before_load = self._reset_song_end_detection
         self.player.on_file_loaded = self._on_file_loaded
         self.player.on_tempo_changed = self._on_player_tempo_changed
         self.player.on_pitch_changed = self._on_player_pitch_changed
@@ -864,6 +872,7 @@ class P29MainWindow(QMainWindow):
         # --- Dock 4: Songliste (Spalte 2, rechts neben Player) ---
         self.song_list = SongListWidget(
             self.db, pl_dir=self.paths.playlist_dir, settings=self._settings)
+        self.song_list.update_skin(self.skin_mgr)
         self.song_list.on_song_selected = self._on_song_selected
         self.song_list.on_song_activated = self._on_song_activated
         self.song_list.on_song_delete_requested = self._on_song_delete_requested
@@ -3410,6 +3419,35 @@ class P29MainWindow(QMainWindow):
     def _do_auto_advance(self):
         """Auto-Advance (Main-Thread): aktuellen Song als 'played' markieren,
         naechsten unbearbeiteten Song vorladen (nicht abspielen)."""
+        import playlist_navigation as pn
+        self._goto_playlist_song(pn.NEXT_UNPLAYED, True)
+
+    def _reset_song_end_detection(self):
+        """Vor jedem Laden einer Datei: der Play-Timer soll das Ende des alten
+        Songs nicht als Songende werten (intern#320).
+
+        Was _trigger_song_stopped sonst am Songende aufraeumt, gilt auch beim
+        Wechsel: Eine Loop-Finder-Audition endet mit dem alten Song, ihr
+        Rule-Suspend muss zurueck, sonst bleiben die Rules fuer den neuen Song
+        aus. Der Wartemusik-Latch gehoert ebenfalls zum alten Song
+        (_on_break_play_last setzt ihn erst NACH dem Laden).
+        """
+        self._was_playing = False
+        # getattr: on_before_load ist vor der Rule-Engine verdrahtet
+        engine = getattr(self, "rule_engine", None)
+        if engine is not None and engine.is_suspended_for("loop_finder_audition"):
+            engine.resume("loop_finder_audition")
+            self._in_audition = False
+        self._break_music_suppress_feedback = False
+
+    def _goto_playlist_song(self, target: str, mark_current: bool):
+        """Springt in der Playlist zum Ziel und laedt den Song (kein Autoplay).
+
+        Gemeinsamer Pfad fuer Auto-Advance und "Go To Playlist Song"
+        (intern#320). Gespielt-Markierungen werden nie zurueckgenommen. Ein
+        laufender Song endet durch das Laden des Zielsongs.
+        """
+        import playlist_navigation as pn
         # TIC-0026: Guard — DB koennte durch closeEvent bereits geschlossen sein
         if not self.db.is_open():
             return
@@ -3422,27 +3460,32 @@ class P29MainWindow(QMainWindow):
         if ci < 0 and self.session.song:
             ci = self.playlist_widget.anchor_to_song(self.session.song.id)
 
-        if ci < 0:
-            # Song nicht in Playlist → kein Auto-Advance
+        mark = mark_current and ci >= 0
+        idx = pn.resolve_target([e.played for e in playlist], ci, target,
+                                mark_current=mark)
+
+        # Aktuellen Song als gespielt markieren (auch wenn kein Ziel folgt:
+        # gespielt ist gespielt)
+        if mark:
+            self.playlist_widget.mark_current_played()
+
+        if idx < 0:
+            print(f"[P21] Playlist Go To '{target}': kein Ziel "
+                  f"(aktuell #{ci + 1}, {len(playlist)} Songs)")
             return
 
-        # Aktuellen Song als gespielt markieren
-        self.playlist_widget.mark_current_played()
-
-        # Naechsten unbearbeiteten Song suchen
-        next_idx = self.playlist_widget.get_next_unplayed_index()
-        if next_idx < 0:
-            print("[P21] Playlist: Alle Songs abgespielt")
-            return
-
-        entry = self.playlist_widget.advance_to(next_idx)
+        entry = self.playlist_widget.advance_to(idx)
         if entry:
             filepath = self.paths.find_song_file(entry.song.filename)
             if filepath:
+                # Laufender Song endet durch das Laden ohne song_stopped
+                # (on_before_load -> _reset_song_end_detection, intern#320)
                 self._load_known_song(entry.song.id, filepath)
-                print(f"[P21] Auto-Advance: #{next_idx + 1} '{entry.song.title}' vorgeladen")
+                print(f"[P21] Playlist Go To '{target}': #{idx + 1} "
+                      f"'{entry.song.title}' vorgeladen")
             else:
-                print(f"[P21] Auto-Advance: Datei nicht gefunden: {entry.song.filename}")
+                print(f"[P21] Playlist Go To '{target}': Datei nicht gefunden: "
+                      f"{entry.song.filename}")
 
     # ---- Auto-Save ----
 
@@ -4353,14 +4396,20 @@ class P29MainWindow(QMainWindow):
         re.register_action("layout_load", self._rule_layout_load)
         re.register_action("log_message", self._rule_log_message)
         re.register_action("statusbar_message", self._rule_statusbar_message)
-        # Transport-Aktionen
-        re.register_action("play", self._rule_play)
-        re.register_action("pause", self._rule_pause)
-        re.register_action("stop", self._rule_stop)
-        re.register_action("fade_out", self._rule_fade_out)
-        re.register_action("play_pause_toggle", self._rule_play_pause_toggle)
-        # Workflow-Aktionen
-        re.register_action("auto_advance", self._rule_auto_advance)
+        # intern#320: verschobene Actions plant die Engine selbst ein (samt
+        # allen folgenden Actions der Rule), damit die Reihenfolge der Rule gilt.
+        re.set_scheduler(lambda fn: QTimer.singleShot(0, fn))
+        # Transport-Aktionen (deferred: ihre Folge-Trigger song_started/
+        # song_stopped duerfen nicht im laufenden Trigger verworfen werden)
+        re.register_action("play", self._rule_play, deferred=True)
+        re.register_action("pause", self._rule_pause, deferred=True)
+        re.register_action("stop", self._rule_stop, deferred=True)
+        re.register_action("fade_out", self._rule_fade_out, deferred=True)
+        re.register_action("play_pause_toggle", self._rule_play_pause_toggle,
+                           deferred=True)
+        # Workflow-Aktionen (deferred: Song laden feuert song_changed)
+        re.register_action("auto_advance", self._rule_auto_advance, deferred=True)
+        re.register_action("playlist_goto", self._rule_playlist_goto, deferred=True)
         re.register_action("open_location_dialog", self._rule_open_location_dialog)
         re.register_action("toggle_manager", self._rule_toggle_manager)
         re.register_action("break_toggle", self._rule_break_toggle)
@@ -4419,7 +4468,10 @@ class P29MainWindow(QMainWindow):
         re.register_action("seqfilter_difficulty", self._rule_seqfilter_difficulty)  # BL-196
         re.register_action("seqfilter_tags",       self._rule_seqfilter_tags)        # BL-197
         re.register_action("dock_focus_cursor",    self._rule_dock_focus_cursor)     # BL-176
-        re.register_action("load_song",            self._rule_load_song)          # BL-181 B
+        # deferred (intern#320): Laden feuert song_changed, das sonst im
+        # laufenden Trigger verworfen wuerde
+        re.register_action("load_song",            self._rule_load_song,          # BL-181 B
+                           deferred=True)
 
     # Docks, deren interner Kurzname historisch von der objectName-Ableitung
     # abweicht — als Alias erhalten, damit bestehende Regeln weiter funktionieren.
@@ -5670,37 +5722,44 @@ class P29MainWindow(QMainWindow):
             "audio/wasapi_exclusive", "true" if checked else "false")
         self._settings.sync()
 
+    # Transport + Playlist-Navigation: als deferred registriert (intern#320).
+    # Die Engine ruft die Handler erst nach dem laufenden Trigger auf, damit
+    # song_started/song_changed nicht vom Loop-Schutz verworfen werden, und
+    # fuehrt die folgenden Actions der Rule danach aus.
+
     def _rule_play(self, params: dict):
-        # Deferred: _firing muss erst False werden, damit song_started nicht blockiert wird
         # btn_play bleibt immer enabled (Restart bei laufendem Song)
-        QTimer.singleShot(0, lambda: self.player.btn_play.click())
+        self.player.btn_play.click()
 
     def _rule_pause(self, params: dict):
-        QTimer.singleShot(0, lambda: self.player.btn_pause.click()
-                          if self.player.btn_pause.isEnabled() else None)
+        if self.player.btn_pause.isEnabled():
+            self.player.btn_pause.click()
 
     def _rule_stop(self, params: dict):
-        QTimer.singleShot(0, lambda: self.player.btn_stop.click()
-                          if self.player.btn_stop.isEnabled() else None)
+        if self.player.btn_stop.isEnabled():
+            self.player.btn_stop.click()
 
     def _rule_fade_out(self, params: dict):
-        QTimer.singleShot(0, lambda: self.player.btn_fade.click()
-                          if self.player.btn_fade.isEnabled() else None)
+        if self.player.btn_fade.isEnabled():
+            self.player.btn_fade.click()
 
     def _rule_play_pause_toggle(self, params: dict):
-        def _toggle():
-            if self.engine.is_playing():
-                if self.player.btn_pause.isEnabled():
-                    self.player.btn_pause.click()
-            else:
-                if self.player.btn_play.isEnabled():
-                    self.player.btn_play.click()
-        QTimer.singleShot(0, _toggle)
+        if self.engine.is_playing():
+            if self.player.btn_pause.isEnabled():
+                self.player.btn_pause.click()
+        else:
+            if self.player.btn_play.isEnabled():
+                self.player.btn_play.click()
 
     def _rule_auto_advance(self, params: dict):
-        # Deferred: Auto-Advance laedt neuen Song, der fire_trigger("song_changed")
-        # ausloest — darf nicht innerhalb von fire_trigger("song_stopped") passieren
-        QTimer.singleShot(0, self._do_auto_advance)
+        self._do_auto_advance()
+
+    def _rule_playlist_goto(self, params: dict):
+        """Go To Playlist Song (intern#320): Zielsong laden, nicht abspielen."""
+        import playlist_navigation as pn
+        target = str(params.get("target", pn.NEXT_UNPLAYED) or pn.NEXT_UNPLAYED)
+        mark = str(params.get("mark_played", pn.MARK_AUTO) or pn.MARK_AUTO)
+        self._goto_playlist_song(target, pn.should_mark_played(target, mark))
 
     def _rule_open_location_dialog(self, params: dict):
         self._on_location_button_clicked()
@@ -7435,6 +7494,9 @@ class P29MainWindow(QMainWindow):
                 if not self._countdown_enabled and hasattr(self, "_countdown_overlay"):
                     self._countdown_overlay.hide_overlay()
 
+            elif key == ini_keys.SONGLIST_ZOOM_PCT:
+                self.song_list.reload_zoom()
+
             elif key == "sequences/zoom_pct":
                 try:
                     zoom = int(val)
@@ -7988,6 +8050,7 @@ class P29MainWindow(QMainWindow):
             # Skin-abhaengige Widgets aktualisieren
             self.player.update_skin()
             self.playlist_manager.update_skin(self.skin_mgr)
+            self.song_list.update_skin(self.skin_mgr)
             if self.loop_finder is not None:
                 self.loop_finder._section_bar.update_colors()
                 self.loop_finder._waveform.set_colors(self.skin_mgr)
@@ -8502,6 +8565,11 @@ def main():
     import crash_handler as _crash_handler
 
     app = QApplication(sys.argv)
+
+    # intern#314: zyklischer GC nur im Main-Thread, sonst zerstoert er
+    # Qt-Objekte in Worker-Threads
+    import gc_main_thread
+    gc_main_thread.install(app)
 
     # --- Audio-Backend-Selbsttest -----------------------------------------
     # sounddevice/soundfile laden native DLLs (PortAudio/libsndfile). Schlaegt

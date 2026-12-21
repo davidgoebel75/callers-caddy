@@ -37,17 +37,9 @@ import song_data_io
 import song_match
 import song_catalog
 import loop_windows
+from caddy.app_version import app_version
 from caddy.bulk.bulk_jobs import bpm_step
 from caddy.bulk.bulk_worker import BulkWorker
-
-
-def _app_version():
-    """App-Version lazy aus main lesen (vermeidet Import-Zirkel)."""
-    try:
-        import main
-        return getattr(main, "__version__", "?")
-    except Exception:
-        return "?"
 
 
 class _BulkTimingWorker(QThread):
@@ -998,9 +990,9 @@ class _CederLookupWorker(QThread):
     def run(self):
         try:
             labels = ceder_lookup.load_labels(
-                self._labels_path, version=_app_version())
+                self._labels_path, version=app_version())
             cands, info = ceder_lookup.find_candidates(
-                self._title, self._label, labels, version=_app_version())
+                self._title, self._label, labels, version=app_version())
             self.finished_ok.emit(cands, info)
         except ceder_lookup.CederError as e:
             self.failed.emit(str(e))
@@ -1021,7 +1013,7 @@ class _CederDownloadWorker(QThread):
     def run(self):
         try:
             frag = ceder_lookup.fetch_cuesheet(
-                self._rid, version=_app_version())
+                self._rid, version=app_version())
             if not frag or len(frag.strip()) < 40:
                 self.failed.emit(_t('ceder_empty_sheet'))
                 return
@@ -1577,10 +1569,6 @@ class PotentialWidget(QWidget):
     # Check-Definitionen: (check_type, translation_key, description_key)
     _CHECKS = [
         ('singing_no_lyrics', 'pot_singing_no_lyrics', 'pot_desc_singing_no_lyrics'),
-        # Cue-Sheet-Suche auf ceder.net. Der Tab laesst sich ueber
-        # network/ceder_lookup_enabled ausblenden — bis die Erlaubnis von
-        # Vic Ceder vorliegt, soll er nicht in einem Release auftauchen.
-        ('singing_no_lyrics_fill', 'pot_lyrics_fill', 'pot_desc_lyrics_fill'),
         ('singing_no_song_points', 'pot_singing_no_song_points', 'pot_desc_singing_no_song_points'),
         ('singing_no_sync_points', 'pot_singing_no_sync_points', 'pot_desc_singing_no_sync_points'),
         ('pattern_no_loop', 'pot_pattern_no_loop', 'pot_desc_pattern_no_loop'),
@@ -1606,6 +1594,8 @@ class PotentialWidget(QWidget):
         # Worker-Attribute: neue auch in _WORKER_ATTRS eintragen (Beenden, intern#242)
         self._ceder_worker = None
         self._ceder_dl_worker = None
+        self._ceder_dropped = []   # abgebrochen, Thread laeuft noch aus
+        self._ceder_song = None    # Song der laufenden Suche, None = keine
         self._krabbel_worker = None
         self._current_check = None
         self._current_data = []  # [(entity_id, display_name, description), ...]
@@ -1621,7 +1611,8 @@ class PotentialWidget(QWidget):
     def running_workers(self):
         """Alle Hintergrund-Worker, die gerade laufen (intern#242: Beenden
         fragt nach und wartet auf sie)."""
-        workers = (getattr(self, a, None) for a in _WORKER_ATTRS)
+        workers = [getattr(self, a, None) for a in _WORKER_ATTRS]
+        workers += getattr(self, '_ceder_dropped', ())
         return [w for w in workers if w is not None and w.isRunning()]
 
     def resume_held_calls(self):
@@ -1690,8 +1681,6 @@ class PotentialWidget(QWidget):
 
         # ③ Singing-Kette: Lyrics ▸ Liedpunkte ▸ Songanfang ▸ SyncPunkte
         _add_check('singing_no_lyrics')
-        if self._ceder_enabled():
-            _add_check('singing_no_lyrics_fill')
         _add_check('singing_no_song_points')
         self._no_sstart_idx = self._tabs.addTab(nosstart_w, _t('pot_no_sstart'))
         _add_check('singing_no_sync_points')
@@ -2606,15 +2595,12 @@ class PotentialWidget(QWidget):
                 btn_fix_all.setText(_t('krabbel_btn_search'))
                 btn_fix_all.setVisible(True)
                 btn_fix_all.setEnabled(True)
-        elif check_type == 'singing_no_lyrics_fill':
-            # Dieselbe Grundmenge wie "Ohne Lyrics" — hier aber mit der
-            # Moeglichkeit, das Cue Sheet direkt bei ceder.net zu holen.
-            rows = self.db.potential_singing_no_lyrics()
-            desc = _t('pot_desc_lyrics_fill')
-            tw['data'] = [(r[0], r[1] or r[2], desc) for r in rows]
-            if rows:
-                btn_fix_sel.setText(_t('ceder_btn_search'))
-                btn_fix_sel.setVisible(True)
+                # Cue Sheet des markierten Songs bei ceder.net holen. Nur mit
+                # network/ceder_lookup_enabled — bis die Erlaubnis von Vic
+                # Ceder vorliegt, soll das in keinem Release auftauchen.
+                if self._ceder_enabled():
+                    btn_fix_sel.setText(_t('ceder_btn_search'))
+                    btn_fix_sel.setVisible(True)
         elif check_type == 'singing_no_song_points':
             rows = self.db.potential_singing_no_song_points()
             desc = _t('pot_desc_singing_no_song_points')
@@ -2882,7 +2868,7 @@ class PotentialWidget(QWidget):
 
     def _on_fix_selected(self, check_type, tw):
         """Massenlauf nur fuer die markierten Zeilen."""
-        if check_type == 'singing_no_lyrics_fill':
+        if check_type == 'singing_no_lyrics':
             self._ceder_start_lookup(tw)
             return
         if check_type != 'singing_no_sync_points':
@@ -3873,7 +3859,7 @@ class PotentialWidget(QWidget):
             jobs.append((sid, path, song.lyrics_file, name, start, end))
         return jobs, missing
 
-    # ---- Cue-Sheet-Suche auf ceder.net (Tab "Lyrics ergaenzen") ----
+    # ---- Cue-Sheet-Suche auf ceder.net (Knopf im Tab "Ohne Lyrics") ----
 
     def _ceder_enabled(self) -> bool:
         """Schalter network/ceder_lookup_enabled. Standard: AUS.
@@ -3893,7 +3879,7 @@ class PotentialWidget(QWidget):
 
     def _ceder_start_lookup(self, tw):
         """Startet die Suche fuer die markierte Zeile."""
-        if self._ceder_worker is not None and self._ceder_worker.isRunning():
+        if self._ceder_song is not None:
             return
         rows = sorted(set(idx.row() for idx in tw['table'].selectedIndexes()))
         if not rows:
@@ -3904,14 +3890,15 @@ class PotentialWidget(QWidget):
         song = self.db.get_by_id(sid)
         if not song:
             return
-        self._ceder_song = song
         title = (song.title or "").strip()
         label = (getattr(song, "label", "") or "").strip()
         if not title:
             QMessageBox.information(self, _t('pot_lyrics_fill'),
                                     _t('ceder_no_title'))
             return
+        self._ceder_song = song
         self._show_progress(_t('ceder_searching').format(title=title),
+                            cancel_fn=self._ceder_end,
                             title=_t('pot_lyrics_fill'))
         # intern#126: ohne eigenes Label das eindeutige Katalog-Label mitsuchen
         label = song_catalog.label_hint(
@@ -3922,16 +3909,31 @@ class PotentialWidget(QWidget):
         self._ceder_worker.failed.connect(self._ceder_on_failed)
         self._ceder_worker.start()
 
+    def _ceder_end(self):
+        """Beendet den laufenden Schritt und liefert seinen Song (None = schon
+        abgebrochen). Auch Slot fuer "Abbrechen". Ein Netzaufruf laesst sich
+        nicht unterbrechen: Der Worker laeuft stumm aus und bleibt bis dahin
+        referenziert. So landet sein Ergebnis nie bei einem anderen Song."""
+        song, self._ceder_song = self._ceder_song, None
+        workers = [w for w in (self._ceder_worker, self._ceder_dl_worker) if w]
+        self._ceder_worker = self._ceder_dl_worker = None
+        for w in workers:
+            w.blockSignals(True)
+        self._ceder_dropped = [w for w in self._ceder_dropped + workers
+                               if not w.isFinished()]
+        self._close_progress()   # loest canceled aus, also noch einmal _ceder_end
+        return song
+
     @_held_while_closing
     def _ceder_on_failed(self, msg):
-        self._close_progress()
+        if self._ceder_end() is None:
+            return
         QMessageBox.warning(self, _t('pot_lyrics_fill'),
                             _t('ceder_error').format(msg=msg))
 
     @_held_while_closing
     def _ceder_on_results(self, cands, info):
-        self._close_progress()
-        song = getattr(self, "_ceder_song", None)
+        song = self._ceder_end()
         if song is None:
             return
         if not cands:
@@ -3945,7 +3947,9 @@ class PotentialWidget(QWidget):
             cand = dlg.selected()
         if cand is None:
             return
+        self._ceder_song = song
         self._show_progress(_t('ceder_downloading'),
+                            cancel_fn=self._ceder_end,
                             title=_t('pot_lyrics_fill'))
         self._ceder_dl_worker = _CederDownloadWorker(
             cand.record_id, song.title)
@@ -3955,8 +3959,7 @@ class PotentialWidget(QWidget):
 
     @_held_while_closing
     def _ceder_on_downloaded(self, html_text, record_id):
-        self._close_progress()
-        song = getattr(self, "_ceder_song", None)
+        song = self._ceder_end()
         if song is None or not self.paths:
             return
         # Dateiname aus Titel + Ceder-RecordId: eindeutig und nachvollziehbar
@@ -3976,7 +3979,8 @@ class PotentialWidget(QWidget):
         QMessageBox.information(
             self, _t('pot_lyrics_fill'),
             _t('ceder_saved').format(file=fname, title=song.title or ""))
-        self._load_check('singing_no_lyrics_fill')
+        self.refresh()
+        self._load_check('singing_no_lyrics')
 
     def _syncpts_start_every(self):
         """Komplettlauf ueber ALLE Singing Calls mit Lyrics.

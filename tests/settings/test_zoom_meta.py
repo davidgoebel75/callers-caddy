@@ -10,11 +10,13 @@ import pytest
 from notes_widget import NotesWidget
 from sequences_widget import SequencesWidget
 from settings_dialog import SETTINGS_META
+from songdata_widget import SongListWidget
 
 
 @pytest.mark.parametrize("key, widget", [
     ("sequences/zoom_pct", SequencesWidget),
     ("notes/zoom_pct", NotesWidget),
+    ("songlist/zoom_pct", SongListWidget),
 ])
 def test_zoom_grenzen_wie_im_fenster(key, widget):
     meta = SETTINGS_META[key]

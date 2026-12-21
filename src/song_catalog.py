@@ -172,6 +172,18 @@ class SongCatalog:
                 if song_match.label_number_matches(
                     label_field, e.label_name, e.label_code, e.number)]
 
+    def label_names(self) -> frozenset:
+        """Alle bekannten Labelnamen und -kuerzel ('Chicago Country', '7C').
+        Fuer sie erlaubt song_match.parse_name (known_labels) auch Formen, die
+        die generischen Muster bewusst ablehnen: Mehrwort-Name mit kurzer
+        Nummer, Kuerzel mit Ziffer vorn (intern#307)."""
+        names = set()
+        for e in self.entries:
+            for n in (e.label_name.strip(), e.label_code.strip()):
+                if n and len(n.split()) <= 3:
+                    names.add(n)
+        return frozenset(names)
+
     def unique_label_for_title(self, title: str) -> str:
         """Labeltext ('Kuerzel Nummer') eines Titels, wenn der Katalog ihn
         GENAU EINER Aufnahme zuordnet, sonst ''. Fuer Suchen ohne Song-Label

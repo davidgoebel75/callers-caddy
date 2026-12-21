@@ -270,7 +270,7 @@ SETTINGS_META: dict[str, dict] = {
         "label": "Cue-Sheet-Suche auf ceder.net",
         "widget": "checkbox",
         "default": False,
-        "tooltip": ("Blendet im Potenzial-Fenster den Tab „Lyrics ergänzen“ ein. "
+        "tooltip": ("Blendet im Potenzial-Fenster unter „Ohne Lyrics“ den Knopf „Suche auf ceder.net“ ein. "
                     "Greift auf einen fremden Server zu — nur mit Erlaubnis des "
                     "Betreibers nutzen. Geholte Cue Sheets sind für den eigenen "
                     "Gebrauch bestimmt und dürfen nicht weitergegeben werden."),
@@ -296,6 +296,15 @@ SETTINGS_META: dict[str, dict] = {
         "label": "Feedback-Dialog nach Songende",
         "widget": "checkbox",
         "tooltip": "Nach jedem Songende einen kurzen Bewertungs-Dialog anzeigen.",
+    },
+    # --- songlist (intern#322) ---
+    "songlist/zoom_pct": {
+        "label": "Zoom",
+        "widget": "spinbox",
+        "min": 70, "max": 200, "step": 10, "suffix": " %",
+        "default": 100,
+        "tooltip": ("Schriftgröße der Songliste. Geht auch direkt in der Liste mit "
+                    "Strg+Mausrad; Strg+0 setzt auf 100 % zurück."),
     },
     # --- sequences ---
     "sequences/dance_programs": {
@@ -577,6 +586,7 @@ _SECTION_LABELS = {
     "feedback":  "Feedback",
     "network":   "Netzwerk",
     "sort":      "Sortierung",
+    "songlist":  "Songliste",
     "sequences": "Sequenzen",
     "notes":     "Notizen",
     "lyrics":    "Lyrics",
@@ -598,6 +608,7 @@ _SECTION_ICONS = {
     "feedback":  "feedback",
     "network":   "network",
     "sort":      "sort",
+    "songlist":  "zoom-in",
     "sequences": "sequenceview-open",
     "notes":     "pencil",
     "lyrics":    "lyrics-auto-width",
@@ -1269,7 +1280,7 @@ class SettingsDialog(QDialog):
         sections = [s for s in top_groups if not _is_excluded_section(s, self._settings)]
 
         _ORDER = ["display", "paths", "audio", "loop", "player", "playlist",
-                  "feedback", "sort", "sequences", "notes", "lyrics", "clock", "square_flow", "debug",
+                  "feedback", "sort", "songlist", "sequences", "notes", "lyrics", "clock", "square_flow", "debug",
                   "rules"]
         ordered = [s for s in _ORDER if s in sections]
         rest = sorted(s for s in sections if s not in _ORDER)
