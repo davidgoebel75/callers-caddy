@@ -52,6 +52,8 @@ SQUARE_FLOW_LAG_BEATS = "square_flow/lag_beats"
 SQUARE_FLOW_ZOOM_PCT = "square_flow/zoom_pct"
 SQUARE_FLOW_CONTROLS_POS = "square_flow/controls_pos"
 SQUARE_FLOW_PILOT_COLORS = "square_flow/pilot_colors"
+# intern#322: Schriftgroesse der Songliste in Prozent der Skin-Schrift
+SONGLIST_ZOOM_PCT = "songlist/zoom_pct"
 
 
 def _k(key, typ, default, seed=False):
@@ -122,6 +124,8 @@ _ENTRIES = (
     _k(SQUARE_FLOW_ZOOM_PCT, int, 100),
     _k(SQUARE_FLOW_CONTROLS_POS, str, "below"),
     _k(SQUARE_FLOW_PILOT_COLORS, bool, True),
+    # intern#322: Strg+Mausrad in der Songliste oder Einstellungsdialog
+    _k(SONGLIST_ZOOM_PCT, int, 100, True),
     # --- ohne Saat ---
     _k("lyrics/dynamic_enabled", bool, False),
     _k("lyrics/dynamic_mode", str, ""),

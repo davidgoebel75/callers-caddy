@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QTextEdit, QSizePolicy, QScrollArea, QTabWidget,
 )
 from PySide6.QtCore import Qt, QThread, Signal, QEvent
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QKeySequence, QShortcut
 
 from song_db import SongDatabase, Song, SONG_PROPERTY_KEYS
 import song_types
@@ -27,11 +27,13 @@ from i18n import _t
 import song_data_io
 import lyrics_files
 from caddy.lyrics.sync_keys import is_sync_key
+from caddy.settings import ini_keys
 from caddy.songs import playlist_file
 from dialogs_lyrics_conflict import ask_lyrics_conflict
 from perf import perf_start, perf_split, perf_log
 from caddy.songs import recommendation
 from stats_widget import add_song_rating_actions
+from zoom_wheel import install_ctrl_wheel_zoom
 from ui_helpers import (
     owned_dialog,
     fmt_time, fmt_precise, _make_icon, _clear_layout, parse_time_offset,
@@ -2169,6 +2171,11 @@ class SongFilterBar(QWidget):
 class SongListWidget(QWidget):
     """Songliste: Zeigt alle Songs mit 'Zuletzt gespielt' Spalte."""
 
+    # Prozent; SETTINGS_META["songlist/zoom_pct"] muss passen (intern#322)
+    _ZOOM_MIN = 70
+    _ZOOM_MAX = 200
+    _ZOOM_STEP = 10
+
     def __init__(self, db: SongDatabase, pl_dir: str = "", settings=None, parent=None):
         super().__init__(parent)
         self.db = db
@@ -2188,7 +2195,10 @@ class SongListWidget(QWidget):
         self._playing_id = None     # song_id des aktuell spielenden Songs (Now-Playing-Highlight)
         self._date_format = "de"    # "de" oder "us"
         self._start_date = date.today()  # Erstaufnahme der Bibliothek (INI), s. set_start_date
+        self._zoom_pct = 100
+        self._base_font_px = 13     # Schriftgroesse des Skins, s. update_skin
         self._build_ui()
+        self.reload_zoom()
 
     def _build_ui(self):
         layout = QVBoxLayout(self)
@@ -2221,6 +2231,10 @@ class SongListWidget(QWidget):
         self.table.installEventFilter(self)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._on_context_menu)
+        install_ctrl_wheel_zoom(self.table, self._on_zoom_in, self._on_zoom_out)
+        zoom_reset = QShortcut(QKeySequence("Ctrl+0"), self.table)
+        zoom_reset.setContext(Qt.WidgetWithChildrenShortcut)
+        zoom_reset.activated.connect(lambda: self._zoom_to(100))
         layout.addWidget(self.table)
 
         _sl_btn_bar = _WrapButtonBar()
@@ -2241,6 +2255,55 @@ class SongListWidget(QWidget):
         self._btn_export.clicked.connect(self._on_export_clicked)
         _sl_btn_bar.add(self._btn_export)
         layout.addWidget(_sl_btn_bar)
+
+    # ---- Zoom (intern#322) ----
+
+    def reload_zoom(self):
+        """Uebernimmt den Zoom aus der INI (Start, Einstellungsdialog)."""
+        if self._settings is None:
+            return
+        try:
+            self.set_zoom(int(ini_keys.get(self._settings, ini_keys.SONGLIST_ZOOM_PCT)))
+        except (TypeError, ValueError):
+            self.set_zoom(100)      # von Hand verstellte INI
+
+    def set_zoom(self, pct: int):
+        """Setzt die Schriftgroesse der Tabelle, ohne in die INI zu schreiben."""
+        pct = max(self._ZOOM_MIN, min(self._ZOOM_MAX, pct))
+        if pct != self._zoom_pct:
+            self._zoom_pct = pct
+            self._apply_zoom()
+
+    def _zoom_to(self, pct: int):
+        """Zoom durch den Nutzer: anwenden und merken."""
+        self.set_zoom(pct)
+        if self._settings is not None:
+            self._settings.setValue(ini_keys.SONGLIST_ZOOM_PCT, self._zoom_pct)
+
+    def _on_zoom_in(self):
+        self._zoom_to(self._zoom_pct + self._ZOOM_STEP)
+
+    def _on_zoom_out(self):
+        self._zoom_to(self._zoom_pct - self._ZOOM_STEP)
+
+    def update_skin(self, skin_mgr):
+        """Neue Basisgroesse aus dem Skin; der Zoom bleibt."""
+        try:
+            self._base_font_px = int(skin_mgr.font_size.replace("px", "").strip())
+        except ValueError:
+            self._base_font_px = 13
+        self._apply_zoom()
+
+    def _apply_zoom(self):
+        """Schrift und Zeilenhoehe skalieren. 100 % = Skin, ohne eigenes StyleSheet."""
+        rows = self.table.verticalHeader()
+        rows.resetDefaultSectionSize()
+        if self._zoom_pct == 100:
+            self.table.setStyleSheet("")
+            return
+        px = round(self._base_font_px * self._zoom_pct / 100)
+        self.table.setStyleSheet(f"QTableWidget {{ font-size: {px}px; }}")
+        rows.setDefaultSectionSize(round(rows.defaultSectionSize() * self._zoom_pct / 100))
 
     def set_date_format(self, fmt: str):
         """Setzt das Datumsformat: 'de' fuer DD.MM.YY, 'us' fuer MM/DD/YY."""

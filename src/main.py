@@ -865,6 +865,7 @@ class P29MainWindow(QMainWindow):
         # --- Dock 4: Songliste (Spalte 2, rechts neben Player) ---
         self.song_list = SongListWidget(
             self.db, pl_dir=self.paths.playlist_dir, settings=self._settings)
+        self.song_list.update_skin(self.skin_mgr)
         self.song_list.on_song_selected = self._on_song_selected
         self.song_list.on_song_activated = self._on_song_activated
         self.song_list.on_song_delete_requested = self._on_song_delete_requested
@@ -7514,6 +7515,9 @@ class P29MainWindow(QMainWindow):
                 if not self._countdown_enabled and hasattr(self, "_countdown_overlay"):
                     self._countdown_overlay.hide_overlay()
 
+            elif key == ini_keys.SONGLIST_ZOOM_PCT:
+                self.song_list.reload_zoom()
+
             elif key == "sequences/zoom_pct":
                 try:
                     zoom = int(val)
@@ -8067,6 +8071,7 @@ class P29MainWindow(QMainWindow):
             # Skin-abhaengige Widgets aktualisieren
             self.player.update_skin()
             self.playlist_manager.update_skin(self.skin_mgr)
+            self.song_list.update_skin(self.skin_mgr)
             if self.loop_finder is not None:
                 self.loop_finder._section_bar.update_colors()
                 self.loop_finder._waveform.set_colors(self.skin_mgr)

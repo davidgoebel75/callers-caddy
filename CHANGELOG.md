@@ -6,6 +6,11 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 
 ---
 
+## (Unreleased — seit 2.2.1)
+
+### Verbesserungen
+- **Schriftgröße der Songliste einstellbar.** Strg+Mausrad über der Liste macht die Schrift größer oder kleiner, in Schritten von 10 % zwischen 70 und 200 %; die Zeilen wachsen mit. Strg+0 setzt auf 100 % zurück. Den Wert findest du auch in den Einstellungen unter „Songliste“, er bleibt nach dem Neustart erhalten.
+
 ## 2.2.1 — SqView-Migration (2026-12-17)
 
 ### Verbesserungen
