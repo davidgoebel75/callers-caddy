@@ -85,6 +85,45 @@ def test_100_prozent_ist_wieder_der_ausgangszustand(liste, ini):
     assert int(ini.value(KEY)) == 100
 
 
+def _lang(liste):
+    """Liste mit 300 Songs, zum Scrollen."""
+    w = liste()
+    w.resize(500, 600)
+    w._all_songs = [Song(id=n, filename=f"{n}.mp3", title=f"Song {n:03}") for n in range(1, 301)]
+    w._apply_filter()
+    QApplication.processEvents()
+    return w
+
+
+def test_scrollbereich_waechst_mit(liste):
+    """Der Balken behielt sein altes Ende. Der erste Zoom stimmte zufaellig (Qt
+    baut wegen des StyleSheets neu auf), erst die folgenden blieben stehen."""
+    w = _lang(liste)
+    bar = w.table.verticalScrollBar()
+    for pct in (150, 200, 70, 100):
+        w._zoom_to(pct)
+        QApplication.processEvents()
+        sichtbar = w.table.viewport().height() // w.table.rowHeight(0)
+        assert bar.maximum() == 300 - sichtbar, pct
+        bar.setValue(bar.maximum())
+        letzte = w.table.visualItemRect(w.table.item(299, 0))
+        assert letzte.bottom() <= w.table.viewport().height(), pct
+
+
+def test_zoomen_haelt_die_gescrollte_stelle(liste):
+    """Qt behielt den Pixel-Versatz: Aus Zeile 100 oben wurde beim Zoomen Zeile 66."""
+    w = _lang(liste)
+    bar = w.table.verticalScrollBar()
+    bar.setValue(100)
+    for schritt in [120] * 5 + [-120] * 8:
+        _wheel(w, schritt)
+        QApplication.processEvents()
+        assert (w.table.rowAt(2), bar.value()) == (100, 100), w._zoom_pct
+    w._zoom_to(100)
+    QApplication.processEvents()
+    assert w.table.rowAt(2) == 100
+
+
 def test_kaputter_ini_wert_faellt_auf_100(liste, ini):
     ini.setValue(KEY, "gross")
     assert liste()._zoom_pct == 100

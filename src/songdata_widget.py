@@ -2297,13 +2297,23 @@ class SongListWidget(QWidget):
     def _apply_zoom(self):
         """Schrift und Zeilenhoehe skalieren. 100 % = Skin, ohne eigenes StyleSheet."""
         rows = self.table.verticalHeader()
+        bar = self.table.verticalScrollBar()
+        top = bar.value()
         rows.resetDefaultSectionSize()
         if self._zoom_pct == 100:
             self.table.setStyleSheet("")
-            return
-        px = round(self._base_font_px * self._zoom_pct / 100)
-        self.table.setStyleSheet(f"QTableWidget {{ font-size: {px}px; }}")
-        rows.setDefaultSectionSize(round(rows.defaultSectionSize() * self._zoom_pct / 100))
+        else:
+            px = round(self._base_font_px * self._zoom_pct / 100)
+            self.table.setStyleSheet(f"QTableWidget {{ font-size: {px}px; }}")
+            rows.setDefaultSectionSize(round(rows.defaultSectionSize() * self._zoom_pct / 100))
+        # setDefaultSectionSize() laesst Scrollbereich und Pixel-Versatz stehen:
+        # Die letzten Songs waeren unerreichbar, oben stuenden andere Songs. Also
+        # Bereich neu berechnen und die oberste Zeile neu anfahren; ueber 0, weil
+        # setValue(top) bei unveraendertem Wert nichts tut.
+        self.table.updateGeometries()
+        if top:
+            bar.setValue(0)
+            bar.setValue(top)
 
     def set_date_format(self, fmt: str):
         """Setzt das Datumsformat: 'de' fuer DD.MM.YY, 'us' fuer MM/DD/YY."""
