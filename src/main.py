@@ -1,6 +1,6 @@
 """Callers Caddy — Musik-Player fuer Square Dance Caller."""
 
-__version__ = "2.2.1"
+__version__ = "2.2.2"
 
 import sys
 import os

@@ -6,13 +6,16 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 
 ---
 
-## (Unreleased — seit 2.2.1)
+## 2.2.2 — Rules, Songliste und ceder.net (2026-12-21)
 
 ### Verbesserungen
 - **Schriftgröße der Songliste einstellbar.** Strg+Mausrad über der Liste macht die Schrift größer oder kleiner, in Schritten von 10 % zwischen 70 und 200 %; die Zeilen wachsen mit. Strg+0 setzt auf 100 % zurück. Den Wert findest du auch in den Einstellungen unter „Songliste“, er bleibt nach dem Neustart erhalten.
 - **Potenzial-Fenster: ein Tab weniger.** Die Suche auf ceder.net sitzt jetzt als Knopf direkt im Tab „Ohne Lyrics“, neben der Suche in der Krabbelkiste. Der eigene Tab „Lyrics ergänzen“ entfällt. Der Knopf erscheint wie bisher nur, wenn die Suche in den Einstellungen eingeschaltet ist.
+- **Neue Rules-Action „Go To Playlist Song“.** Springt in der Playlist zum nächsten, vorherigen, ersten oder letzten Song, auf Wunsch mit Markierung des aktuellen Songs als gespielt. Sie lädt den Song nur; zum Abspielen „Play“ dahinter setzen.
 
 ### Fehlerbehebungen
+- **Actions einer Rule laufen in der angezeigten Reihenfolge.** Bisher wirkten Pitch, Tempo oder Loop nach „Auto-Advance“ noch auf den alten Song, und dessen Tonhöhe oder Tempo wurde dauerhaft verstellt.
+- **Songwechsel während der Wiedergabe gilt nicht mehr als Songende.** Er löst kein Auto-Advance, keine Regeln für das Songende und keinen Feedback-Dialog mehr aus.
 - **Pfeile zum Blättern in Tab-Leisten sind in allen Themes sichtbar.** Bisher kamen ihre Farben von Windows statt vom Theme.
 - **Cue-Sheet-Suche auf ceder.net hängt nicht mehr.** Bisher erschien beim Klick auf die Suche „Callers Caddy läuft bereits“, danach blieb „Suche …“ stehen, und auch das Beenden kam nicht zum Ende. Die Suche startete versehentlich das Programm ein zweites Mal. Der System-Snapshot und das Bundle im Diagnose-Center nutzten denselben Weg und sind mit korrigiert.
 - **„Abbrechen“ bei der Cue-Sheet-Suche auf ceder.net verwirft das Ergebnis.** Bisher lief die Suche im Hintergrund weiter, und ein abgebrochener Download konnte beim nächsten gesuchten Song landen. Nach dem Speichern eines Cue Sheets stimmt außerdem die Zahl im Tab „Ohne Lyrics“ sofort.
