@@ -1,0 +1,245 @@
+"""Verdrahtung der Nebenwiedergabe (intern#306).
+
+Die echten Methoden von P29MainWindow und der Widgets laufen auf schlanken
+Ersatzobjekten. Fehlt eine Enter/Leave-Zeile oder ein Callback, schlaegt der
+passende Test fehl. Das Verhalten je Grund steht in test_side_playback.py.
+"""
+import sys
+from types import ModuleType, SimpleNamespace
+
+import pytest
+
+import main
+import songdata_widget
+from caddy.playback.side_playback import SidePlaybackState
+from player_widget import LoopWidget
+from songdata_widget import SongDataWidget
+
+W = main.P29MainWindow
+
+
+class _Rules:
+    def __init__(self):
+        self.gesperrt = []
+        self.trigger = []
+
+    def suspend(self, grund):
+        self.gesperrt.append(grund)
+
+    def resume(self, grund):
+        self.gesperrt.remove(grund)
+
+    def fire_trigger(self, name, **_kw):
+        self.trigger.append(name)
+
+
+class _Regler:
+    def __init__(self, wert):
+        self.wert = wert
+
+    def value(self):
+        return self.wert
+
+    def setValue(self, wert):
+        self.wert = wert
+
+    def blockSignals(self, _an):
+        pass
+
+
+class _Engine(SimpleNamespace):
+    def __getattr__(self, name):      # set_*, play, stop, seek ... schlucken
+        return lambda *a, **k: None
+
+
+class _Fenster:
+    _dispatch_side_playback = W._dispatch_side_playback
+    _on_lyric_sync_mode = W._on_lyric_sync_mode
+    _on_player_audition = W._on_player_audition
+    _on_player_exit_audition = W._on_player_exit_audition
+    _on_loop_finder_audition = W._on_loop_finder_audition
+    _on_loop_finder_stop = W._on_loop_finder_stop
+    _audition_zip_play = W._audition_zip_play
+    _stop_zip_audition = W._stop_zip_audition
+    _trigger_song_stopped = W._trigger_song_stopped
+    _on_beat_snap_changed = W._on_beat_snap_changed
+
+    def __init__(self):
+        self._side_playback = SidePlaybackState()
+        self.rule_engine = _Rules()
+        self._settings = SimpleNamespace(
+            value=lambda key, default=None, type=None: default)
+        self.engine = _Engine(_output_device=None, loop_in_seconds=0.0,
+                              loop_out_seconds=0.0, paused=False,
+                              is_playing=lambda: False)
+        self.player = SimpleNamespace(slider_live_volume=_Regler(100),
+                                      engine=self.engine)
+        self.session = SimpleNamespace(song=SimpleNamespace(id=7),
+                                       location_id=1)
+        self.loop_widget = SimpleNamespace(
+            chk_loop=SimpleNamespace(isChecked=lambda: False,
+                                     setChecked=lambda _an: None),
+            update_display=lambda: None)
+        self._countdown_overlay = SimpleNamespace(hide_overlay=lambda: None)
+
+    def _ensure_primary_channel(self):
+        pass
+
+
+@pytest.fixture
+def fenster():
+    return _Fenster()
+
+
+def test_sync_modus(fenster):
+    fenster._on_lyric_sync_mode(True)
+    assert not fenster._side_playback.logs_history
+    assert fenster.rule_engine.gesperrt == ["lyric_sync"]
+    fenster._on_lyric_sync_mode(False)
+    assert fenster._side_playback.logs_history
+    assert fenster.rule_engine.gesperrt == []
+
+
+def test_player_vorhoeren(fenster):
+    fenster._on_player_audition()
+    assert not fenster._side_playback.logs_history
+    fenster._on_player_exit_audition()
+    assert fenster._side_playback.logs_history
+    fenster._trigger_song_stopped()
+    assert fenster.rule_engine.trigger == []      # Vorhoeren-Lauf
+
+
+def test_loop_finder_vorhoeren_sperrt_bis_song_ende(fenster):
+    fenster._on_loop_finder_audition(10.0, 20.0)
+    assert not fenster._side_playback.logs_history
+    fenster._on_loop_finder_stop()
+    assert fenster._side_playback.logs_history
+    assert fenster.rule_engine.gesperrt == ["loop_finder_audition"]
+    fenster._trigger_song_stopped()
+    assert fenster.rule_engine.gesperrt == []
+    assert fenster.rule_engine.trigger == []
+
+
+def test_zip_vorhoeren(fenster):
+    fenster._audition_zip_play("x.mp3")
+    assert not fenster._side_playback.logs_history
+    assert fenster.rule_engine.gesperrt == ["zip_audition"]
+    fenster._stop_zip_audition()
+    assert fenster._side_playback.logs_history
+    assert fenster.rule_engine.gesperrt == []
+
+
+def test_beat_snap(fenster):
+    fenster._on_beat_snap_changed(True)
+    assert fenster._side_playback.ignores_song_end
+    fenster._on_beat_snap_changed(False)
+    assert not fenster._side_playback.ignores_song_end
+
+
+def test_heute_nicht_mehr_fragen_am_song_ende(fenster, monkeypatch):
+    """Haken im Feedback-Dialog am Song-Ende: beim naechsten Song-Ende
+    erscheint der Dialog nicht mehr."""
+    gezeigt = []
+
+    class _Dialog:
+        suppress_session = True
+
+        def __init__(self, song, *_a, **_kw):
+            gezeigt.append(song.id)
+
+        def exec(self):
+            return 0
+
+        def deleteLater(self):
+            pass
+
+    monkeypatch.setattr(main, "FeedbackDialog", _Dialog)
+    fenster._settings = SimpleNamespace(
+        value=lambda key, default=None, type=None:
+        key == "feedback/enabled" or default)
+    fenster._trigger_song_stopped()
+    fenster._trigger_song_stopped()
+    assert gezeigt == [7]
+
+
+def test_song_ende_ohne_nebenwiedergabe_feuert(fenster):
+    fenster._trigger_song_stopped()
+    assert fenster.rule_engine.trigger == ["song_stopped"]
+
+
+def test_hauptfenster_liest_den_reducer(quelltext):
+    assert "self._side_playback.logs_history" in quelltext(W._pre_play_bookkeeping)
+    assert "self._side_playback.ignores_song_end" in quelltext(W._update_all)
+    assert ("self._side_playback.side_playback_besides_break"
+            in quelltext(W._end_break_on_manual_play))
+
+
+def test_wartemusik_ist_nebenwiedergabe(quelltext):
+    """Wartemusik: nicht in die Historie, kein Feedback, Rules gesperrt."""
+    assert quelltext.code(
+        "self._dispatch_side_playback("
+        "side_playback.Enter(side_playback.BREAK_MUSIC))"
+    ) in quelltext(W._on_break_play_last)
+    assert quelltext.code(
+        "self._dispatch_side_playback("
+        "side_playback.Leave(side_playback.BREAK_MUSIC))"
+    ) in quelltext(W._leave_break_music)
+
+
+def test_widgets_melden_an_das_hauptfenster(quelltext):
+    src = quelltext(W)
+    assert quelltext.code(
+        "self.loop_widget.on_beat_snap_changed = self._on_beat_snap_changed") in src
+    assert quelltext.code(
+        "self.song_data.on_feedback_suppressed = lambda: "
+        "self._dispatch_side_playback(side_playback.SuppressFeedbackForSession())"
+    ) in src
+
+
+def test_loop_widget_meldet_beat_snap_offen_und_zu(monkeypatch):
+    meldungen = []
+
+    class _Dialog:
+        accepted_snap = SimpleNamespace(connect=lambda _f: None)
+
+        def __init__(self, **_kw):
+            pass
+
+        def exec(self):
+            meldungen.append("exec")
+
+        def deleteLater(self):
+            pass
+
+    modul = ModuleType("beat_snap_dialog")
+    modul.BeatSnapDialog = _Dialog
+    monkeypatch.setitem(sys.modules, "beat_snap_dialog", modul)
+    loop = SimpleNamespace(
+        window=lambda: None, engine=None, _current_filepath="x.mp3",
+        _current_bpm=120, _on_snap_applied=None,
+        on_beat_snap_changed=meldungen.append)
+    LoopWidget._open_snap_dialog(loop, [])
+    assert meldungen == [True, "exec", False]
+
+
+def test_song_data_meldet_feedback_fuer_heute_aus(monkeypatch):
+    gemeldet = []
+
+    class _Dialog:
+        suppress_session = True
+
+        def __init__(self, *_a, **_kw):
+            pass
+
+        def exec(self):
+            return 0
+
+        def deleteLater(self):
+            pass
+
+    monkeypatch.setattr(songdata_widget, "FeedbackDialog", _Dialog)
+    widget = SimpleNamespace(
+        _current_song=SimpleNamespace(id=7), get_location_id=lambda: 1,
+        on_feedback_suppressed=lambda: gemeldet.append(True))
+    SongDataWidget._on_feedback(widget)
+    assert gemeldet == [True]

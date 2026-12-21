@@ -184,6 +184,16 @@ class RuleEngine:
         self._action_handlers: dict[str, callable] = {}
         self._context_provider = None      # callable() -> dict
 
+        # intern#320: Actions, die erst nach dem Ende des laufenden Triggers
+        # ausgefuehrt werden duerfen (Song laden, Play/Stop ...), weil ihre
+        # Folge-Trigger sonst vom Loop-Schutz verworfen wuerden. Die Engine
+        # verschiebt solche Actions selbst — zusammen mit ALLEN folgenden
+        # Actions der Rule, damit die angezeigte Reihenfolge gilt.
+        self._deferred_actions: set[str] = set()
+        # Scheduler: fn(callable) -> None, fuehrt callable spaeter aus (in der
+        # App: QTimer.singleShot(0, ...)). None = sofort ausfuehren (Tests).
+        self._scheduler = None
+
         # Loop-Schutz
         self._firing = False
 
@@ -213,9 +223,23 @@ class RuleEngine:
         """Registriert einen Condition-Evaluator: fn(context) -> bool"""
         self._condition_evaluators[type_str] = evaluator
 
-    def register_action(self, type_str: str, handler):
-        """Registriert einen Action-Handler: fn(params: dict) -> None"""
+    def register_action(self, type_str: str, handler, deferred: bool = False):
+        """Registriert einen Action-Handler: fn(params: dict) -> None
+
+        deferred=True: Die Action laeuft erst nach dem laufenden Trigger
+        (ueber den Scheduler), und alle in der Rule FOLGENDEN Actions laufen
+        danach — die Reihenfolge der Rule bleibt erhalten (intern#320).
+        Der Handler selbst arbeitet synchron und verschiebt sich NICHT selbst.
+        """
         self._action_handlers[type_str] = handler
+        if deferred:
+            self._deferred_actions.add(type_str)
+        else:
+            self._deferred_actions.discard(type_str)
+
+    def set_scheduler(self, scheduler):
+        """Scheduler fuer verschobene Actions: fn(callable) -> None."""
+        self._scheduler = scheduler
 
     def set_context_provider(self, provider):
         """Provider: fn() -> dict mit aktuellem App-Zustand."""
@@ -614,6 +638,10 @@ class RuleEngine:
     def is_suspended(self) -> bool:
         return self._suspend_count > 0
 
+    def is_suspended_for(self, reason: str) -> bool:
+        """True, wenn ein suspend() mit diesem Grund noch offen ist."""
+        return reason in self._suspend_reasons
+
     def suspended(self, reason: str = ""):
         """Kontext-Manager fuer `with engine.suspended('loop_finder'): ...`.
 
@@ -761,22 +789,63 @@ class RuleEngine:
         return True
 
     def _execute_actions(self, actions, rule_name: str):
-        """Fuehrt Aktionen sequentiell aus."""
+        """Fuehrt Aktionen sequentiell aus.
+
+        Trifft die Schleife auf eine verschobene Action (deferred), wird diese
+        Action samt allen folgenden ueber den Scheduler nachgeholt
+        (intern#320). Ohne Scheduler laeuft alles sofort.
+        """
+        actions = list(actions)
+        for idx, action in enumerate(actions):
+            if (action.type in self._deferred_actions
+                    and self._scheduler is not None):
+                rest = actions[idx:]
+                self._log("DEFER",
+                          f"{action.type} + {len(rest) - 1} following "
+                          f"[rule: {rule_name}]")
+                self._scheduler(
+                    lambda: self._run_deferred_chain(rest, rule_name))
+                return
+            self._run_action(action, rule_name)
+
+    def _run_deferred_chain(self, actions, rule_name: str):
+        """Holt eine verschobene Action und die folgenden Actions nach.
+
+        Verschobene Actions laufen ausserhalb des Loop-Schutzes, damit ihre
+        Folge-Trigger (song_changed, song_started ...) normal feuern — wie
+        frueher beim QTimer.singleShot im Handler. Die uebrigen Actions laufen
+        unter dem Loop-Schutz, wie innerhalb eines Triggers.
+        """
+        # Alle Actions laufen JETZT direkt hintereinander, ohne neue Runde der
+        # Event-Loop: Zwischen "Song laden" und "Play" darf kein Timer (z. B.
+        # die Song-Ende-Erkennung) einen gestoppten Song sehen.
+        was_firing = self._firing
         for action in actions:
-            handler = self._action_handlers.get(action.type)
-            if handler is None:
-                self._log("ERROR",
-                          f"Unknown action '{action.type}' in rule '{rule_name}'")
-                continue
+            if action.type in self._deferred_actions:
+                self._firing = was_firing
+            else:
+                self._firing = True
             try:
-                _t0 = time.perf_counter()
-                handler(action.params)
-                _ms = (time.perf_counter() - _t0) * 1000
-                self._log("ACTION",
-                          f"{action.type}({action.params}) [{_ms:.1f}ms] [rule: {rule_name}]")
-            except Exception as e:
-                self._log("ERROR",
-                          f"Action '{action.type}' failed: {e} [rule: {rule_name}]")
+                self._run_action(action, rule_name)
+            finally:
+                self._firing = was_firing
+
+    def _run_action(self, action, rule_name: str):
+        """Fuehrt eine einzelne Action aus (mit Timing und Fehler-Log)."""
+        handler = self._action_handlers.get(action.type)
+        if handler is None:
+            self._log("ERROR",
+                      f"Unknown action '{action.type}' in rule '{rule_name}'")
+            return
+        try:
+            _t0 = time.perf_counter()
+            handler(action.params)
+            _ms = (time.perf_counter() - _t0) * 1000
+            self._log("ACTION",
+                      f"{action.type}({action.params}) [{_ms:.1f}ms] [rule: {rule_name}]")
+        except Exception as e:
+            self._log("ERROR",
+                      f"Action '{action.type}' failed: {e} [rule: {rule_name}]")
 
     # --- Logging ---
 

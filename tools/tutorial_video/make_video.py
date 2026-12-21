@@ -1059,6 +1059,29 @@ def stage(name, app_dir, lang, probe=False):
         QApplication.processEvents()
         win.raise_()
         win.activateWindow()
+        if sys.platform == "win32" and not probe:
+            # Windows laesst ein Hintergrundprogramm nicht in den Vordergrund,
+            # solange der Nutzer gerade ein anderes Fenster bedient: dann nimmt
+            # gdigrab z. B. den Browser auf (location_group, 14.12.2026).
+            # Fenster fuer den Dreh ueber alle anderen legen, ohne Fokusklau.
+            import ctypes
+            from ctypes import wintypes
+            HWND_TOPMOST, SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = -1, 0x1, 0x2, 0x10
+            # Eigene Instanz wie in hard_exit: ctypes.windll teilt sich die App.
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND,
+                                            ctypes.c_int, ctypes.c_int,
+                                            ctypes.c_int, ctypes.c_int,
+                                            wintypes.UINT]
+            user32.SetWindowPos.restype = wintypes.BOOL
+            if not user32.SetWindowPos(
+                    int(win.winId()), HWND_TOPMOST,
+                    0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE):
+                # Kein Abbruch, aber sichtbar: sonst nimmt gdigrab still
+                # wieder ein fremdes Fenster auf.
+                print(f"[Video] SetWindowPos(TOPMOST) fehlgeschlagen (Fehler "
+                      f"{ctypes.get_last_error()}): ein anderes Fenster kann "
+                      f"das App-Fenster im Video verdecken.", file=sys.stderr)
         QApplication.processEvents()
         frame = win.frameGeometry()
         if not avail.contains(frame):

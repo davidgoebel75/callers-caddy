@@ -55,6 +55,8 @@ _SAAT_VORHER = {
     "square_flow/frame_rate": "25",
     "square_flow/saving_mode": "false",
     "square_flow/lag_beats": "2",
+    # intern#322
+    "songlist/zoom_pct": "100",
 }
 
 
