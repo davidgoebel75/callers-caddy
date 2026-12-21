@@ -809,6 +809,10 @@ class P29MainWindow(QMainWindow):
                 self.player.set_dance_program(_pid, _code)
                 break
         _td0b = perf_split("    Player: widget", _td0)
+        # Nebenwiedergabe (intern#306): Historie, Feedback, song_stopped und
+        # Rule-Sperre; Aenderungen nur ueber _dispatch_side_playback().
+        # Vor on_before_load, das den Zustand beim Laden braucht.
+        self._side_playback = side_playback.SidePlaybackState()
         # Variante C: kein on_before_load-Snapshot mehr noetig
         # (Live-Aenderungen werden sofort in DB persistiert).
         # intern#320: Ein neuer Song beendet den laufenden. Das ist ein
@@ -1208,9 +1212,6 @@ class P29MainWindow(QMainWindow):
         # Song-Ende-Erkennung: Timer-basiert statt Callback
         # (Audio-Thread Callbacks sind nicht zuverlaessig fuer GUI-Operationen)
         self._was_playing = False
-        # Nebenwiedergabe (intern#306): Historie, Feedback, song_stopped und
-        # Rule-Sperre; Aenderungen nur ueber _dispatch_side_playback()
-        self._side_playback = side_playback.SidePlaybackState()
         # Variante C: Snapshot-Mechanismus entfernt — Live-Aenderungen werden
         # direkt persistiert (kein Sammel-Save mehr beim Song-Wechsel).
         self._file_change_song_id = None  # Guard: Datei-Wechsel per Browse-Button
@@ -3433,12 +3434,7 @@ class P29MainWindow(QMainWindow):
         (_on_break_play_last setzt ihn erst NACH dem Laden).
         """
         self._was_playing = False
-        # getattr: on_before_load ist vor der Rule-Engine verdrahtet
-        engine = getattr(self, "rule_engine", None)
-        if engine is not None and engine.is_suspended_for("loop_finder_audition"):
-            engine.resume("loop_finder_audition")
-            self._in_audition = False
-        self._break_music_suppress_feedback = False
+        self._dispatch_side_playback(side_playback.SongChanged())
 
     def _goto_playlist_song(self, target: str, mark_current: bool):
         """Springt in der Playlist zum Ziel und laedt den Song (kein Autoplay).

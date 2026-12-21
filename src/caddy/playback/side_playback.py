@@ -27,7 +27,7 @@ _RULES_WHILE_ACTIVE = frozenset({ZIP_AUDITION, LYRIC_SYNC, BREAK_MUSIC})
 @dataclass(frozen=True)
 class SidePlaybackState:
     reasons: frozenset = frozenset()
-    # Loop Finder hat die Rules gesperrt; frei erst am Song-Ende
+    # Loop Finder hat die Rules gesperrt; frei am Song-Ende oder Songwechsel
     loop_finder_rules_held: bool = False
     # Lauf ist ein Vorhoeren (Player, Loop Finder): kein Feedback, kein
     # song_stopped am Song-Ende, auch wenn das Vorhoeren vorher endet
@@ -74,11 +74,17 @@ class SongStopped:
 
 
 @dataclass(frozen=True)
+class SongChanged:
+    """Ein anderer Song wird geladen. Beendet den laufenden ohne Song-Ende
+    (intern#320)."""
+
+
+@dataclass(frozen=True)
 class SuppressFeedbackForSession:
     """Feedback-Dialog bis zum Programmende nicht mehr zeigen."""
 
 
-Action = Enter | Leave | SongStopped | SuppressFeedbackForSession
+Action = Enter | Leave | SongStopped | SongChanged | SuppressFeedbackForSession
 
 
 # Ereignisse am Song-Ende
@@ -132,6 +138,15 @@ def reduce(state: SidePlaybackState,
             return replace(state, loop_finder_rules_held=False,
                            run_is_audition=False,
                            break_feedback_latch=False), events
+        case SongChanged():
+            events = ()
+            # Nur das Loop-Finder-Vorhoeren endet mit dem alten Song. Das
+            # Player-Vorhoeren (BL-074) ueberdauert das Laden.
+            if state.loop_finder_rules_held:
+                events = (ResumeRules(LOOP_FINDER_AUDITION),)
+                state = replace(state, loop_finder_rules_held=False,
+                                run_is_audition=False)
+            return replace(state, break_feedback_latch=False), events
         case SuppressFeedbackForSession():
             return replace(state, feedback_off_session=True), ()
     raise TypeError(f"Unbekannte Aktion: {action!r}")
