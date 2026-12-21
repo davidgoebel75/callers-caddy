@@ -14,6 +14,7 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 ### Fehlerbehebungen
 - **Pfeile zum Blättern in Tab-Leisten sind in allen Themes sichtbar.** Bisher kamen ihre Farben von Windows statt vom Theme.
 - **Cue-Sheet-Suche auf ceder.net hängt nicht mehr.** Bisher erschien beim Klick auf die Suche „Callers Caddy läuft bereits“, danach blieb „Suche …“ stehen, und auch das Beenden kam nicht zum Ende. Die Suche startete versehentlich das Programm ein zweites Mal. Der System-Snapshot und das Bundle im Diagnose-Center nutzten denselben Weg und sind mit korrigiert.
+- **„Abbrechen“ bei der Cue-Sheet-Suche auf ceder.net verwirft das Ergebnis.** Bisher lief die Suche im Hintergrund weiter, und ein abgebrochener Download konnte beim nächsten gesuchten Song landen. Nach dem Speichern eines Cue Sheets stimmt außerdem die Zahl im Tab „Ohne Lyrics“ sofort.
 
 ## 2.2.1 — SqView-Migration (2026-12-17)
 

@@ -1594,6 +1594,8 @@ class PotentialWidget(QWidget):
         # Worker-Attribute: neue auch in _WORKER_ATTRS eintragen (Beenden, intern#242)
         self._ceder_worker = None
         self._ceder_dl_worker = None
+        self._ceder_dropped = []   # abgebrochen, Thread laeuft noch aus
+        self._ceder_song = None    # Song der laufenden Suche, None = keine
         self._krabbel_worker = None
         self._current_check = None
         self._current_data = []  # [(entity_id, display_name, description), ...]
@@ -1609,7 +1611,8 @@ class PotentialWidget(QWidget):
     def running_workers(self):
         """Alle Hintergrund-Worker, die gerade laufen (intern#242: Beenden
         fragt nach und wartet auf sie)."""
-        workers = (getattr(self, a, None) for a in _WORKER_ATTRS)
+        workers = [getattr(self, a, None) for a in _WORKER_ATTRS]
+        workers += getattr(self, '_ceder_dropped', ())
         return [w for w in workers if w is not None and w.isRunning()]
 
     def resume_held_calls(self):
@@ -3876,7 +3879,7 @@ class PotentialWidget(QWidget):
 
     def _ceder_start_lookup(self, tw):
         """Startet die Suche fuer die markierte Zeile."""
-        if self._ceder_worker is not None and self._ceder_worker.isRunning():
+        if self._ceder_song is not None:
             return
         rows = sorted(set(idx.row() for idx in tw['table'].selectedIndexes()))
         if not rows:
@@ -3887,14 +3890,15 @@ class PotentialWidget(QWidget):
         song = self.db.get_by_id(sid)
         if not song:
             return
-        self._ceder_song = song
         title = (song.title or "").strip()
         label = (getattr(song, "label", "") or "").strip()
         if not title:
             QMessageBox.information(self, _t('pot_lyrics_fill'),
                                     _t('ceder_no_title'))
             return
+        self._ceder_song = song
         self._show_progress(_t('ceder_searching').format(title=title),
+                            cancel_fn=self._ceder_end,
                             title=_t('pot_lyrics_fill'))
         # intern#126: ohne eigenes Label das eindeutige Katalog-Label mitsuchen
         label = song_catalog.label_hint(
@@ -3905,16 +3909,31 @@ class PotentialWidget(QWidget):
         self._ceder_worker.failed.connect(self._ceder_on_failed)
         self._ceder_worker.start()
 
+    def _ceder_end(self):
+        """Beendet den laufenden Schritt und liefert seinen Song (None = schon
+        abgebrochen). Auch Slot fuer "Abbrechen". Ein Netzaufruf laesst sich
+        nicht unterbrechen: Der Worker laeuft stumm aus und bleibt bis dahin
+        referenziert. So landet sein Ergebnis nie bei einem anderen Song."""
+        song, self._ceder_song = self._ceder_song, None
+        workers = [w for w in (self._ceder_worker, self._ceder_dl_worker) if w]
+        self._ceder_worker = self._ceder_dl_worker = None
+        for w in workers:
+            w.blockSignals(True)
+        self._ceder_dropped = [w for w in self._ceder_dropped + workers
+                               if not w.isFinished()]
+        self._close_progress()   # loest canceled aus, also noch einmal _ceder_end
+        return song
+
     @_held_while_closing
     def _ceder_on_failed(self, msg):
-        self._close_progress()
+        if self._ceder_end() is None:
+            return
         QMessageBox.warning(self, _t('pot_lyrics_fill'),
                             _t('ceder_error').format(msg=msg))
 
     @_held_while_closing
     def _ceder_on_results(self, cands, info):
-        self._close_progress()
-        song = getattr(self, "_ceder_song", None)
+        song = self._ceder_end()
         if song is None:
             return
         if not cands:
@@ -3928,7 +3947,9 @@ class PotentialWidget(QWidget):
             cand = dlg.selected()
         if cand is None:
             return
+        self._ceder_song = song
         self._show_progress(_t('ceder_downloading'),
+                            cancel_fn=self._ceder_end,
                             title=_t('pot_lyrics_fill'))
         self._ceder_dl_worker = _CederDownloadWorker(
             cand.record_id, song.title)
@@ -3938,8 +3959,7 @@ class PotentialWidget(QWidget):
 
     @_held_while_closing
     def _ceder_on_downloaded(self, html_text, record_id):
-        self._close_progress()
-        song = getattr(self, "_ceder_song", None)
+        song = self._ceder_end()
         if song is None or not self.paths:
             return
         # Dateiname aus Titel + Ceder-RecordId: eindeutig und nachvollziehbar
@@ -3959,6 +3979,7 @@ class PotentialWidget(QWidget):
         QMessageBox.information(
             self, _t('pot_lyrics_fill'),
             _t('ceder_saved').format(file=fname, title=song.title or ""))
+        self.refresh()
         self._load_check('singing_no_lyrics')
 
     def _syncpts_start_every(self):
