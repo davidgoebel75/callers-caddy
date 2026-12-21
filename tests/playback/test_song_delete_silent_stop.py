@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 import main
+from caddy.playback.side_playback import SidePlaybackState
 import potential_widget
 from playlist_widget import PlaylistWidget
 from potential_widget import PotentialWidget
@@ -34,12 +35,13 @@ class _Fenster:
     _on_songs_deleted = W._on_songs_deleted
     _on_manual_stop = W._on_manual_stop
     _trigger_song_stopped = W._trigger_song_stopped
+    _dispatch_side_playback = W._dispatch_side_playback
 
     def __init__(self):
         self.calls = []
         self._settings = SimpleNamespace(value=lambda key, default=None, type=None: True)
         self._countdown_overlay = SimpleNamespace(hide_overlay=lambda: None)
-        self._in_audition = False
+        self._side_playback = SidePlaybackState()
         self.fired = []
         self.rule_engine = SimpleNamespace(
             is_suspended=False, fire_trigger=self.fired.append)

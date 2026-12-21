@@ -16,6 +16,8 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 - **Pfeile zum Blättern in Tab-Leisten sind in allen Themes sichtbar.** Bisher kamen ihre Farben von Windows statt vom Theme.
 - **Cue-Sheet-Suche auf ceder.net hängt nicht mehr.** Bisher erschien beim Klick auf die Suche „Callers Caddy läuft bereits“, danach blieb „Suche …“ stehen, und auch das Beenden kam nicht zum Ende. Die Suche startete versehentlich das Programm ein zweites Mal. Der System-Snapshot und das Bundle im Diagnose-Center nutzten denselben Weg und sind mit korrigiert.
 - **„Abbrechen“ bei der Cue-Sheet-Suche auf ceder.net verwirft das Ergebnis.** Bisher lief die Suche im Hintergrund weiter, und ein abgebrochener Download konnte beim nächsten gesuchten Song landen. Nach dem Speichern eines Cue Sheets stimmt außerdem die Zahl im Tab „Ohne Lyrics“ sofort.
+- **Vorhören und Testläufe heben sich nicht mehr gegenseitig auf.** Liefen zwei davon gleichzeitig, etwa der Sync-Modus der Lyrics und das Vorhören im Loop Finder oder Player, beendete das Ende des einen auch die Sperre des anderen: Der nächste Play im Sync-Modus landete in der Historie, und am Song-Ende konnten Regeln wie Auto-Advance wieder greifen. Schon das Schließen des Loop Finders hob die Sperre des Sync-Modus oder der Wartemusik auf. Jetzt gilt jede Sperre, bis ihr eigener Anlass endet.
+- **Beat Snap und „Heute nicht mehr fragen“ wirken auch in abgelösten Fenstern.** War das Loop-Fenster vom Hauptfenster gelöst, löste das Song-Ende bei offenem Beat-Snap-Dialog trotzdem die Regeln aus (etwa Auto-Advance), und der Song kam in die Historie. War das Songdaten-Fenster gelöst, blieb der Haken „Heute nicht mehr fragen“ im Feedback-Dialog ohne Wirkung.
 
 ## 2.2.1 — SqView-Migration (2026-12-17)
 
