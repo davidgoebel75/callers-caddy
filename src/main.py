@@ -142,6 +142,9 @@ _LOCK_FILE = _acquire_single_instance_lock()
 if _LOCK_FILE is None:
     _warn_already_running_and_exit()
 
+from caddy.app_version import set_app_version
+set_app_version(__version__)
+
 from audio_engine import ALERT_IDLE_SR, AudioEngine
 from system_report import generate_report
 from song_db import SongDatabase, Song, Location

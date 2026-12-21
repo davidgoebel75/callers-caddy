@@ -453,6 +453,28 @@ QTabBar::tab:hover {
     color: {{button_text}};
 }
 
+/* Pfeile zum Scrollen der Tab-Leiste. Qt zeichnet sie sonst in der Windows-
+   Palette, auf dunklen Skins schwarz auf dunkel. Qt 6.12 nutzt dafuer ein Icon
+   statt ::left-arrow/::right-arrow: TextOnly blendet es aus, image ersetzt es. */
+QTabBar QToolButton {
+    background-color: {{button_bg}};
+    border: 1px solid {{border}};
+    padding: 3px;
+    qproperty-toolButtonStyle: ToolButtonTextOnly;
+}
+
+QTabBar QToolButton:disabled {
+    background-color: {{title_bg}};
+}
+
+QTabBar QToolButton#ScrollLeftButton {
+    image: url({{icon_path}}/arrow-w.svg);
+}
+
+QTabBar QToolButton#ScrollRightButton {
+    image: url({{icon_path}}/arrow-e.svg);
+}
+
 /* --- GroupBox --- */
 QGroupBox {
     background-color: {{widget_bg}};

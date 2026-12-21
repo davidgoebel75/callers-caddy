@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QFont
 
+from caddy.app_version import app_version
 from i18n import _t
 
 
@@ -272,11 +273,7 @@ class SystemSnapshotTest(BaseTestWidget):
 
         lines = []
         lines.append(f"=== System-Snapshot {datetime.now():%Y-%m-%d %H:%M:%S} ===")
-        try:
-            import main as _m
-            lines.append(f"Callers Caddy: v{getattr(_m, '__version__', '?')}")
-        except Exception:
-            pass
+        lines.append(f"Callers Caddy: v{app_version()}")
         lines.append(f"Python:        {platform.python_version()}")
         lines.append(f"Platform:      {platform.platform()}")
         lines.append(f"Maschine:      {platform.machine()}")
@@ -706,14 +703,9 @@ class BundleTest(BaseTestWidget):
                                      f"crashes/{name}")
                             added += 1
                 # Version-Info
-                try:
-                    import main as _m
-                    ver = getattr(_m, "__version__", "?")
-                except Exception:
-                    ver = "?"
                 zf.writestr(
                     "VERSION.txt",
-                    f"Callers Caddy v{ver}\n"
+                    f"Callers Caddy v{app_version()}\n"
                     f"Bundle erstellt: {datetime.now():%Y-%m-%d %H:%M:%S}\n"
                     f"OS: {platform.platform()}\n")
         except OSError as e:
