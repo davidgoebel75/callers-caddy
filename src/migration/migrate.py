@@ -1806,7 +1806,7 @@ class MigrationWindow(QWidget):
         self._radio_sqview.setStyleSheet("font-weight: bold; font-size: 13px;")
         source_select_layout.addWidget(self._radio_sqview)
         sqview_desc = QLabel("    " + _t("mig_source_sqview_desc"))
-        sqview_desc.setStyleSheet("color: #e8a020; font-style: italic; margin-bottom: 6px;")
+        sqview_desc.setStyleSheet("color: #aaa; margin-bottom: 6px;")
         source_select_layout.addWidget(sqview_desc)
 
         self._radio_sdplayer = QRadioButton(_t("mig_source_sdplayer"))
@@ -1981,14 +1981,13 @@ class MigrationWindow(QWidget):
         sqv_back_row.addStretch()
         sqv_layout.addLayout(sqv_back_row)
 
-        # Beta-Warnung
-        warn_label = QLabel(_t("mig_sqv_beta_warning"))
-        warn_label.setWordWrap(True)
-        warn_label.setStyleSheet(
-            "padding: 10px; background: #5c3a00; color: #ffd966; "
-            "border: 1px solid #e8a020; border-radius: 4px; font-weight: bold;"
+        # Hinweis: nach dem Umzug pruefen, SqView behalten (intern#324)
+        hint_label = QLabel(_t("mig_sqv_hint"))
+        hint_label.setWordWrap(True)
+        hint_label.setStyleSheet(
+            "padding: 8px; background: #363636; border-radius: 4px;"
         )
-        sqv_layout.addWidget(warn_label)
+        sqv_layout.addWidget(hint_label)
 
         # Quelle (SqView)
         sqv_source_box = QGroupBox(_t("mig_sqv_source_group"))
