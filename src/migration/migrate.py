@@ -677,7 +677,7 @@ class MigrationWorker(_LoggingWorker):
             lyrics=songs_with_lyrics, bpm=songs_with_bpm,
             loops=songs_with_loops, quality=songs_with_quality))
         if songs_with_vocal > 0:
-            self._both(f"  {songs_with_vocal} Songs mit Vocal-Version migriert")
+            self._both(_t("mig_log_songs_vocal", count=songs_with_vocal))
 
         # Genres
         genre_names = set(g for _, g in song_genre_pairs)
@@ -867,7 +867,7 @@ class MigrationWorker(_LoggingWorker):
         writer.rebuild_stats()
 
         # Zusammenfassung
-        vocal_line = (f"  davon {songs_with_vocal} mit Vocal-Version\n"
+        vocal_line = (_t("mig_log_summary_vocal", count=songs_with_vocal) + "\n"
                       if songs_with_vocal > 0 else "")
         summary = (
             f"\n{'='*50}\n"
@@ -2443,10 +2443,7 @@ class MigrationWindow(QWidget):
             )
             lines.append(_t("mig_status_songs_ok", count=mp3_count))
         else:
-            lines.append(
-                "\u26a0 Kein Musik-Ordner \u2014 Blind-Import "
-                "(MP3s spaeter per Import-Funktion nachlieferbar)"
-            )
+            lines.append(_t("mig_sqv_status_no_music"))
 
         # Lyrics (optional)
         lyrics_dir = self._sqv_fields["sqv_lyrics"].text()
