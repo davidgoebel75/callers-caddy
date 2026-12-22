@@ -4771,6 +4771,11 @@
     "en": "✓ Lyrics: {count} files",
     "ja": "✓ Lyrics: {count} ファイル"
   },
+  "mig_sqv_status_no_music": {
+    "de": "⚠ Kein Musik-Ordner — Blind-Import (MP3s später per Import-Funktion nachlieferbar)",
+    "en": "⚠ No music folder — blind import (MP3s can be added later via the import function)",
+    "ja": "⚠ 音楽フォルダなし — ブラインドインポート（MP3 は後でインポート機能で追加できます）"
+  },
   "mig_status_lyrics_optional": {
     "de": "⚠ Lyrics: nicht gewählt (optional)",
     "en": "⚠ Lyrics: not selected (optional)",
@@ -5041,6 +5046,16 @@
     "de": "  Lokationen: {count}",
     "en": "  Locations:  {count}",
     "ja": "  ロケーション: {count}"
+  },
+  "mig_log_songs_vocal": {
+    "de": "  {count} Songs mit Vocal-Version migriert",
+    "en": "  {count} songs with vocal version migrated",
+    "ja": "  Vocal バージョン付きの曲を {count} 件移行しました"
+  },
+  "mig_log_summary_vocal": {
+    "de": "  davon {count} mit Vocal-Version",
+    "en": "  of which {count} with vocal version",
+    "ja": "  うち Vocal バージョン付き: {count}"
   },
   "mig_log_summary_history": {
     "de": "  Historie:   {count}",
