@@ -4567,14 +4567,14 @@
     "ja": "{source} からの移行\n\nこの機能は今後の\nバージョンで利用可能になります。"
   },
   "mig_source_sqview_desc": {
-    "de": "⚠ Noch im Test-Stadium. Benutzung auf eigene Gefahr!",
-    "en": "⚠ Still in testing. Use at your own risk!",
-    "ja": "⚠ まだテスト段階です。自己責任でご利用ください！"
+    "de": "Songs mit Einstellungen, Lyrics, Playlists, Lokationen und Historie",
+    "en": "Songs with settings, lyrics, playlists, locations and history",
+    "ja": "設定付きの曲、Lyrics、プレイリスト、ロケーション、履歴"
   },
-  "mig_sqv_beta_warning": {
-    "de": "⚠ ACHTUNG: Die SqView-Migration befindet sich noch im Test-Stadium.\nBenutzung auf eigene Gefahr! Bitte prüfen Sie die migrierten Daten sorgfältig.",
-    "en": "⚠ WARNING: The SqView migration is still in testing.\nUse at your own risk! Please check the migrated data carefully.",
-    "ja": "⚠ 警告: SqView 移行はまだテスト段階です。\n自己責任でご利用ください！移行されたデータを慎重に確認してください。"
+  "mig_sqv_hint": {
+    "de": "Jede Sammlung ist anders gewachsen. Schau nach dem Umzug deine wichtigsten Songs durch und behalte dein SqView, bis alles passt.\nWie vor allen Massenänderungen empfehlen wir, deine alten Daten vorher zu sichern.",
+    "en": "Every collection is different. After the move, check your most important songs and keep SqView until you are happy with the result.\nAs with any bulk change, we recommend backing up your old data first.",
+    "ja": "コレクションは人それぞれです。移行後に大切な曲を確認し、問題がないとわかるまで SqView を残しておいてください。\n一括変更の前には必ず、元のデータをバックアップしておくことをおすすめします。"
   },
   "mig_sqv_source_group": {
     "de": "Quelle: SqView",
@@ -4627,9 +4627,9 @@
     "ja": "❌ sqview.db を選択してください"
   },
   "mig_sqv_confirm_msg": {
-    "de": "SqView-Migration starten?\n\nDie Daten werden in den Zielordner kopiert.\nVorhandene Dateien werden nicht überschrieben.\n\n⚠ Diese Funktion ist noch im Test-Stadium!",
-    "en": "Start SqView migration?\n\nData will be copied to the target folder.\nExisting files will not be overwritten.\n\n⚠ This feature is still in testing!",
-    "ja": "SqView 移行を開始しますか？\n\nデータは対象フォルダにコピーされます。\n既存のファイルは上書きされません。\n\n⚠ この機能はまだテスト段階です！"
+    "de": "SqView-Migration starten?\n\nDie Daten werden in den Zielordner übernommen. Ob die Musik kopiert oder nur verknüpft wird, wählst du im nächsten Schritt.\nVorhandene Dateien werden nicht überschrieben.",
+    "en": "Start SqView migration?\n\nYour data will be transferred to the target folder. In the next step you choose whether the music is copied or only linked.\nExisting files will not be overwritten.",
+    "ja": "SqView 移行を開始しますか？\n\nデータは対象フォルダに移行されます。音楽をコピーするかリンクのみにするかは、次のステップで選択します。\n既存のファイルは上書きされません。"
   },
   "mig_sqv_log_reading": {
     "de": "Lese SqView-Datenbank...",
