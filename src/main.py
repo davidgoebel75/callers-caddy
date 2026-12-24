@@ -1475,6 +1475,9 @@ class P29MainWindow(QMainWindow):
             self, _t("dock_clock"), self.clock_widget, Qt.RightDockWidgetArea
         )
         self.dock_clock.setObjectName("dock_clock")
+        # PROTOTYP: eigene Titelleiste, nur mit CC_DOCK_PROTO=voll|hybrid
+        from caddy.docks.title_bar import install_from_env
+        install_from_env(self.dock_clock, self.skin_mgr, self.clock_widget.show_options)
         self.dock_clock.hide()  # Default; restoreState() stellt echten Zustand her
         self._add_view_menu_entry(self.dock_clock, _t("dock_clock"))
         self.tutorial_engine.register_widget("clock", self.clock_widget)

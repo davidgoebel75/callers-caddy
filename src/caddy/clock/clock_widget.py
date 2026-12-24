@@ -94,6 +94,10 @@ class ClockWidget(QWidget):
     # --- Kontextmenue ----------------------------------------------------
 
     def contextMenuEvent(self, event):
+        self.show_options(event.globalPos())
+        event.accept()
+
+    def show_options(self, pos):
         menu = QMenu(self)
         for label, attr, key in (
             (_t("clock_menu_seconds"), "_show_seconds", _KEY_SECONDS),
@@ -105,9 +109,8 @@ class ClockWidget(QWidget):
             act.setChecked(getattr(self, attr))
             act.toggled.connect(
                 lambda on, a=attr, k=key: self._set_option(a, k, on))
-        menu.exec(event.globalPos())
+        menu.exec(pos)
         menu.deleteLater()
-        event.accept()
 
     def _set_option(self, attr, key, on):
         setattr(self, attr, on)
