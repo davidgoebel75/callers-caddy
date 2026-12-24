@@ -99,6 +99,13 @@ QDockWidget#dock_clock::title {
     background-color: {{panel_salmon}};
 }
 
+/* Eigene Titelleiste (Prototyp caddy/docks/title_bar.py), Farbe: dock_*_title */
+DockTitleBar {
+    font-family: "Antonio", "Bahnschrift Condensed", "Segoe UI";
+    text-transform: uppercase;
+    font-size: 16px;
+}
+
 /* Dock-Fenster-Buttons (Schliessen, Abdocken) */
 QDockWidget::close-button, QDockWidget::float-button {
     border: 1px solid transparent;

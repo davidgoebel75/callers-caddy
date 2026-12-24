@@ -10,7 +10,7 @@ Aktiv nur mit der Umgebungsvariable CC_DOCK_PROTO:
 import os
 
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPainterPath
+from PySide6.QtGui import QColor, QFontMetrics, QGuiApplication, QIcon, QPainter, QPainterPath
 from PySide6.QtWidgets import QDockWidget, QHBoxLayout, QToolButton, QWidget
 
 from ui_helpers import tinted_icon
@@ -35,20 +35,51 @@ class DockTitleBar(QWidget):
         lay.addStretch(1)
         self.btn_options = self._button(lambda: on_options(
             self.btn_options.mapToGlobal(QPoint(0, self.HEIGHT))))
-        self.btn_options.setVisible(on_options is not None)
+        self._has_options = on_options is not None
+        self._text_room = 0
         self.btn_float = self._button(
             lambda: dock.setFloating(not dock.isFloating()))
         self.btn_close = self._button(dock.close)
         for b in (self.btn_options, self.btn_float, self.btn_close):
             lay.addWidget(b)
-        dock.windowTitleChanged.connect(self.update)
-        dock.featuresChanged.connect(self._sync_features)
-        self._sync_features(dock.features())
+        dock.windowTitleChanged.connect(lambda _t: self._fit())
+        dock.featuresChanged.connect(lambda _f: self._fit())
+        self._fit()
         self._load_icons()
+
+    def _text_key(self):
+        """Skins mit bunten Titelbalken haben eine eigene Textfarbe dafuer."""
+        return "panel_text" if "panel_text" in self._skin_mgr.colors() else "title_text"
+
+    def _title_font(self):
+        font = self.font()
+        font.setBold(True)
+        return font
+
+    def _fit(self):
+        """Schmales Dock: erst Optionen, dann Abdocken weglassen, damit der Titel
+        lesbar bleibt (Optionen per Rechtsklick, Abdocken per Doppelklick)."""
+        features = self._dock.features()
+        need = QFontMetrics(self._title_font()).horizontalAdvance(
+            self._dock.windowTitle()) + 34
+        room = self.width() - 6
+        for b, wanted in (
+                (self.btn_close, bool(features & QDockWidget.DockWidgetClosable)),
+                (self.btn_float, bool(features & QDockWidget.DockWidgetFloatable)),
+                (self.btn_options, self._has_options)):
+            show = wanted and (b is self.btn_close or room - need >= 28)
+            b.setVisible(show)
+            room -= 28 * show
+        self._text_room = room - 22
+        self.update()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
 
     def _load_icons(self):
         # gear.svg ist fuer die Knopfflaeche eingefaerbt, hier liegt es auf title_bg
-        self.btn_options.setIcon(tinted_icon(self._skin_mgr, "gear.svg", "title_text"))
+        self.btn_options.setIcon(tinted_icon(self._skin_mgr, "gear.svg", self._text_key()))
         for b, name in ((self.btn_float, "float.svg"), (self.btn_close, "close.svg")):
             b.setIcon(QIcon(os.path.join(self._skin_mgr.icon_dir, name)))
 
@@ -56,6 +87,7 @@ class DockTitleBar(QWidget):
         super().changeEvent(event)
         if event.type() == QEvent.StyleChange:   # Skin-Wechsel
             self._load_icons()
+            self._fit()
 
     def _button(self, slot):
         b = QToolButton(self)
@@ -65,10 +97,6 @@ class DockTitleBar(QWidget):
         b.setIconSize(QSize(14, 14))
         b.clicked.connect(lambda _=False: slot())
         return b
-
-    def _sync_features(self, features):
-        self.btn_float.setVisible(bool(features & QDockWidget.DockWidgetFloatable))
-        self.btn_close.setVisible(bool(features & QDockWidget.DockWidgetClosable))
 
     def sizeHint(self):
         return QSize(120, self.HEIGHT)
@@ -91,12 +119,11 @@ class DockTitleBar(QWidget):
         path.closeSubpath()
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.fillPath(path, QColor(color("title_bg")))
-        p.setPen(QColor(color("title_text")))
-        font = self.font()
-        font.setBold(True)
-        p.setFont(font)
-        room = self.btn_options.x() - 26
+        p.fillPath(path, QColor(color(
+            f"{self._dock.objectName()}_title", color("title_bg"))))
+        p.setPen(QColor(color(self._text_key())))
+        p.setFont(self._title_font())
+        room = self._text_room
         p.drawText(20, 0, room, bar, Qt.AlignVCenter | Qt.AlignLeft,
                    p.fontMetrics().elidedText(self._dock.windowTitle(), Qt.ElideRight, room))
 
@@ -116,8 +143,18 @@ def install(dock, skin_mgr, mode, on_options=None):
         want = None if dock.isFloating() else bar
         if dock.titleBarWidget() is want:
             return
+        geometry = dock.geometry()
         dock.setTitleBarWidget(want)   # Qt setzt dabei den Fensterrahmen selbst neu
         bar.setVisible(want is not None)
+        if want is None:
+            # Qt rechnet nach dem Tausch noch mit Rahmenbreite 0 und lernt die
+            # echte erst bei einer Groessenaenderung. Darum einmal 1 px anstossen
+            # und dann richtig setzen, sonst springt der Inhalt um den Rahmen.
+            def settle(rect):
+                if dock.isFloating() and dock.titleBarWidget() is None:
+                    dock.setGeometry(rect)
+            settle(geometry.adjusted(0, 0, 0, 1))
+            QTimer.singleShot(0, bar, lambda: settle(geometry))
 
     dock.topLevelChanged.connect(lambda _f: QTimer.singleShot(0, bar, sync))
     return bar
