@@ -31,6 +31,7 @@ comtypes                     MIT                      comtypes.txt
 psutil                       BSD-3-Clause             psutil.txt
 pypdf                        BSD-3-Clause             pypdf.txt
 Taminations (tam_cli.exe)    GPL-3.0-or-later         GPL-3.0.txt
+Antonio (font)               OFL-1.1                  Antonio.txt
 
 Notes
 -----
