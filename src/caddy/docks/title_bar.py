@@ -1,11 +1,8 @@
-"""PROTOTYP, Wegwerf-Code: eigene Titelleiste fuer ein Dock.
+"""Eigene Titelleiste fuer Docks, je Skin zuschaltbar (skin.json: dock_titlebar).
 
-Frage: Was geht verloren, wenn ein Dock Qts Titelleiste gegen eine eigene
-tauscht (Abdocken, Windows-Rahmen, zweiter Monitor, Layout)?
-
-Aktiv nur mit der Umgebungsvariable CC_DOCK_PROTO:
-  voll    eigene Leiste immer. Abgedockt ist das Fenster dann rahmenlos.
-  hybrid  eigene Leiste nur angedockt, abgedockt der native Windows-Rahmen.
+Nur angedockt: Balken mit Bogen in Skin-Farben. Abgedockt bekommt das Dock Qts
+Leiste und damit den nativen Windows-Rahmen (BL-204: freie Docks sind normale
+Fenster). Skins ohne den Schluessel behalten immer Qts Leiste.
 """
 import os
 
@@ -14,8 +11,6 @@ from PySide6.QtGui import QColor, QFontMetrics, QGuiApplication, QIcon, QPainter
 from PySide6.QtWidgets import QDockWidget, QHBoxLayout, QToolButton, QWidget
 
 from ui_helpers import tinted_icon
-
-MODES = ("voll", "hybrid")
 
 
 class DockTitleBar(QWidget):
@@ -127,39 +122,46 @@ class DockTitleBar(QWidget):
         p.drawText(20, 0, room, bar, Qt.AlignVCenter | Qt.AlignLeft,
                    p.fontMetrics().elidedText(self._dock.windowTitle(), Qt.ElideRight, room))
 
+    # --- Wechsel eigene Leiste <-> Windows-Rahmen --------------------------
 
-def install(dock, skin_mgr, mode, on_options=None):
-    """Haengt die Prototyp-Leiste an `dock`."""
-    bar = DockTitleBar(dock, skin_mgr, on_options)
-    dock.setTitleBarWidget(bar)
-    if mode != "hybrid":
-        return bar
+    def apply_skin(self):
+        """Nach Skin-Wechsel: Farben, Icons und ob die Leiste ueberhaupt gilt."""
+        self._load_icons()
+        self._fit()
+        self.sync()
 
-    def sync():
-        # Nie mitten im Ziehen tauschen: Qt haelt die Leiste als Mausziel.
-        if QGuiApplication.mouseButtons() != Qt.NoButton:
-            QTimer.singleShot(50, bar, sync)
-            return
-        want = None if dock.isFloating() else bar
+    def sync(self):
+        """Sofort tauschen, nicht verzoegert: Aufrufer setzen direkt nach
+        setFloating() die Geometrie, und Regeln geben danach das Audio frei."""
+        dock = self._dock
+        own = self._skin_mgr.color("dock_titlebar", "") == "elbow"
+        want = self if own and not dock.isFloating() else None
         if dock.titleBarWidget() is want:
             return
+        # Nie mitten im Ziehen tauschen: Qt haelt die Leiste als Mausziel.
+        if QGuiApplication.mouseButtons() != Qt.NoButton:
+            QTimer.singleShot(50, self, self.sync)
+            return
         geometry = dock.geometry()
-        dock.setTitleBarWidget(want)   # Qt setzt dabei den Fensterrahmen selbst neu
-        bar.setVisible(want is not None)
-        if want is None:
-            # Qt rechnet nach dem Tausch noch mit Rahmenbreite 0 und lernt die
-            # echte erst bei einer Groessenaenderung. Darum einmal 1 px anstossen
-            # und dann richtig setzen, sonst springt der Inhalt um den Rahmen.
-            def settle(rect):
-                if dock.isFloating() and dock.titleBarWidget() is None:
-                    dock.setGeometry(rect)
-            settle(geometry.adjusted(0, 0, 0, 1))
-            QTimer.singleShot(0, bar, lambda: settle(geometry))
+        # Qt versteckt und zeigt das Fenster beim Tausch kurz; das ist kein
+        # Schliessen/Oeffnen, auf das jemand reagieren soll (visibilityChanged).
+        blocked = dock.blockSignals(True)
+        try:
+            dock.setTitleBarWidget(want)
+            self.setVisible(want is not None)
+            if want is None and dock.isFloating() and dock.isVisible():
+                # Qt rechnet noch mit Rahmenbreite 0 und lernt die echte erst
+                # bei einer Groessenaenderung: 1 px anstossen, dann richtig.
+                dock.setGeometry(geometry.adjusted(0, 0, 0, 1))
+                dock.setGeometry(geometry)
+        finally:
+            dock.blockSignals(blocked)
 
-    dock.topLevelChanged.connect(lambda _f: QTimer.singleShot(0, bar, sync))
+
+def install(dock, skin_mgr, on_options=None):
+    """Bereitet die Leiste fuer `dock` vor; der Skin entscheidet, ob sie gilt."""
+    bar = DockTitleBar(dock, skin_mgr, on_options)
+    bar.hide()
+    dock.topLevelChanged.connect(lambda _floating: bar.sync())
+    bar.sync()
     return bar
-
-
-def install_from_env(dock, skin_mgr, on_options=None):
-    mode = os.environ.get("CC_DOCK_PROTO", "").strip().lower()
-    return install(dock, skin_mgr, mode, on_options) if mode in MODES else None

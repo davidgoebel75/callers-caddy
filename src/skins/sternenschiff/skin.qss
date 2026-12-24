@@ -71,35 +71,9 @@ QDockWidget::title {
     border-bottom-left-radius: 0px;
 }
 
-/* Titelfarbe nach Thema: Orange = Wiedergabe (Standard), Flieder = Songs,
-   Blau = Lyrics und Sequenzen, Lachs = Werkzeuge */
-QDockWidget#dock_songlist::title,
-QDockWidget#dock_songdata::title,
-QDockWidget#dock_playlist::title,
-QDockWidget#dock_potential::title,
-QDockWidget#dock_evening_planner::title {
-    background-color: {{panel_lilac}};
-}
-QDockWidget#dock_lyrics::title,
-QDockWidget#dock_sequences::title,
-QDockWidget#dock_sequence_view::title,
-QDockWidget#dock_to_call::title,
-QDockWidget#dock_square_flow::title,
-QDockWidget#dock_pilot_square::title {
-    background-color: {{panel_blue}};
-}
-QDockWidget#dock_manager::title,
-QDockWidget#dock_reports::title,
-QDockWidget#dock_stats::title,
-QDockWidget#dock_notes::title,
-QDockWidget#dock_photo::title,
-QDockWidget#dock_streamdeck::title,
-QDockWidget#dock_rules::title,
-QDockWidget#dock_clock::title {
-    background-color: {{panel_salmon}};
-}
-
-/* Eigene Titelleiste (Prototyp caddy/docks/title_bar.py), Farbe: dock_*_title */
+/* Eigene Titelleiste (caddy/docks/title_bar.py), Farben: dock_*_title in
+   skin.json nach Thema: Orange = Wiedergabe, Flieder = Songs, Blau = Lyrics
+   und Sequenzen, Lachs = Werkzeuge */
 DockTitleBar {
     font-family: "Antonio", "Bahnschrift Condensed", "Segoe UI";
     text-transform: uppercase;

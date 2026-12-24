@@ -60,6 +60,16 @@ nicht nur an `::tab`/`::section`: Qt misst mit der Widget-Schrift und kürzt son
 Text. Mitgelieferte Schriften brauchen einen Eintrag in
 `installer/licenses/THIRD_PARTY.txt`.
 
+## Eigene Dock-Titelleiste
+
+Mit `"dock_titlebar": "elbow"` in `skin.json` bekommen alle angedockten Docks einen
+Balken mit Bogen (`caddy/docks/title_bar.py`). Abgedockte Docks behalten den
+Windows-Rahmen. Ohne den Schlüssel gilt Qts Leiste mit `QDockWidget::title`.
+
+- Farbe je Dock: `<objectName>_title` (z. B. `dock_player_title`), sonst `title_bg`.
+- Textfarbe: `panel_text`, sonst `title_text`. Schrift: QSS-Regel `DockTitleBar`.
+- Rundung der Abschnittsknöpfe im Player: `section_radius` (z. B. `12px`).
+
 ## Build
 
 `images/` wird wie `skins/` ausgeliefert (siehe `installer/callers_caddy.spec`

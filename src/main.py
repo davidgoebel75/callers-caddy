@@ -1477,9 +1477,6 @@ class P29MainWindow(QMainWindow):
             self, _t("dock_clock"), self.clock_widget, Qt.RightDockWidgetArea
         )
         self.dock_clock.setObjectName("dock_clock")
-        # PROTOTYP: eigene Titelleiste, nur mit CC_DOCK_PROTO=voll|hybrid
-        from caddy.docks.title_bar import install_from_env
-        install_from_env(self.dock_clock, self.skin_mgr, self.clock_widget.show_options)
         self.dock_clock.hide()  # Default; restoreState() stellt echten Zustand her
         self._add_view_menu_entry(self.dock_clock, _t("dock_clock"))
         self.tutorial_engine.register_widget("clock", self.clock_widget)
@@ -1522,6 +1519,7 @@ class P29MainWindow(QMainWindow):
 
         # BL-204: Kontextmenue "Frei bewegen" fuer alle Dock-Titelleisten
         self._wire_dock_context_menus()
+        self._install_dock_title_bars()
         # #121: Floating-Geometrie-Handler auch ohne gespeichertes Layout
         # (Erststart) verbinden, sonst merkt sich kein Dock seine Position
         # innerhalb der Sitzung. Idempotent.
@@ -7800,6 +7798,15 @@ class P29MainWindow(QMainWindow):
             dock.customContextMenuRequested.connect(
                 lambda pos, d=dock: self._on_dock_context_menu(d, pos))
 
+    def _install_dock_title_bars(self):
+        """Eigene Titelleiste fuer alle Docks, falls der Skin eine will. Vor
+        _restore_layout(), damit wiederhergestellte Fenster sie gleich haben."""
+        from caddy.docks import title_bar
+        options = {self.dock_clock: self.clock_widget.show_options}
+        self._dock_title_bars = [
+            title_bar.install(dock, self.skin_mgr, options.get(dock))
+            for dock in self.findChildren(QDockWidget)]
+
     def _on_dock_context_menu(self, dock, pos):
         """Zeigt bei Rechtsklick auf die Dock-Titelleiste das 'Frei bewegen'-Menue."""
         # y-Guard: nur oberhalb des Inhalts-Widgets (= Titelleiste/Rahmen),
@@ -8091,6 +8098,8 @@ class P29MainWindow(QMainWindow):
             self.tutorial_engine.refresh_overlay()
             # BL-204: Magnet-Icons im Ansicht-Menue neu einfaerben (Snap-Zustand)
             self._refresh_all_view_magnets()
+            for bar in self._dock_title_bars:
+                bar.apply_skin()
             # Favoriten-Knopf und Geraeteliste nutzen Skin-Farben
             self._refresh_audio_favorite_ui()
             print(f"[Skin] Gewechselt auf '{skin_name}'")
