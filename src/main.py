@@ -210,6 +210,7 @@ class _ZipAnalyzeWorker(QThread):
 # --- Hilfsfunktionen + UI-Helfer: ausgelagert nach ui_helpers.py (BL-201) ---
 from shortcut_policy import is_text_input, space_should_fire
 from ui_helpers import (
+    apply_skin_stylesheet,
     fmt_time,
     fmt_precise,
     parse_time_offset,
@@ -8041,7 +8042,7 @@ class P29MainWindow(QMainWindow):
         Gibt True zurueck, wenn der Skin geladen werden konnte.
         """
         if self.skin_mgr.load(skin_name):
-            QApplication.instance().setStyleSheet(self.skin_mgr.get_stylesheet())
+            apply_skin_stylesheet(QApplication.instance(), self.skin_mgr)
             self._settings.setValue("display/skin", skin_name)
             # Skin-abhaengige Widgets aktualisieren
             self.player.update_skin()
@@ -8669,10 +8670,10 @@ def main():
 
     skin_mgr = SkinManager(app_dir)
     if skin_mgr.load(skin_name):
-        app.setStyleSheet(skin_mgr.get_stylesheet())
+        apply_skin_stylesheet(app, skin_mgr)
         print(f"[Main] Skin '{skin_mgr.current_skin}' geladen")
     elif skin_name != "default" and skin_mgr.load("default"):
-        app.setStyleSheet(skin_mgr.get_stylesheet())
+        apply_skin_stylesheet(app, skin_mgr)
         print(f"[Main] Skin '{skin_name}' nicht gefunden, "
               f"Fallback auf 'default'")
     else:

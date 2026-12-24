@@ -6,6 +6,10 @@
    Farbige Titelbalken: eigene Keys panel_* in skin.json.
    Runde Knoepfe: Radius hoechstens halbe Knopfhoehe (kleinste
    Knoepfe: 22px), sonst zeichnet Qt sie eckig.
+   Schmale Schrift Antonio (fonts/) nur fuer Titel, Knoepfe, Reiter und
+   Tabellenkoepfe; Listen, Lyrics und Eingaben behalten die Systemschrift.
+   Reiter und Tabellenkoepfe: Schrift am Widget selbst setzen, nicht nur an
+   ::tab/::section. Qt misst mit der Widget-Schrift und kuerzt sonst den Text.
    Verfuegbar: alle Keys aus "colors", plus font_size und skin_path.
    ============================================================= */
 
@@ -51,8 +55,10 @@ QRubberBand {
 QDockWidget {
     background-color: {{window_bg}};
     color: {{panel_text}};
+    font-family: "Antonio", "Bahnschrift Condensed", "Segoe UI";
+    text-transform: uppercase;
     font-weight: bold;
-    font-size: {{font_size}};
+    font-size: 16px;
     titlebar-close-icon: url({{icon_path}}/close.svg);
     titlebar-normal-icon: url({{icon_path}}/float.svg);
 }
@@ -121,7 +127,9 @@ QPushButton {
     border: none;
     border-radius: 10px;
     padding: 6px 15px;
-    font-size: {{font_size}};
+    font-family: "Antonio", "Bahnschrift Condensed", "Segoe UI";
+    text-transform: uppercase;
+    font-size: 14px;
 }
 
 QPushButton:hover {
@@ -266,13 +274,19 @@ QTableWidget::item:selected {
 }
 
 
+QHeaderView {
+    font-family: "Antonio", "Bahnschrift Condensed", "Segoe UI";
+    text-transform: uppercase;
+    font-size: 14px;
+    font-weight: bold;
+}
+
 QHeaderView::section {
     background-color: {{panel_lilac}};
     color: {{panel_text}};
     border: none;
     border-right: 3px solid {{window_bg}};
     padding: 4px 6px;
-    font-weight: bold;
 }
 
 QTableCornerButton::section {
@@ -490,6 +504,10 @@ QToolTip {
 /* Leiste selbst durchsichtig: sonst zeichnet Qt neben den Reitern die
    Grundleiste in der (weissen) Windows-Palette. */
 QTabBar {
+    font-family: "Antonio", "Bahnschrift Condensed", "Segoe UI";
+    text-transform: uppercase;
+    font-size: 14px;
+    font-weight: bold;
     background-color: transparent;
 }
 

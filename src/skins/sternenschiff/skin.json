@@ -1,7 +1,7 @@
 {
     "name": "Sternenschiff",
     "author": "Callers Caddy",
-    "version": "0.1",
+    "version": "0.2",
     "description": "Schwarze Konsole mit farbigen, runden Bedienflaechen (Prototyp)",
     "font_size": "13px",
     "colors": {

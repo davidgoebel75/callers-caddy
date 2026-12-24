@@ -10,7 +10,7 @@ import math
 import os
 
 from PySide6.QtCore import Qt, QTimer, QEvent, QSize
-from PySide6.QtGui import QIcon, QColor, QPixmap, QPainter
+from PySide6.QtGui import QFontDatabase, QIcon, QColor, QPixmap, QPainter
 from PySide6.QtWidgets import (
     QDialog, QDockWidget, QDoubleSpinBox, QFormLayout,
     QHBoxLayout, QLabel, QMessageBox, QPushButton, QRadioButton, QButtonGroup,
@@ -23,6 +23,24 @@ from song_types import PlayMode, has_loop_points
 
 
 from dialog_owner import owned_dialog  # noqa: F401  (Weiterreichung, intern#304)
+
+
+_registered_fonts: set[str] = set()   # Qt meldet sonst bei jedem Skin-Wechsel neu an
+
+
+def apply_skin_stylesheet(app, skin_mgr):
+    """Setzt das Stylesheet des geladenen Skins, vorher seine Schriften anmelden.
+
+    Einziger Weg, ein Skin-Stylesheet zu setzen: Ohne Anmeldung ersetzt Qt eine
+    mitgelieferte Schrift still durch eine andere."""
+    for path in skin_mgr.font_files():
+        if path in _registered_fonts:
+            continue
+        if QFontDatabase.addApplicationFont(path) == -1:
+            print(f"[Skin] Schrift nicht ladbar: {path}")
+        else:
+            _registered_fonts.add(path)
+    app.setStyleSheet(skin_mgr.get_stylesheet())
 
 
 def tinted_icon(skin_mgr, svg_name: str, color_key: str, px: int = 36) -> QIcon:

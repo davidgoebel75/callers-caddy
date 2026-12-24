@@ -54,3 +54,68 @@ def test_mitgelieferte_skins_haben_alle_qss_platzhalter():
         # Mitgelieferte Skins setzen success_text selbst (nicht nur via Fallback)
         with open(os.path.join(SRC_SKINS, name, "skin.json"), encoding="utf-8") as f:
             assert "success_text" in json.load(f)["colors"], name
+
+
+def test_font_files_nur_schriften(tmp_path):
+    _write_skin(tmp_path, "alt", {"a": "#aaaaaa"}, "")
+    mgr = SkinManager(str(tmp_path))
+    assert mgr.load("alt")
+    assert mgr.font_files() == []
+    fonts = tmp_path / "skins" / "alt" / "fonts"
+    fonts.mkdir()
+    for name in ("b.ttf", "a.OTF", "lizenz.txt"):
+        (fonts / name).write_bytes(b"")
+    assert [os.path.basename(p) for p in mgr.font_files()] == ["a.OTF", "b.ttf"]
+
+
+def test_skin_wechsel_meldet_schrift_einmal_an(qapp, monkeypatch):
+    """Ueber den echten Weg in main.py: Das QSS nennt nur den Familiennamen,
+    ohne Anmeldung ersetzt Qt ihn still."""
+    from unittest.mock import MagicMock
+
+    from PySide6.QtGui import QFontDatabase
+
+    import main
+    import ui_helpers
+    real, ids = QFontDatabase.addApplicationFont, []
+
+    def add(path):
+        ids.append(real(path))
+        return ids[-1]
+
+    monkeypatch.setattr(QFontDatabase, "addApplicationFont", add)
+    monkeypatch.setattr(ui_helpers, "_registered_fonts", set())
+    window = MagicMock()
+    window.skin_mgr = SkinManager(os.path.dirname(SRC_SKINS))
+    before = qapp.styleSheet()
+    try:
+        for name in ("sternenschiff", "default", "sternenschiff"):
+            assert main.P29MainWindow._apply_skin(window, name)
+        assert '"Antonio"' in qapp.styleSheet()
+    finally:
+        qapp.setStyleSheet(before)
+    assert len(ids) == 1
+    assert QFontDatabase.applicationFontFamilies(ids[0]) == ["Antonio"]
+
+
+def test_kaputte_schrift_verhindert_skin_nicht(qapp, tmp_path):
+    from unittest.mock import Mock
+
+    from ui_helpers import apply_skin_stylesheet
+    _write_skin(tmp_path, "alt", {"a": "#aaaaaa"}, "{{a}}")
+    fonts = tmp_path / "skins" / "alt" / "fonts"
+    fonts.mkdir()
+    (fonts / "kaputt.ttf").write_bytes(b"keine Schrift")
+    mgr = SkinManager(str(tmp_path))
+    assert mgr.load("alt")
+    app = Mock()
+    apply_skin_stylesheet(app, mgr)
+    app.setStyleSheet.assert_called_once_with("#aaaaaa")
+
+
+def test_main_setzt_skins_nur_ueber_den_helfer():
+    """Deckt auch den Programmstart in main() ab, der im Test nicht laeuft."""
+    with open(os.path.join(os.path.dirname(SRC_SKINS), "main.py"), encoding="utf-8") as f:
+        source = f.read()
+    assert "get_stylesheet()" not in source
+    assert source.count("apply_skin_stylesheet(app, skin_mgr)") == 2
