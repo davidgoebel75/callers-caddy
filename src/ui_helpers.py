@@ -784,6 +784,8 @@ class SectionBarWidget(QWidget):
 
     def update_colors(self):
         """Sektionsfarben aus Skin laden — nach Skin-Wechsel aufrufen."""
+        # Rundung ist ein freiwilliger Skin-Wert wie die sec_*-Farben
+        radius = self._skin_mgr.color("section_radius", "4px") if self._skin_mgr else "4px"
         for i, btn in enumerate(self._buttons):
             color = (self._skin_mgr.color(self._SEC_KEYS[i], self._FALLBACK[i])
                      if self._skin_mgr else self._FALLBACK[i])
@@ -792,7 +794,7 @@ class SectionBarWidget(QWidget):
                     background-color: {color};
                     color: #ffffff;
                     border: none;
-                    border-radius: 4px;
+                    border-radius: {radius};
                     font-size: 11px;
                     font-weight: bold;
                     padding: 1px 2px;

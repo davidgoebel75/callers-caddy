@@ -1358,6 +1358,7 @@ class SequencesWidget(QWidget):
         self._table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self._table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         header = self._table.horizontalHeader()
+        header.setTextElideMode(Qt.ElideRight)   # sonst links und rechts abgeschnitten
         header.setSectionResizeMode(0, QHeaderView.Stretch)
         header.setSectionsMovable(True)       # intern#300: Reihenfolge per Ziehen
         self._beats_todo = []                  # intern#300: Zeilen ohne Beats
