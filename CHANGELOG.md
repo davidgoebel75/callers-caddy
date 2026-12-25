@@ -13,6 +13,8 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 
 ### Fehlerbehebungen
 - **Migrationsprogramm durchgängig übersetzt.** Der Hinweis auf den fehlenden Musik-Ordner und die Zahl der Songs mit Vocal-Version erschienen auch auf Englisch und Japanisch auf Deutsch.
+- **Loop-Zeiten auf dunklen Themes besser lesbar.** „Loop-In“ und „Loop-Out“ standen in festem Dunkelgrün und Rot; die Farben richten sich jetzt nach der Helligkeit des Themes.
+- **Zu lange Spaltenüberschriften in der Sequenzliste enden mit „…“.** Bisher waren sie links und rechts abgeschnitten, zum Beispiel „Schwierigkeit“.
 
 ## 2.2.2 — Rules, Songliste und ceder.net (2026-12-21)
 

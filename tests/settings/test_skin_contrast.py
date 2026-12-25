@@ -7,6 +7,7 @@ Knoepfe Pfeil/Trichter, deren Icons in `text` eingefaerbt werden.
 Mindestwert 4.5:1 nach WCAG AA fuer normalen Text.
 """
 import os
+import re
 
 import pytest
 
@@ -41,3 +42,24 @@ def test_lesbar_auf_widget_hintergrund(name, key):
     fg, bg = mgr.color(key), mgr.color("widget_bg")
     ratio = contrast(fg, bg)
     assert ratio >= _MIN, f"{name}: {key} {fg} auf widget_bg {bg} = {ratio:.2f}:1"
+
+
+@pytest.mark.parametrize("name", SkinManager(SRC_DIR).list_skins())
+def test_loop_zeiten_lesbar(qapp, keep, name):
+    """Loop-In/-Out standen fest in dunkelgruen/rot, auf dunklen Skins kaum lesbar."""
+    from unittest.mock import MagicMock
+
+    from player_widget import LoopWidget
+    mgr = SkinManager(SRC_DIR)
+    assert mgr.load(name)
+    widget = keep(LoopWidget(MagicMock()))
+    widget.apply_skin(mgr)
+    for label in (widget.label_loop_in, widget.label_loop_out):
+        fg = re.search(r"color: (#\w{6})", label.styleSheet()).group(1)
+        ratio = contrast(fg, mgr.color("widget_bg"))
+        assert ratio >= _MIN, f"{name}: {fg} = {ratio:.2f}:1"
+
+
+def test_loop_farben_bei_start_und_skin_wechsel():
+    with open(os.path.join(SRC_DIR, "main.py"), encoding="utf-8") as f:
+        assert f.read().count("self.loop_widget.apply_skin(self.skin_mgr)") == 2
