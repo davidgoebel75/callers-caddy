@@ -1664,6 +1664,15 @@ class LoopWidget(QWidget):
         self._snap_worker = None
         self._build_ui()
 
+    def apply_skin(self, skin_mgr):
+        """Loop-In gruen, Loop-Out rot: auf dunklem Grund heller, sonst kaum lesbar."""
+        bg = QColor(skin_mgr.color("widget_bg", "#ffffff") if skin_mgr else "#ffffff")
+        green, red = (("#4ade80", "#ff8a8a") if bg.lightness() < 128
+                      else ("#007a00", "#cc0000"))
+        for label, color in ((self.label_loop_in, green), (self.label_loop_out, red)):
+            label.setStyleSheet(
+                f"font-size: 13px; font-family: monospace; color: {color};")
+
     def _build_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 6, 8, 4)   # Bottom-Padding bewusst klein
@@ -1685,18 +1694,13 @@ class LoopWidget(QWidget):
         time_row = QHBoxLayout()
         time_row.setSpacing(4)
         self.label_loop_in = QLabel(_t("label_loop_in", time="00:00.00"))
-        self.label_loop_in.setStyleSheet(
-            "font-size: 13px; font-family: monospace; color: green;"
-        )
         self.label_loop_in.setAlignment(Qt.AlignCenter)
         time_row.addWidget(self.label_loop_in)
         self.label_loop_out = QLabel(_t("label_loop_out", time="00:00.00"))
-        self.label_loop_out.setStyleSheet(
-            "font-size: 13px; font-family: monospace; color: red;"
-        )
         self.label_loop_out.setAlignment(Qt.AlignCenter)
         time_row.addWidget(self.label_loop_out)
         layout.addLayout(time_row)
+        self.apply_skin(None)
 
         # Beide Button-Reihen in EINEM Raster aus vier gleich breiten Spalten,
         # damit die Kanten fluchten (intern#158). Zwei getrennte Zeilen-Layouts
