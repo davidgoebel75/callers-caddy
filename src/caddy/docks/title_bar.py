@@ -31,6 +31,7 @@ class DockTitleBar(QWidget):
         super().__init__(dock)
         self._dock, self._skin_mgr = dock, skin_mgr
         self._enabled = False
+        self._dragged = False
         self._lay = QHBoxLayout(self)
         self._lay.setSpacing(2)
         self._lay.addStretch(1)
@@ -191,9 +192,12 @@ class DockTitleBar(QWidget):
         shown_docked = not dock.isFloating() and not dock.isHidden()
         want = self if self._enabled and shown_docked else None
         if dock.titleBarWidget() is want:
+            self._dragged = False
             return
         # Nie mitten im Ziehen tauschen: Qt haelt die Leiste als Mausziel.
         if QGuiApplication.mouseButtons() != Qt.NoButton:
+            # Dieses Flag setzt Qt nur, solange es ein Dock mit der Maus zieht.
+            self._dragged |= bool(dock.windowFlags() & Qt.X11BypassWindowManagerHint)
             QTimer.singleShot(50, self, self.sync)
             return
         geometry = dock.geometry()
@@ -206,14 +210,17 @@ class DockTitleBar(QWidget):
             if want is None and dock.isFloating() and dock.isVisible():
                 # Qt rechnet noch mit Rahmenbreite 0 und lernt die echte erst
                 # bei einer Groessenaenderung: 1 px anstossen, dann richtig.
-                # Der Windows-Rahmen kommt an die Stelle der eigenen Leiste,
-                # sonst laege er darueber, am oberen Rand ausserhalb des Bilds.
                 dock.setGeometry(geometry.adjusted(0, 0, 0, 1))
                 dock.setGeometry(geometry)
-                frame = dock.windowHandle().frameMargins().top()
-                dock.setGeometry(geometry.x(), geometry.y() + frame,
-                                 geometry.width(), geometry.height() - self._height)
+                if self._dragged:
+                    # Gezogen wurde samt eigener Leiste: Der Windows-Rahmen kommt
+                    # an ihre Stelle, aber nie ueber den oberen Bildrand.
+                    top = max(geometry.y(), dock.screen().availableGeometry().top())
+                    frame = dock.windowHandle().frameMargins().top()
+                    dock.setGeometry(geometry.x(), top + frame,
+                                     geometry.width(), geometry.height() - self._height)
         finally:
+            self._dragged = False
             dock.blockSignals(blocked)
 
 

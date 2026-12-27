@@ -225,6 +225,34 @@ def test_mit_der_maus_an_andere_seite_gezogen_behaelt_eigene_leiste(
     assert dock.titleBarWidget() is bar and bar.isVisible()
 
 
+def test_abdocken_bei_gedrueckter_taste_laesst_geometrie_stehen(dock, skins, real_mouse):
+    """Doppelklick auf die Leiste oder eine Regel: Der Tausch wartet auf das
+    Loslassen, darf das Fenster dann aber nicht verschieben oder verkleinern."""
+    title_bar.install(dock, skins("eigener", ON))
+    handle = dock.parent().windowHandle()
+    for _ in range(2):
+        QTest.mousePress(handle, Qt.LeftButton, Qt.NoModifier, QPoint(5, 5))
+        dock.setFloating(True)
+        dock.setGeometry(200, 150, 300, 250)
+        QTest.mouseRelease(handle, Qt.LeftButton, Qt.NoModifier, QPoint(5, 5))
+        QTest.qWait(150)
+        assert dock.titleBarWidget() is None
+        assert dock.geometry().getRect() == (200, 150, 300, 250)
+        dock.setFloating(False)
+        QTest.qWait(20)
+
+
+def test_ueber_den_oberen_bildrand_gezogen_bleibt_greifbar(dock, skins, real_mouse):
+    window = dock.parent()
+    window.move(100, 0)
+    QTest.qWait(20)
+    title_bar.install(dock, skins("eigener", ON))
+    top = dock.screen().availableGeometry().top()
+    _drag(dock, QPoint(300, top - 10 - window.geometry().y()))
+    assert dock.isFloating()
+    assert dock.frameGeometry().top() >= top
+
+
 @pytest.mark.parametrize("height", [10, 512])
 def test_svg_mit_unbrauchbarer_hoehe_ergibt_geraden_balken(dock, skins, capsys, height):
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 {height}"/>'
