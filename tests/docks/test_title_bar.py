@@ -136,6 +136,22 @@ def test_kaputte_svg_faellt_auf_geraden_balken_zurueck(dock, skins, capsys):
     assert "dock_title.svg" in capsys.readouterr().out
 
 
+def test_unlesbare_svg_bricht_skin_wechsel_nicht_ab(dock, skins, monkeypatch, capsys):
+    import builtins
+    bar = title_bar.install(dock, skins("eigener", ON, STEP_SVG))
+    real = builtins.open
+
+    def locked(path, *args, **kwargs):
+        if str(path).endswith("dock_title.svg"):
+            raise PermissionError("gesperrt")
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", locked)
+    bar.apply_skin()
+    assert _pixels(bar, 300)(150, bar.sizeHint().height() - 1) == QColor("#204060")
+    assert "gesperrt" in capsys.readouterr().out
+
+
 def test_tausch_meldet_kein_schliessen(dock, skins):
     """Sonst merken sich Handler die Position neu oder bauen Lazy-Docks auf."""
     bar = title_bar.install(dock, skins("alt", {}))
@@ -170,6 +186,33 @@ def test_knoepfe_benannt_und_folgen_den_dock_features(dock, skins):
     assert bar.btn_float.isHidden() and bar.btn_close.isHidden()
 
 
+def test_ausgeblendet_keine_eigene_leiste(dock, skins, qapp):
+    """Sonst merkt sich Qt beim Abdocken falsche Rahmenmasse (nur mit echtem
+    Windows-Rahmen messbar)."""
+    bar = title_bar.install(dock, skins("eigener", ON))
+    dock.hide()
+    assert dock.titleBarWidget() is None
+    dock.show()
+    qapp.processEvents()
+    assert dock.titleBarWidget() is bar
+
+
+def test_umdocken_ohne_signal_gibt_leiste_zurueck(dock, skins, qapp):
+    """Wie _reset_layout(): Qt dockt an, ohne topLevelChanged zu melden."""
+    window = dock.parent()
+    tab = QDockWidget("Playlist", window)
+    bar = title_bar.install(dock, skins("eigener", ON))
+    dock.setFloating(True)
+    window.removeDockWidget(dock)
+    dock.setFloating(False)
+    dock.setVisible(True)
+    window.addDockWidget(Qt.RightDockWidgetArea, dock)
+    window.tabifyDockWidget(dock, tab)
+    qapp.processEvents()
+    assert not dock.isFloating()
+    assert dock.titleBarWidget() is bar
+
+
 def test_schmales_dock_titel_vor_abdocken_knopf(dock, skins):
     bar = title_bar.install(dock, skins("eigener", ON))
     bar.resize(60, 26)
@@ -193,9 +236,9 @@ def test_main_baut_leisten_ein_und_frischt_sie_beim_skin_wechsel_auf(dock, skins
     assert dock.titleBarWidget() is None
 
 
-def test_main_baut_leisten_vor_dem_layout_ein():
+def test_main_baut_leisten_vor_dem_layout_ein(quelltext):
     """Wiederhergestellte Docks haben sie so gleich; der Start laeuft hier nicht."""
-    with open(os.path.join(SRC, "main.py"), encoding="utf-8") as f:
-        source = f.read()
-    assert (source.index("        self._install_dock_title_bars()\n")
-            < source.index("        self._restore_layout()\n"))
+    import main
+    source = quelltext(main.P29MainWindow.__init__)
+    assert (source.index(quelltext.code("self._install_dock_title_bars()"))
+            < source.index(quelltext.code("self._restore_layout()")))

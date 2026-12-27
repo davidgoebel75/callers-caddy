@@ -1,16 +1,17 @@
 """Eigene Titelleiste fuer Docks, je Skin zuschaltbar (skin.json: dock_titlebar).
 
-Nur angedockt. Abgedockt bekommt das Dock Qts Leiste und damit den nativen
+Nur angedockt und eingeblendet. Abgedockt bekommt das Dock Qts Leiste und damit den nativen
 Windows-Rahmen (BL-204: freie Docks sind normale Fenster). Die App zeichnet
 einen geraden Balken; eine andere Form bringt der Skin als dock_title.svg mit
 (Aufbau: docs/17_theming_icons.md).
 """
 import os
 
-from PySide6.QtCore import QByteArray, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QByteArray, QEvent, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFontMetrics, QGuiApplication, QIcon, QPainter
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QDockWidget, QHBoxLayout, QToolButton, QWidget
+from shiboken6 import isValid
 
 from i18n import _t
 
@@ -28,10 +29,7 @@ class DockTitleBar(QWidget):
     def __init__(self, dock, skin_mgr):
         super().__init__(dock)
         self._dock, self._skin_mgr = dock, skin_mgr
-        self._shape = None          # QSvgRenderer, None = gerader Balken
-        self._height = _PLAIN_HEIGHT
-        self._insets = (8, 0, 4, 0)   # Titelbereich: links, oben, rechts, unten
-        self._text_room = 0
+        self._enabled = False
         self._lay = QHBoxLayout(self)
         self._lay.setSpacing(2)
         self._lay.addStretch(1)
@@ -62,7 +60,9 @@ class DockTitleBar(QWidget):
             b.setIcon(QIcon(os.path.join(skin.icon_dir, name)))
         self._color = skin.color(f"{self._dock.objectName()}_title", skin.color("title_bg"))
         self._text_color = skin.color("dock_title_text", skin.color("title_text"))
-        self._shape, self._height, self._insets = None, _PLAIN_HEIGHT, (8, 0, 4, 0)
+        self._shape = self._box = None   # QSvgRenderer + viewBox, None = gerader Balken
+        self._height = _PLAIN_HEIGHT
+        self._insets = (8, 0, 4, 0)      # Raender des Titelbereichs: l, o, r, u
         svg = skin.skin_svg(_SHAPE_FILE)
         if svg:
             shape = QSvgRenderer(QByteArray(
@@ -78,8 +78,7 @@ class DockTitleBar(QWidget):
 
     def _use_shape(self, shape):
         box = shape.viewBoxF()
-        self._shape, self._height = shape, round(box.height())
-        self._box = box
+        self._shape, self._box, self._height = shape, box, round(box.height())
         if shape.elementExists("text"):
             text = shape.boundsOnElement("text")
             self._insets = tuple(round(v) for v in (
@@ -96,13 +95,13 @@ class DockTitleBar(QWidget):
         (Abdocken geht weiter per Doppelklick und Ziehen)."""
         features = self._dock.features()
         left, _top, right, _bottom = self._insets
-        slot = _BUTTON + self._lay.spacing()
+        button_room = _BUTTON + self._lay.spacing()
         room = self.width() - left - right
         closable = bool(features & QDockWidget.DockWidgetClosable)
-        room -= slot * closable
+        room -= button_room * closable
         title = QFontMetrics(self._title_font()).horizontalAdvance(self._dock.windowTitle())
-        floatable = bool(features & QDockWidget.DockWidgetFloatable) and room - title >= slot
-        room -= slot * floatable
+        floatable = bool(features & QDockWidget.DockWidgetFloatable) and room - title >= button_room
+        room -= button_room * floatable
         self.btn_close.setVisible(closable)
         self.btn_float.setVisible(floatable)
         self._text_room = max(0, room)
@@ -116,7 +115,7 @@ class DockTitleBar(QWidget):
         return QSize(120, self._height)
 
     def minimumSizeHint(self):
-        return self.sizeHint()
+        return QSize(60, self._height)
 
     def paintEvent(self, _event):
         p = QPainter(self)
@@ -156,14 +155,35 @@ class DockTitleBar(QWidget):
     def apply_skin(self):
         """Nach Skin-Wechsel: Aussehen und ob die Leiste ueberhaupt gilt."""
         self._load_skin()
+        self._apply_enabled()
+
+    def _apply_enabled(self):
+        self._enabled = self._skin_mgr.color("dock_titlebar", "") == "on"
+        self._dock.removeEventFilter(self)
+        if self._enabled:   # andere Skins zahlen nichts fuer den Filter
+            self._dock.installEventFilter(self)
         self.sync()
+
+    def eventFilter(self, _watched, event):
+        kind = event.type()
+        if not isValid(self._dock):   # letzte Events beim Loeschen des Docks
+            return False
+        if kind == QEvent.HideToParent:
+            # Sofort: Dockt danach jemand das ausgeblendete Dock ab, kennt Qt
+            # sonst falsche Rahmenmasse, Groesse und Position verrutschen.
+            self.sync()
+        elif kind in (QEvent.Show, QEvent.ShowToParent):
+            # Verzoegert, Qt baut gerade das Layout um. Faengt auch Umdocken per
+            # addDockWidget() & Co. ab, das kein topLevelChanged meldet.
+            QTimer.singleShot(0, self, self.sync)
+        return False
 
     def sync(self):
         """Sofort tauschen, nicht verzoegert: Aufrufer setzen direkt nach
         setFloating() die Geometrie, und Regeln geben danach das Audio frei."""
         dock = self._dock
-        own = self._skin_mgr.color("dock_titlebar", "") == "on"
-        want = self if own and not dock.isFloating() else None
+        shown_docked = not dock.isFloating() and not dock.isHidden()
+        want = self if self._enabled and shown_docked else None
         if dock.titleBarWidget() is want:
             return
         # Nie mitten im Ziehen tauschen: Qt haelt die Leiste als Mausziel.
@@ -191,5 +211,5 @@ def install(dock, skin_mgr):
     bar = DockTitleBar(dock, skin_mgr)
     bar.hide()
     dock.topLevelChanged.connect(lambda _floating: bar.sync())
-    bar.sync()
+    bar._apply_enabled()
     return bar

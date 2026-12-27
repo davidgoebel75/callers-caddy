@@ -1,7 +1,7 @@
 {
   "_comment": "Callers Caddy Translations - de (Deutsch), en (English US), ja (Japanese)",
   "dock_title_float": {
-    "de": "Abdocken",
+    "de": "Herauslösen",
     "en": "Undock",
     "ja": "切り離す"
   },

@@ -58,7 +58,8 @@ behalten den Windows-Rahmen. Ohne den Schlüssel gilt Qts Leiste mit
 `QDockWidget::title`; die mitgelieferten Skins setzen ihn nicht.
 
 - **Farbe je Widget:** `<objectName>_title` (z. B. `dock_player_title`), sonst `title_bg`.
-- **Textfarbe:** `dock_title_text`, sonst `title_text`. Schrift: QSS-Regel `DockTitleBar`.
+- **Textfarbe:** `dock_title_text`, sonst `title_text`. Schrift: QSS-Regel
+  `DockTitleBar` (Art und Größe, immer fett).
 - **Form:** Standard ist ein gerader Balken. Liegt `dock_title.svg` im Skin-Ordner, gibt
   die Datei die Form vor.
 
@@ -68,6 +69,7 @@ Aufbau der `dock_title.svg`:
   Dort muss die Form also waagerecht gleich bleiben.
 - `{{title_color}}` steht für die Farbe des Widgets, dazu alle Schlüssel aus `colors`.
 - Ein Rechteck mit `id="text"` und `fill="none"` markiert den Bereich für Titel und Knöpfe.
+  In schmalen Widgets entfällt der Knopf zum Herauslösen, Doppelklick und Ziehen gehen weiter.
 
 ```svg
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 26">

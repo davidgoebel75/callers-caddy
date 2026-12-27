@@ -213,8 +213,12 @@ class SkinManager:
         path = os.path.join(self._skin_dir, name)
         if not os.path.isfile(path):
             return ""
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return self._resolve_placeholders(f.read())
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                return self._resolve_placeholders(f.read())
+        except OSError as e:
+            print(f"[SkinManager] {name} nicht lesbar: {e}")
+            return ""
 
     @property
     def icon_dir(self) -> str:
