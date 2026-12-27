@@ -3,8 +3,9 @@ import json
 import os
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDockWidget, QMainWindow, QWidget
 
 from caddy.docks import title_bar
@@ -173,6 +174,63 @@ def test_kein_tausch_waehrend_des_ziehens(dock, skins, mouse):
     mouse.buttons = Qt.NoButton
     bar.sync()
     assert dock.titleBarWidget() is None
+
+
+def _drag(dock, target):
+    """Zieht das Dock wirklich mit der Maus an `target` (im Hauptfenster)."""
+    window = dock.parent()
+    handle, start = window.windowHandle(), dock.mapTo(window, QPoint(20, 10))
+    QTest.mousePress(handle, Qt.LeftButton, Qt.NoModifier, start)
+    for step in range(1, 13):
+        QTest.mouseMove(handle, start + (target - start) * step / 12)
+        QTest.qWait(5)
+    assert dock.isFloating()
+    QTest.mouseRelease(handle, Qt.LeftButton, Qt.NoModifier, target)
+    QTest.qWait(400)   # Tausch wartet 50 ms, dazu Qts Umbau und Andock-Animation
+
+
+@pytest.fixture
+def real_mouse(dock, monkeypatch):
+    """Echter Tastenzustand. Das Zentral-Widget muss sein: Ohne es zeigt sich
+    der Fehler aus PR #265 nicht."""
+    monkeypatch.setattr(title_bar, "QGuiApplication", QGuiApplication)
+    window = dock.parent()
+    window.setCentralWidget(QWidget())
+    # Rest aus anderen Tests (siehe mouse): Loslassen setzt Qt zurueck
+    QTest.mouseRelease(window.windowHandle(), Qt.LeftButton, Qt.NoModifier, QPoint(1, 1))
+    QTest.qWait(20)
+    assert QGuiApplication.mouseButtons() == Qt.NoButton
+
+
+def test_mit_der_maus_herausgezogen_behaelt_windows_rahmen(dock, skins, real_mouse):
+    """Beim Loslassen baut Qt das Fenster um und blendet es kurz aus. Ein Tausch
+    genau dann liess es rahmenlos zurueck, nicht mehr zu greifen."""
+    bar = title_bar.install(dock, skins("eigener", ON))
+    _drag(dock, dock.parent().rect().bottomRight() + QPoint(300, 200))
+    assert dock.isFloating() and dock.isVisible()
+    assert dock.titleBarWidget() is None
+    assert not dock.windowFlags() & Qt.FramelessWindowHint
+    dock.setFloating(False)
+    QTest.qWait(20)
+    assert dock.titleBarWidget() is bar
+
+
+def test_mit_der_maus_an_andere_seite_gezogen_behaelt_eigene_leiste(
+        dock, skins, real_mouse):
+    window = dock.parent()
+    bar = title_bar.install(dock, skins("eigener", ON))
+    _drag(dock, QPoint(5, window.height() // 2))
+    assert not dock.isFloating()
+    assert window.dockWidgetArea(dock) == Qt.LeftDockWidgetArea
+    assert dock.titleBarWidget() is bar and bar.isVisible()
+
+
+@pytest.mark.parametrize("height", [10, 512])
+def test_svg_mit_unbrauchbarer_hoehe_ergibt_geraden_balken(dock, skins, capsys, height):
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 {height}"/>'
+    bar = title_bar.install(dock, skins("eigener", ON, svg))
+    assert bar.sizeHint().height() == 26
+    assert "dock_title.svg" in capsys.readouterr().out
 
 
 def test_knoepfe_benannt_und_folgen_den_dock_features(dock, skins):

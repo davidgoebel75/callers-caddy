@@ -18,6 +18,7 @@ from i18n import _t
 _SHAPE_FILE = "dock_title.svg"
 _PLAIN_HEIGHT = 26
 _BUTTON = 22
+_MAX_HEIGHT = 60   # z. B. ein versehentlich abgelegtes 512er-Icon
 
 
 class DockTitleBar(QWidget):
@@ -67,10 +68,11 @@ class DockTitleBar(QWidget):
         if svg:
             shape = QSvgRenderer(QByteArray(
                 svg.replace("{{title_color}}", self._color).encode("utf-8")))
-            if shape.isValid():
+            if shape.isValid() and _BUTTON <= shape.viewBoxF().height() <= _MAX_HEIGHT:
                 self._use_shape(shape)
             else:
-                print(f"[Skin] {_SHAPE_FILE} nicht lesbar, gerader Balken stattdessen")
+                print(f"[Skin] {_SHAPE_FILE} nicht lesbar oder nicht {_BUTTON} bis "
+                      f"{_MAX_HEIGHT} hoch, gerader Balken stattdessen")
         left, top, right, bottom = self._insets
         self._lay.setContentsMargins(left, top, right, bottom)
         self.updateGeometry()
@@ -171,7 +173,11 @@ class DockTitleBar(QWidget):
         if kind == QEvent.HideToParent:
             # Sofort: Dockt danach jemand das ausgeblendete Dock ab, kennt Qt
             # sonst falsche Rahmenmasse, Groesse und Position verrutschen.
-            self.sync()
+            # Schwebend nicht: Nach dem Ziehen blendet Qt selbst kurz aus und
+            # baut das Fenster um, ein Tausch dabei laesst es rahmenlos zurueck.
+            # Das erledigt der wartende Aufruf aus sync().
+            if not self._dock.isFloating():
+                self.sync()
         elif kind in (QEvent.Show, QEvent.ShowToParent):
             # Verzoegert, Qt baut gerade das Layout um. Faengt auch Umdocken per
             # addDockWidget() & Co. ab, das kein topLevelChanged meldet.
@@ -200,8 +206,13 @@ class DockTitleBar(QWidget):
             if want is None and dock.isFloating() and dock.isVisible():
                 # Qt rechnet noch mit Rahmenbreite 0 und lernt die echte erst
                 # bei einer Groessenaenderung: 1 px anstossen, dann richtig.
+                # Der Windows-Rahmen kommt an die Stelle der eigenen Leiste,
+                # sonst laege er darueber, am oberen Rand ausserhalb des Bilds.
                 dock.setGeometry(geometry.adjusted(0, 0, 0, 1))
                 dock.setGeometry(geometry)
+                frame = dock.windowHandle().frameMargins().top()
+                dock.setGeometry(geometry.x(), geometry.y() + frame,
+                                 geometry.width(), geometry.height() - self._height)
         finally:
             dock.blockSignals(blocked)
 
