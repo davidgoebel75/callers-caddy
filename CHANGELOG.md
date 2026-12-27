@@ -10,6 +10,7 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 
 ### Verbesserungen
 - **Migration aus SqView ohne Testwarnung.** Statt der Warnung zeigt das Migrationsprogramm jetzt, was übernommen wird, und empfiehlt, nach dem Umzug die wichtigsten Songs durchzusehen und SqView so lange zu behalten. Dazu kommt die Empfehlung, die alten Daten vorher zu sichern. Die Rückfrage vor dem Start sagt außerdem, dass du im nächsten Schritt wählst, ob die Musik kopiert oder nur verknüpft wird.
+- **Eigene Skins können Schriften mitbringen.** Schriftdateien (`.ttf`, `.otf`) in den Unterordner `fonts` des Skins legen und in der `skin.qss` mit ihrem Namen verwenden. Auch die Rundung der Abschnittsknöpfe im Player lässt sich im Skin festlegen (`section_radius`). Die mitgelieferten Skins sehen aus wie bisher.
 
 ### Fehlerbehebungen
 - **Migrationsprogramm durchgängig übersetzt.** Der Hinweis auf den fehlenden Musik-Ordner und die Zahl der Songs mit Vocal-Version erschienen auch auf Englisch und Japanisch auf Deutsch.

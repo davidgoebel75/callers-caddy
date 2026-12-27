@@ -50,6 +50,19 @@ Farben mit fester Bedeutung bleiben literal in der SVG und werden vom Theme nich
 Der Cache wird bei jedem Laden neu erzeugt und nicht ausgeliefert. Praktische
 Pflegehinweise direkt bei den Dateien: `src/images/README.md`.
 
+## Eigene Schriften und Rundung
+
+Ein Skin kann Schriften mitbringen: `.ttf`/`.otf` nach `skins/<theme>/fonts/` legen und
+im QSS per `font-family` mit dem Familiennamen ansprechen. Die mitgelieferten Skins
+nutzen das nicht. `ui_helpers.apply_skin_stylesheet()` meldet sie bei Qt an;
+Skin-Stylesheets immer darüber setzen. Bei `QTabBar` und `QHeaderView` die Schrift am
+Widget selbst setzen, nicht nur an `::tab`/`::section`: Qt misst mit der Widget-Schrift
+und kürzt sonst den Text. Kommt eine Schrift in einen mitgelieferten Skin, braucht sie
+einen Eintrag in `installer/licenses/THIRD_PARTY.txt`.
+
+`section_radius` in `skin.json` (z. B. `"12px"`) rundet die Abschnittsknöpfe im Player,
+ohne den Schlüssel gelten `4px`.
+
 ## Build
 
 `images/` wird wie `skins/` ausgeliefert (siehe `installer/callers_caddy.spec`

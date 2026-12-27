@@ -8,6 +8,7 @@ Ordnerstruktur:
     default/
       skin.json     Farbdefinitionen als Variablen
       skin.qss      Qt StyleSheet mit {{platzhaltern}}
+      fonts/        Optional: eigene Schriften (.ttf/.otf) fuer font-family
     mein_skin/
       skin.json
       skin.qss
@@ -37,7 +38,7 @@ class SkinManager:
     Verwendung:
         skin_mgr = SkinManager(app_dir)
         skin_mgr.load("default")
-        app.setStyleSheet(skin_mgr.get_stylesheet())
+        apply_skin_stylesheet(app, skin_mgr)   # aus ui_helpers
 
         # Einzelne Farbe abfragen (z.B. fuer dynamische Styles):
         warning_color = skin_mgr.color("warning")
@@ -168,6 +169,18 @@ class SkinManager:
             print(f"[SkinManager] default/skin.json als Fallback nicht "
                   f"lesbar: {e}")
             return {}
+
+    def font_files(self) -> list[str]:
+        """Pfade der Schriften aus skins/<skin>/fonts/ (leer, wenn keine da).
+
+        Angemeldet werden sie in ui_helpers.apply_skin_stylesheet(): Dieses
+        Modul bleibt ohne Qt (tests/app/test_architecture.py).
+        """
+        fonts_dir = os.path.join(self._skin_dir, "fonts")
+        if not os.path.isdir(fonts_dir):
+            return []
+        return [os.path.join(fonts_dir, n) for n in sorted(os.listdir(fonts_dir))
+                if n.lower().endswith((".ttf", ".otf"))]
 
     def _build_icon_cache(self):
         """Faerbt die zentralen Template-SVGs aus images/ mit den Theme-Farben ein.
