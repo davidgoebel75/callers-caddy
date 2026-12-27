@@ -46,6 +46,7 @@ from dataclasses import dataclass
 from typing import Optional, List
 
 from song_db_potential import PotentialMixin
+from caddy.locations.shared_history import chained_links
 from song_db_schema import SchemaMixin
 from song_db_sequences import SequencesMixin
 from song_db_timing import CallTimingMixin
@@ -460,6 +461,7 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
         self._backfill_auto_mappings_once()  # heilt ungemappte Massenimporte (einmalig)
         self._remap_group_prefix_once()  # intern#89: Gruppe vorn im Call-Text (einmalig)
         self._recompute_max_to_once()  # intern#95: Band-Regel geaendert (einmalig)
+        self._flatten_shared_history()  # intern#311: Ketten aelterer Versionen
         print(f"[SongDB] Datenbank geoeffnet: {db_path}")
 
     def close(self):
@@ -1292,7 +1294,9 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
         """BL-178 P2: Verknuepft die Historie von location_id mit einer Ziel-Senke
         (target_id) oder loest die Verknuepfung (target_id=None).
 
-        - Ziel wird transitiv auf dessen Senke aufgeloest (keine Ketten).
+        - Ziel wird auf dessen Senke aufgeloest (keine Ketten).
+        - Lokationen, die bisher mit location_id teilen, ziehen mit zur neuen
+          Senke um (intern#311).
         - Selbst-/Zyklus-Verweis wird verhindert.
         - migrate=True: bereits vorhandene play_history-Eintraege von location_id
           werden auf die Senke umgeschrieben und der Statistik-Cache neu gebaut.
@@ -1321,14 +1325,42 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
                     "UPDATE play_history SET location_id=? WHERE location_id=?",
                     (sink, location_id))
         self._conn.execute(
-            "UPDATE locations SET shared_history_with=? WHERE id=?",
-            (sink, location_id))
+            "UPDATE locations SET shared_history_with=? "
+            "WHERE id=? OR shared_history_with=?",
+            (sink, location_id, location_id))
         self._conn.commit()
         if migrate and moved:
             self.rebuild_stats_cache()
         print(f"[SongDB] Shared History: #{location_id} -> Senke #{sink} "
               f"({moved} Eintraege umgezogen)")
         return moved
+
+    def _flatten_shared_history(self):
+        """intern#311: Loest Verweisketten auf, die Versionen bis 2.2.2
+        hinterlassen haben, und holt die Plays der Zwischenstationen zur Senke.
+        Laeuft bei jedem Start; ohne Kette bleibt es bei einer Abfrage."""
+        changes = chained_links(dict(self._conn.execute(
+            "SELECT id, shared_history_with FROM locations "
+            "WHERE shared_history_with IN (SELECT id FROM locations)")))
+        if not changes:
+            return
+        moved = 0
+        # Erst alle Verweise setzen, dann die Plays: Unter einer Lokation, die
+        # selbst weiterverweist, darf keine Historie stehen bleiben.
+        self._conn.executemany(
+            "UPDATE locations SET shared_history_with=? WHERE id=?",
+            [(target, loc_id) for loc_id, target in changes.items()])
+        for loc_id, sink in self._conn.execute(
+                "SELECT id, shared_history_with FROM locations "
+                "WHERE shared_history_with IN (SELECT id FROM locations)").fetchall():
+            moved += self._conn.execute(
+                "UPDATE play_history SET location_id=? WHERE location_id=?",
+                (sink, loc_id)).rowcount
+        self._conn.commit()
+        if moved:
+            self.rebuild_stats_cache()
+        print(f"[SongDB] Geteilte Historie repariert: {len(changes)} Verweise, "
+              f"{moved} Eintraege umgezogen")
 
     def get_history_group(self, location_id):
         """BL-178 P2: Gibt (sink_id, [(id, name), ...]) fuer die History-Gruppe
@@ -1538,15 +1570,16 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
     def rebuild_stats_cache(self):
         """Baut song_location_stats aus play_history neu auf.
 
-        Sicherheitsnetz fuer den Fall, dass der Cache inkonsistent wird.
-        Im Normalbetrieb nicht noetig.
+        Noetig, wenn Plays zu einer anderen Lokation umgezogen sind. Historie
+        geloeschter Lokationen bleibt aussen vor, sonst scheitert der
+        Fremdschluessel (intern#311).
         """
         self._conn.execute("DELETE FROM song_location_stats;")
         self._conn.execute("""
             INSERT INTO song_location_stats (song_id, location_id, last_played, play_count)
             SELECT song_id, location_id, MAX(played_at), COUNT(*)
             FROM play_history
-            WHERE location_id IS NOT NULL
+            WHERE location_id IN (SELECT id FROM locations)
             GROUP BY song_id, location_id;
         """)
         self._conn.commit()
