@@ -1982,14 +1982,17 @@ class SequencesMixin:
         self._conn.commit()
 
     def _recompute_max_to_once(self):
-        """Startup-Heilung (einmalig, per Flag in app_meta): rechnet
-        max_teaching_order mit der neuen Band-Regel nach.
+        """Startup-Heilung (per Flag in app_meta): rechnet max_teaching_order
+        nach, einmalig fuer Bestands-DBs und nach jedem Referenz-Update.
 
         intern#95: Bis dahin bestimmte recompute_sequence_max_to() bei Figuren in
         mehreren Programmen ein beliebiges (faktisch das hoechste) Band; jetzt
         gilt das niedrigste. Gespeicherte Werte aus Bestands-DBs sind damit zu
         hoch — ohne diese Nachrechnung blieben betroffene Sequenzen bis zum
         naechsten Import/Remapping aus dem Limit-Filter.
+
+        intern#282: reseed_reference_data() loescht das Flag, weil sich mit der
+        Referenz die Teaching-Orders aendern koennen.
         """
         done = self._conn.execute(
             "SELECT value FROM app_meta WHERE key='max_to_min_band'"

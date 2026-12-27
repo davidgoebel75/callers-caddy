@@ -459,7 +459,7 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
         self._conn.commit()
         self._backfill_auto_mappings_once()  # heilt ungemappte Massenimporte (einmalig)
         self._remap_group_prefix_once()  # intern#89: Gruppe vorn im Call-Text (einmalig)
-        self._recompute_max_to_once()  # intern#95: Band-Regel geaendert (einmalig)
+        self._recompute_max_to_once()  # intern#95: einmalig, intern#282: nach jedem Reseed
         print(f"[SongDB] Datenbank geoeffnet: {db_path}")
 
     def close(self):
@@ -2009,6 +2009,11 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
             # BL-210: nach Merges und neuen Teaching-Orders die hoechste Figur je
             # Menge neu bestimmen, Dubletten Haupt/Zusatz aufloesen
             self._normalize_call_text_figures()
+            # intern#282: max_teaching_order der Sequenzen passt nicht mehr zu
+            # den neuen Teaching-Orders. Marke weg, im selben commit: dann
+            # rechnet _recompute_max_to_once() beim selben Start nach. Scheitert
+            # das, wiederholt der naechste Start nur die Rechnung, nicht den Reseed.
+            self._conn.execute("DELETE FROM app_meta WHERE key='max_to_min_band'")
             # 5) Builtin-dance_programs abgleichen (origin='user' bleibt erhalten).
             #    intern#206: per code aktualisieren statt loeschen + neu anlegen. Die
             #    id bleibt so stabil - location_programs, locations.dance_program_id
