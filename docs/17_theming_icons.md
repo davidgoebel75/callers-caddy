@@ -50,6 +50,32 @@ Farben mit fester Bedeutung bleiben literal in der SVG und werden vom Theme nich
 Der Cache wird bei jedem Laden neu erzeugt und nicht ausgeliefert. Praktische
 Pflegehinweise direkt bei den Dateien: `src/images/README.md`.
 
+## Eigene Titelleiste
+
+Mit `"dock_titlebar": "on"` unter `colors` in `skin.json` bekommen alle angedockten
+Widgets eine eigene Titelleiste (`caddy/docks/title_bar.py`). Herausgezogene Widgets
+behalten den Windows-Rahmen. Ohne den Schlüssel gilt Qts Leiste mit
+`QDockWidget::title`; die mitgelieferten Skins setzen ihn nicht.
+
+- **Farbe je Widget:** `<objectName>_title` (z. B. `dock_player_title`), sonst `title_bg`.
+- **Textfarbe:** `dock_title_text`, sonst `title_text`. Schrift: QSS-Regel `DockTitleBar`.
+- **Form:** Standard ist ein gerader Balken. Liegt `dock_title.svg` im Skin-Ordner, gibt
+  die Datei die Form vor.
+
+Aufbau der `dock_title.svg`:
+- Die Höhe der `viewBox` ist die Höhe der Leiste in Pixeln (Knöpfe brauchen 22).
+- Linke und rechte Hälfte bleiben unverzerrt an den Rändern, die Mitte wird gestreckt.
+  Dort muss die Form also waagerecht gleich bleiben.
+- `{{title_color}}` steht für die Farbe des Widgets, dazu alle Schlüssel aus `colors`.
+- Ein Rechteck mit `id="text"` und `fill="none"` markiert den Bereich für Titel und Knöpfe.
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 26">
+  <rect width="60" height="26" rx="6" fill="{{title_color}}"/>
+  <rect id="text" x="10" y="0" width="44" height="26" fill="none"/>
+</svg>
+```
+
 ## Build
 
 `images/` wird wie `skins/` ausgeliefert (siehe `installer/callers_caddy.spec`
