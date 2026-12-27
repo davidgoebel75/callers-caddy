@@ -10,7 +10,8 @@ den Theme-Werten** in `skins/<theme>/skin.json`.
 Damit:
 - keine redundanten SVG-Kopien je Theme mehr,
 - ein neues/geändertes Icon-Design wirkt sofort in allen Themes,
-- Anwender gestalten ein Theme rein über Farbwerte (keine Bilddateien nötig).
+- Anwender gestalten ein Theme rein über Farbwerte (keine Bilddateien nötig),
+  auf Wunsch mit eigener Schrift (siehe unten).
 
 ## Farb-Keys (skin.json)
 
@@ -57,11 +58,12 @@ im QSS per `font-family` mit dem Familiennamen ansprechen. Die mitgelieferten Sk
 nutzen das nicht. `ui_helpers.apply_skin_stylesheet()` meldet sie bei Qt an;
 Skin-Stylesheets immer darüber setzen. Bei `QTabBar` und `QHeaderView` die Schrift am
 Widget selbst setzen, nicht nur an `::tab`/`::section`: Qt misst mit der Widget-Schrift
-und kürzt sonst den Text. Kommt eine Schrift in einen mitgelieferten Skin, braucht sie
+und kürzt sonst den Text. Große Schriften bremsen den ersten Skin-Wechsel (gemessen:
+13 MB rund 15 bis 30 ms, übliche Größen 2 ms). Kommt eine Schrift in einen mitgelieferten Skin, braucht sie
 einen Eintrag in `installer/licenses/THIRD_PARTY.txt`.
 
-`section_radius` in `skin.json` (z. B. `"12px"`) rundet die Abschnittsknöpfe im Player,
-ohne den Schlüssel gelten `4px`.
+`section_radius` unter `colors` in `skin.json` (z. B. `"12px"`) rundet die
+Abschnittsknöpfe im Player und im Loop Finder, ohne den Schlüssel gelten `4px`.
 
 ## Build
 

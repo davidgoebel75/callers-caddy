@@ -17,7 +17,7 @@ Ablauf:
   1. skin.json laden → Farb-Dictionary
   2. skin.qss laden → Template-String
   3. Platzhalter {{key}} durch Farbwerte ersetzen
-  4. Fertiges QSS auf QApplication.setStyleSheet() anwenden
+  4. Schriften anmelden und QSS setzen: ui_helpers.apply_skin_stylesheet()
 
 Spaetere Erweiterungen (Backlog):
   - Skin-Auswahl-Dialog
