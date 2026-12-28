@@ -27,7 +27,7 @@ from path_manager import PathManager
 from skin_manager import SkinManager
 from zoom_wheel import install_ctrl_wheel_zoom
 from song_db import CHECK_START_GENRE_NAME
-from ui_helpers import _WrapButtonBar, mark_toggle, owned_dialog
+from ui_helpers import _WrapButtonBar, mark_toggle, owned_dialog, tinted_icon, toggle_icon
 
 from PySide6.QtCore import (
     Qt, QTimer, QEvent, QPoint, QRect,
@@ -617,7 +617,7 @@ class LyricsWidget(QWidget):
         _inv_icon_dir = (skin_mgr.icon_dir.replace("\\", "/")
                          if skin_mgr and skin_mgr.icon_dir else "")
         if _inv_icon_dir:
-            self._btn_invert.setIcon(QIcon(f"{_inv_icon_dir}/mirror-hs.svg"))
+            self._btn_invert.setIcon(toggle_icon(skin_mgr, "mirror-hs.svg"))
         else:
             self._btn_invert.setText("⇄")
         self._btn_invert.setToolTip(_t("tooltip_dynamic_invert_choose"))
@@ -681,7 +681,7 @@ class LyricsWidget(QWidget):
         self._btn_edit.setProperty("checkable", "true")
         self._btn_edit.setToolTip(_t("tooltip_lyrics_edit"))
         if skin_dir:
-            self._btn_edit.setIcon(QIcon(f"{skin_dir}/pencil.svg"))
+            self._btn_edit.setIcon(toggle_icon(skin_mgr, "pencil.svg"))
         else:
             self._btn_edit.setText("✎")  # Fallback ohne SVG
         self._btn_edit.toggled.connect(self._on_edit_toggled)
@@ -1642,7 +1642,13 @@ class LyricsWidget(QWidget):
             b.setFixedSize(width, 28)
             b.setToolTip(_t(tooltip_key))
             if skin_dir:
-                b.setIcon(QIcon(f"{skin_dir}/{icon_name}.svg"))
+                svg = f"{icon_name}.svg"
+                if checkable:
+                    b.setIcon(toggle_icon(self._skin_mgr, svg))
+                elif icon_name == "close":   # Datei ist in title_icon gefaerbt
+                    b.setIcon(tinted_icon(self._skin_mgr, svg, "icon_color"))
+                else:
+                    b.setIcon(QIcon(f"{skin_dir}/{svg}"))
             else:
                 b.setText(fallback_text)
             if checkable:
@@ -3894,7 +3900,7 @@ class LyricsWidget(QWidget):
         if self._skin_mgr and getattr(self._skin_mgr, "icon_dir", None):
             skin_dir = self._skin_mgr.icon_dir.replace("\\", "/")
         if skin_dir:
-            self._btn_edit.setIcon(QIcon(f"{skin_dir}/save.svg"))
+            self._btn_edit.setIcon(toggle_icon(self._skin_mgr, "save.svg"))
         else:
             self._btn_edit.setText("OK")
         self._btn_edit.setToolTip(_t("tooltip_lyrics_save"))
@@ -3920,7 +3926,7 @@ class LyricsWidget(QWidget):
         if self._skin_mgr and getattr(self._skin_mgr, "icon_dir", None):
             skin_dir = self._skin_mgr.icon_dir.replace("\\", "/")
         if skin_dir:
-            self._btn_edit.setIcon(QIcon(f"{skin_dir}/pencil.svg"))
+            self._btn_edit.setIcon(toggle_icon(self._skin_mgr, "pencil.svg"))
             self._btn_edit.setText("")
         else:
             self._btn_edit.setText("✎")

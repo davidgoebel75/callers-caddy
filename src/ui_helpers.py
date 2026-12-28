@@ -56,6 +56,9 @@ def tinted_icon(skin_mgr, svg_name: str, color_key: str, px: int = 36) -> QIcon:
         return QIcon()
     base = QIcon(path).pixmap(px, px)
     tinted = QPixmap(base.size())
+    # Bei skalierter Anzeige hat base mehr Pixel als px; ohne den Faktor
+    # landet das Icon verkleinert in der linken oberen Ecke
+    tinted.setDevicePixelRatio(base.devicePixelRatio())
     tinted.fill(Qt.transparent)
     p = QPainter(tinted)
     p.drawPixmap(0, 0, base)
@@ -63,6 +66,19 @@ def tinted_icon(skin_mgr, svg_name: str, color_key: str, px: int = 36) -> QIcon:
     p.fillRect(tinted.rect(), QColor(skin_mgr.color(color_key, "#888888")))
     p.end()
     return QIcon(tinted)
+
+
+def toggle_icon(skin_mgr, svg_name: str, px: int = 36) -> QIcon:
+    """Icon fuer Umschalt-Knoepfe (mark_toggle): AN in icon_color, AUS in text.
+
+    Ausgeschaltet liegt der Knopf auf einer gedimmten Flaeche statt auf
+    button_bg; icon_color waere dort je nach Theme kaum sichtbar (Win11/Light:
+    weiss auf hellgrau, Winter: dunkel auf dunkel, intern#313)."""
+    icon = tinted_icon(skin_mgr, svg_name, "text", px)
+    if not icon.isNull():
+        on = tinted_icon(skin_mgr, svg_name, "icon_color", px)
+        icon.addPixmap(on.pixmap(px, px), QIcon.Mode.Normal, QIcon.State.On)
+    return icon
 
 
 # --- Reine Hilfsfunktionen + Loop-Dialog -------------------------------------

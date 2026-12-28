@@ -24,7 +24,15 @@ Zwei Keys, weil Icons auf zwei Flächen sitzen: fast alles auf `button_bg`
 (→ `icon_color`), nur die Titelleisten-Icons auf `title_bg` (→ `title_icon`).
 Wichtig: Auch die Spinbox-/Combobox-Pfeile sitzen auf der farbigen Button-Fläche
 (`QSpinBox::up-button`/`QComboBox::drop-down` = `button_bg`), daher `icon_color` —
-nicht die Eingabefeld-Farbe.
+nicht die Eingabefeld-Farbe. Dasselbe gilt für die Scroll-Pfeile der Reiterleiste
+(`QTabBar QToolButton`). Ein Skin, der diese Flächen anders färbt, macht die Pfeile
+leicht unsichtbar (Winter-is-coming, intern#313).
+
+**Umschalt-Knöpfe** (`mark_toggle`) liegen ausgeschaltet auf einer gedimmten Fläche
+statt auf `button_bg`. Ihr Icon über `ui_helpers.toggle_icon(skin_mgr, "<name>.svg")`
+setzen: eingeschaltet `icon_color`, ausgeschaltet `text`. Die Regel
+`QPushButton:!checked[checkable="true"]` samt `:hover` braucht deshalb eine Fläche,
+auf der `text` lesbar ist. Der Kontrast-Test verlangt für alle diese Icons 3:1.
 
 **Flache Knöpfe** (`setAutoRaise(True)`, transparenter Hintergrund) haben keine
 Button-Fläche; ihr Icon sitzt auf `widget_bg`/`window_bg`. Das Cache-Icon in

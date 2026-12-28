@@ -112,8 +112,8 @@ QPushButton:!checked[checkable="true"] {
 }
 
 QPushButton:!checked[checkable="true"]:hover {
-    background-color: {{button_bg}};
-    color: {{button_text}};
+    background-color: {{input_border}};
+    color: {{text}};
 }
 
 /* --- Eingabefelder --- */
