@@ -27,7 +27,11 @@
 - Song-Referenz (song_id → songs.id)
 - Kontext-Referenz (club_id → clubs.id, NULL = kein Club)
 - Zeitpunkt (played_at, ISO 8601)
-- Nur Appends, wird nie geaendert oder geloescht
+- Im Betrieb nur Appends. Ausnahmen: Teilen Lokationen ihre Historie, ziehen Plays
+  zur fuehrenden Lokation um; werden Song-Dubletten zusammengefuehrt, zum bleibenden
+  Song. Geloescht wird nur auf Wunsch, mit dem Song oder der Lokation.
+- Behaltene Historie geloeschter Songs und Lokationen bleibt als verwaister Eintrag
+  stehen. Auswertungen und der Cache-Neuaufbau muessen sie auslassen.
 - Index auf (club_id, song_id, played_at DESC) fuer schnelle Abfragen
 
 ## Song-Club-Cache (song_club_stats)

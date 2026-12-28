@@ -125,6 +125,98 @@ def test_start_repairs_an_existing_ring(db, keep):
         assert set(db.get_last_played_map(loc)) == {at_b, at_c}
 
 
+def _delete_song_keep_history(db, song_id):
+    SongDatabase.bulk_delete_on_connection(db._conn, [song_id], delete_history=False)
+
+
+def _old_start(db):
+    """Als waere die DB noch nie mit der Heilung geoeffnet worden."""
+    db._conn.execute("DELETE FROM app_meta WHERE key='stats_cache_rebuilt'")
+    db._conn.commit()
+
+
+def test_sharing_works_after_a_song_was_deleted(db):
+    a, b = _locations(db, "AB")
+    gone, song = _songs(db, 2)
+    db.log_play(gone, a)
+    db.log_play(song, a)
+    _delete_song_keep_history(db, gone)
+
+    assert db.set_shared_history(a, b) == 2
+    assert set(db.get_last_played_map(a)) == {song}
+
+
+def test_start_repairs_a_chain_with_history_of_a_deleted_song(db, keep):
+    """Behaltene Historie eines geloeschten Songs brach den Start ab."""
+    a, b, c = _locations(db, "ABC")
+    song, gone = _songs(db, 2)
+    _old_link(db, a, b)
+    _old_link(db, b, c)
+    _old_play(db, song, b)
+    _old_play(db, gone, c)
+    _delete_song_keep_history(db, gone)
+
+    db = _reopen(db, keep)
+    assert _links(db) == {a: c, b: c, c: None}
+    for loc in (a, b, c):
+        assert set(db.get_last_played_map(loc)) == {song}
+    assert db.count_history_entries(c) == 2     # Protokoll bleibt vollstaendig
+
+
+def test_failed_repair_changes_nothing_and_is_retried(db, keep, monkeypatch):
+    a, b, c = _locations(db, "ABC")
+    song, = _songs(db, 1)
+    db.log_play(song, b)
+    _old_link(db, a, b)
+    _old_link(db, b, c)
+    real = SongDatabase._fill_stats_cache
+
+    def broken(self):
+        real(self)
+        raise RuntimeError("Test")
+    with monkeypatch.context() as m:
+        m.setattr(SongDatabase, "_fill_stats_cache", broken)
+        db = _reopen(db, keep)
+        assert not db._conn.in_transaction
+        assert _links(db) == {a: b, b: c, c: None}
+        assert db.count_history_entries(b) == 1
+        assert db._conn.execute(
+            "SELECT COUNT(*) FROM song_location_stats").fetchone() == (1,)
+
+    db = _reopen(db, keep)
+    assert _links(db) == {a: c, b: c, c: None}
+    assert set(db.get_last_played_map(a)) == {song}
+
+
+def test_repair_leaves_groups_without_a_chain_alone(db, keep):
+    a, b, c, member, leader = _locations(db, "ABCDE")
+    song, = _songs(db, 1)
+    _old_link(db, a, b)
+    _old_link(db, b, c)
+    _old_link(db, member, leader)
+    _old_play(db, song, member)
+
+    db = _reopen(db, keep)
+    assert _links(db)[a] == c
+    assert db.count_history_entries(member) == 1
+
+
+def test_start_refills_an_emptied_cache_once(db, keep, monkeypatch):
+    """Bis 2.2.2 konnte ein gescheitertes Teilen den Cache leer hinterlassen."""
+    a, = _locations(db, "A")
+    song, = _songs(db, 1)
+    db.log_play(song, a)
+    db._conn.execute("DELETE FROM song_location_stats")
+    _old_start(db)
+
+    db = _reopen(db, keep)
+    assert set(db.get_last_played_map(a)) == {song}
+
+    monkeypatch.setattr(SongDatabase, "_fill_stats_cache",
+                        lambda self: pytest.fail("zweiter Neuaufbau"))
+    _reopen(db, keep)
+
+
 @pytest.mark.parametrize("links, expected", [
     ({}, {}),
     ({1: 2, 3: 2}, {}),                         # alles schon direkt

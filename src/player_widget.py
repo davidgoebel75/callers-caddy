@@ -897,7 +897,7 @@ class PlayerWidget(QWidget):
         segments, self._group_locations = [], {}
         loc = self._session.location if self._session is not None else None
         if self._db is not None and loc is not None:
-            _sink, rows = self._db.get_history_group(loc.id)
+            _leader, rows = self._db.get_history_group(loc.id)
             if len(rows) > 1:
                 member_ids = {r[0] for r in rows}
                 members = [m for m in self._db.get_all_locations() if m.id in member_ids]
