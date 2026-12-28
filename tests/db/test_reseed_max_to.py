@@ -97,3 +97,16 @@ def test_fehler_beim_nachrechnen_wird_beim_naechsten_start_geheilt(
 
     assert _max_to(db) == [NEUE_TO, RIGHT_TO]
     assert backups == []
+
+
+def test_abbruch_mitten_im_nachrechnen_laesst_keine_transaktion_offen(
+        pfad, keep, referenz_update, monkeypatch):
+    """Sonst ist die DB fuer jede zweite Verbindung gesperrt."""
+    def halb(self, *a, **k):
+        self._conn.execute("UPDATE sequences SET max_teaching_order = 1")
+        raise RuntimeError("Test")
+    monkeypatch.setattr(SongDatabase, "recompute_sequence_max_to", halb)
+    db = keep(SongDatabase(pfad))
+
+    assert not db._conn.in_transaction
+    assert 1 not in _max_to(db)

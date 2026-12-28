@@ -1981,7 +1981,7 @@ class SequencesMixin:
             "VALUES ('group_prefix_remapped', '1')")
         self._conn.commit()
 
-    def _recompute_max_to_once(self):
+    def _recompute_max_to_if_needed(self):
         """Startup-Heilung (per Flag in app_meta): rechnet max_teaching_order
         nach, einmalig fuer Bestands-DBs und nach jedem Referenz-Update.
 
@@ -2005,6 +2005,9 @@ class SequencesMixin:
             # Darf den Start nie verhindern — Flag NICHT setzen, damit es beim
             # naechsten Start erneut versucht wird.
             print(f"[SongDB] max_teaching_order-Nachrechnung uebersprungen: {e}")
+            # Halbe Rechnung verwerfen: Die offene Transaktion wuerde sonst
+            # andere Verbindungen aussperren ("database is locked").
+            self._conn.rollback()
             return
         self._conn.execute(
             "INSERT OR REPLACE INTO app_meta (key, value) "
