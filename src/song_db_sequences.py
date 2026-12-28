@@ -1981,15 +1981,18 @@ class SequencesMixin:
             "VALUES ('group_prefix_remapped', '1')")
         self._conn.commit()
 
-    def _recompute_max_to_once(self):
-        """Startup-Heilung (einmalig, per Flag in app_meta): rechnet
-        max_teaching_order mit der neuen Band-Regel nach.
+    def _recompute_max_to_if_needed(self):
+        """Startup-Heilung (per Flag in app_meta): rechnet max_teaching_order
+        nach, einmalig fuer Bestands-DBs und nach jedem Referenz-Update.
 
         intern#95: Bis dahin bestimmte recompute_sequence_max_to() bei Figuren in
         mehreren Programmen ein beliebiges (faktisch das hoechste) Band; jetzt
         gilt das niedrigste. Gespeicherte Werte aus Bestands-DBs sind damit zu
         hoch — ohne diese Nachrechnung blieben betroffene Sequenzen bis zum
         naechsten Import/Remapping aus dem Limit-Filter.
+
+        intern#282: reseed_reference_data() loescht das Flag, weil sich mit der
+        Referenz die Teaching-Orders aendern koennen.
         """
         done = self._conn.execute(
             "SELECT value FROM app_meta WHERE key='max_to_min_band'"
@@ -2002,6 +2005,9 @@ class SequencesMixin:
             # Darf den Start nie verhindern — Flag NICHT setzen, damit es beim
             # naechsten Start erneut versucht wird.
             print(f"[SongDB] max_teaching_order-Nachrechnung uebersprungen: {e}")
+            # Halbe Rechnung verwerfen: Die offene Transaktion wuerde sonst
+            # andere Verbindungen aussperren ("database is locked").
+            self._conn.rollback()
             return
         self._conn.execute(
             "INSERT OR REPLACE INTO app_meta (key, value) "
