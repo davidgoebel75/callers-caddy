@@ -15,7 +15,7 @@ from PySide6.QtCore import QCoreApplication
 
 import main
 from caddy.playback.side_playback import (
-    BREAK_MUSIC, LOOP_FINDER_AUDITION, LYRIC_SYNC, PLAYER_AUDITION, Enter, Leave,
+    BREAK_MUSIC, LOOP_FINDER_AUDITION, LYRIC_SYNC, PLAYER_AUDITION, Enter,
     SidePlaybackState, reduce,
 )
 
@@ -132,9 +132,8 @@ def test_manuelles_play_ohne_wartemusik_beendet_die_pause(fenster):
 
 @pytest.mark.parametrize("aktionen", [
     (Enter(PLAYER_AUDITION),),
-    (Enter(PLAYER_AUDITION), Leave(PLAYER_AUDITION)),
     (Enter(LYRIC_SYNC),),
-], ids=["Vorhoeren", "Vorhoeren-Lauf", "Sync-Modus"])
+], ids=["Vorhoeren", "Sync-Modus"])
 def test_vorhoeren_beendet_die_pause_nicht(fenster, aktionen):
     """Audition bzw. Testlauf (Loop-Finder, Sync-Modus, ZIP-Vorhoeren) ohne
     Wartemusik ist kein manuelles Play."""

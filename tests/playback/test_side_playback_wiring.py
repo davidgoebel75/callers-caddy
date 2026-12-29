@@ -64,16 +64,22 @@ class _Fenster:
     _trigger_song_stopped = W._trigger_song_stopped
     _on_beat_snap_changed = W._on_beat_snap_changed
     _reset_song_end_detection = W._reset_song_end_detection
-    _end_side_run_without_tick = W._end_side_run_without_tick
+    _end_side_run_if_already_silent = W._end_side_run_if_already_silent
     _on_loop_finder_visibility = W._on_loop_finder_visibility
     _on_manual_stop = W._on_manual_stop
+    _on_loop_finder_apply = W._on_loop_finder_apply
     _pre_play_bookkeeping = W._pre_play_bookkeeping
 
     def __init__(self):
         self._side_playback = SidePlaybackState()
         self.rule_engine = _Rules()
         self._was_playing = True          # der letzte Tick sah Wiedergabe
-        self.loop_finder = SimpleNamespace(_stop_audition_timer=lambda: None)
+        self.loop_finder = SimpleNamespace(
+            _stop_audition_timer=lambda: None,
+            update_existing_marks=lambda *_a: None)
+        self.song_data = SimpleNamespace(refresh_loop_values=lambda *_a: None)
+        self.db = SimpleNamespace(save_playback_settings=lambda *_a, **_kw: None)
+        self.dock_loop = SimpleNamespace(raise_=lambda: None)
         self.gestoppt = []
         self._settings = SimpleNamespace(
             value=lambda key, default=None, type=None: default)
@@ -82,6 +88,7 @@ class _Fenster:
                               is_playing=lambda: False,
                               stop=lambda: self.gestoppt.append(True))
         self.player = SimpleNamespace(slider_live_volume=_Regler(100),
+                                      refresh_loop_markers=lambda: None,
                                       engine=self.engine)
         self.session = SimpleNamespace(song=SimpleNamespace(id=7),
                                        location_id=1)
@@ -164,16 +171,65 @@ def test_loop_finder_stopp_aus_der_pause_gibt_die_rules_frei(fenster):
     assert fenster._side_playback == SidePlaybackState()
 
 
-def test_songwechsel_beendet_loop_finder_vorhoeren(fenster):
-    """Der neue Song zaehlt sofort. Das Schliessen des Loop Finders stoppt ihn
-    nicht und verstellt seinen Loop nicht."""
+def test_schliessen_beendet_auch_ein_pausiertes_vorhoeren(fenster):
+    """Vorhoeren pausiert, Loop Finder zu: gestoppt, Rules frei, alter Loop."""
+    fenster.engine.loop_in_seconds = 3.0
     fenster._on_loop_finder_audition(10.0, 20.0)
-    fenster._reset_song_end_detection()
-    assert fenster._side_playback.logs_history
+    fenster._was_playing = False
     gesetzt = []
     fenster.engine.set_loop_in = gesetzt.append
     fenster._on_loop_finder_visibility(False)
-    assert fenster.gestoppt == [] and gesetzt == []
+    assert fenster.gestoppt == [True] and gesetzt == [3.0]
+    assert fenster.rule_engine.gesperrt == []
+
+
+def test_songwechsel_beendet_loop_finder_vorhoeren(fenster):
+    """Der neue Song zaehlt sofort, Schliessen stoppt ihn nicht."""
+    fenster._on_loop_finder_audition(10.0, 20.0)
+    fenster._reset_song_end_detection()
+    assert fenster._side_playback.logs_history
+    fenster._on_loop_finder_visibility(False)
+    assert fenster.gestoppt == []
+
+
+def test_geladene_datei_verwirft_gemerkten_loop(fenster):
+    """Erst nach dem Laden: Schlaegt es fehl, braucht der alte Song den Loop."""
+    class _Halt(Exception):
+        pass
+
+    def halt(_song_id):
+        raise _Halt
+
+    fenster._on_loop_finder_audition(10.0, 20.0)
+    fenster._file_change_song_id, fenster._pending_load = 7, None
+    fenster.db.get_by_id = halt
+    with pytest.raises(_Halt):
+        W._on_file_loaded(fenster, "neu.mp3")
+    gesetzt = []
+    fenster.engine.set_loop_in = gesetzt.append
+    fenster._on_loop_finder_stop()
+    assert gesetzt == []
+
+
+def test_uebernommener_loop_bleibt_nach_dem_schliessen(fenster):
+    fenster.engine.loop_in_seconds = 3.0
+    fenster._on_loop_finder_audition(10.0, 20.0)
+    fenster._on_loop_finder_apply(10.0, 20.0)
+    gesetzt = []
+    fenster.engine.set_loop_in = gesetzt.append
+    fenster._on_loop_finder_visibility(False)
+    assert fenster.gestoppt == [True] and gesetzt == []
+
+
+def test_zweimal_vorhoeren_stellt_den_urspruenglichen_loop_her(fenster):
+    gesetzt = []
+    fenster.engine.loop_in_seconds = 3.0
+    fenster._on_loop_finder_audition(10.0, 20.0)
+    fenster.engine.loop_in_seconds = 10.0         # vom ersten Vorhoeren
+    fenster._on_loop_finder_audition(30.0, 40.0)
+    fenster.engine.set_loop_in = gesetzt.append
+    fenster._on_loop_finder_stop()
+    assert gesetzt == [3.0]
 
 
 def test_stop_im_player_stellt_den_loop_spaeter_wieder_her(fenster):
@@ -213,6 +269,21 @@ def test_beat_snap(fenster):
     assert fenster._side_playback.ignores_song_end
     fenster._on_beat_snap_changed(False)
     assert not fenster._side_playback.ignores_song_end
+
+
+@pytest.mark.parametrize("spielt, pausiert, erwartet", [
+    (False, False, False),      # Dialog hat die Engine gestoppt
+    (True, False, True),        # Song laeuft weiter
+    (False, True, True),
+], ids=["gestoppt", "laeuft", "pausiert"])
+def test_beat_snap_schliessen_ist_kein_song_ende(fenster, spielt, pausiert, erwartet):
+    """Bliebe _was_playing an, feuerte der naechste Tick song_stopped."""
+    fenster.engine.is_playing = lambda: spielt
+    fenster.engine.is_paused = lambda: pausiert
+    fenster._on_beat_snap_changed(True)
+    assert fenster._was_playing
+    fenster._on_beat_snap_changed(False)
+    assert fenster._was_playing is erwartet
 
 
 def test_heute_nicht_mehr_fragen_am_song_ende(fenster, monkeypatch):

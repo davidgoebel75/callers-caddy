@@ -53,7 +53,7 @@ class SidePlaybackState:
     def side_playback_besides_break(self) -> bool:
         """Laeuft eine Nebenwiedergabe ausser der Wartemusik? Dann ist ein
         Play kein Signal, dass die Pause vorbei ist."""
-        return self.run_is_audition or bool(self.reasons - {BREAK_MUSIC})
+        return bool(self.reasons - {BREAK_MUSIC})
 
 
 @dataclass(frozen=True)
@@ -77,7 +77,8 @@ class SongStopped:
 @dataclass(frozen=True)
 class RunEnded:
     """Der Lauf endet, ohne dass ein Song-Ende kommt: anderer Song geladen
-    (intern#320), frischer Play-Start, Stopp aus der Pause."""
+    (intern#320), frischer Play-Start, Stopp aus der Pause, Ende der
+    Wartemusik, Ende unter Beat Snap."""
 
 
 @dataclass(frozen=True)

@@ -195,7 +195,7 @@ def test_feedback_fuer_heute_aus():
 
 def test_still_nur_aufraeumen():
     """Song geloescht (intern#212): kein Feedback, kein song_stopped, aber
-    Latch verbraucht und Loop-Finder-Sperre frei."""
+    Lauf beendet und Loop-Finder-Sperre frei."""
     state, _ = lauf(Enter(LOOP_FINDER_AUDITION), Leave(LOOP_FINDER_AUDITION))
     state, ereignisse = lauf(SongStopped(silent=True), state=state)
     assert ereignisse == [ResumeRules(LOOP_FINDER_AUDITION)]
@@ -208,10 +208,7 @@ def test_still_nur_aufraeumen():
     ((Enter(BREAK_MUSIC),), False),
     ((Enter(LYRIC_SYNC),), True),
     ((Enter(BREAK_MUSIC), Enter(ZIP_AUDITION)), True),
-    # Vorhoeren beendet, Lauf aber noch markiert
-    ((Enter(PLAYER_AUDITION), Leave(PLAYER_AUDITION)), True),
-], ids=["nichts", "nur Wartemusik", "Sync-Modus", "Wartemusik und ZIP",
-        "Vorhoeren-Lauf"])
+], ids=["nichts", "nur Wartemusik", "Sync-Modus", "Wartemusik und ZIP"])
 def test_nebenwiedergabe_ausser_wartemusik(ablauf, erwartet):
     """Ein Play waehrend Vorhoeren oder Testlauf beendet keine Pause
     (_end_break_on_manual_play)."""
