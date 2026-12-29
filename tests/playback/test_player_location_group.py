@@ -154,3 +154,22 @@ def test_main_liest_gruppe_nach_dem_lokationsdialog_neu(setup, monkeypatch):
     main.P29MainWindow._on_location_button_clicked(fenster)
     assert player._group_row.isHidden()
     assert player._group_buttons == []
+
+
+def test_kette_ueber_den_dialog_zeigt_ueberall_alle_drei(setup, keep, monkeypatch):
+    """intern#311: Class teilt schon mit Mainstream; teilt Mainstream dann mit
+    einer dritten Lokation, fiel Class aus der Gruppe."""
+    import dialogs_location_program as dlp
+    player, session, db, locs = setup
+    session.set_location(locs["Club Class"])
+    dialog = keep(dlp._LocationSettingsDialog(db, locs["Club Mainstream"]))
+    monkeypatch.setattr(dlp.QInputDialog, "getItem",
+                        lambda *a, **k: ("Anderer Club", True))
+    dialog._on_choose_share()
+    assert dialog._group_vbox.count() == 3
+
+    for loc in locs.values():
+        session.set_location(loc)
+        player.refresh_location_group()
+        assert set(player._group_locations) == {x.id for x in locs.values()}
+        assert len(player._group_buttons) == 3
