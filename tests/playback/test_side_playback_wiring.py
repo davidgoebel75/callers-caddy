@@ -5,12 +5,15 @@ Ersatzobjekten. Fehlt eine Enter/Leave-Zeile oder ein Callback, schlaegt der
 passende Test fehl. Das Verhalten je Grund steht in test_side_playback.py.
 """
 import sys
-from types import ModuleType, SimpleNamespace
+from types import MethodType, ModuleType, SimpleNamespace
 
+import numpy as np
 import pytest
+import soundfile as sf
 
 import main
 import songdata_widget
+from audio_engine import AudioEngine
 from caddy.playback.side_playback import SidePlaybackState
 from player_widget import LoopWidget, PlayerWidget
 from songdata_widget import SongDataWidget
@@ -66,6 +69,7 @@ class _Fenster:
     _reset_song_end_detection = W._reset_song_end_detection
     _end_side_run_if_already_silent = W._end_side_run_if_already_silent
     _on_loop_finder_visibility = W._on_loop_finder_visibility
+    _end_audition_run = W._end_audition_run
     _on_manual_stop = W._on_manual_stop
     _on_loop_finder_apply = W._on_loop_finder_apply
     _pre_play_bookkeeping = W._pre_play_bookkeeping
@@ -266,35 +270,85 @@ def test_play_start_beendet_einen_liegengebliebenen_lauf(fenster):
     assert fenster._was_playing is False
 
 
-@pytest.mark.parametrize("vorhoeren, erwartet", [
-    (True, ["exit", "stop", ("play", False)]),
-    (False, ["exit", ("seek", 0)]),
-], ids=["Vorhoeren", "normaler Song"])
-def test_play_waehrend_der_wiedergabe(vorhoeren, erwartet):
-    """Play im Vorhoeren ist ein normaler Songstart (Historie, Rules); bei
-    einem normal laufenden Song springt es nur an den Anfang."""
-    ablauf = []
-    engine = SimpleNamespace(
-        paused=False, playing=True, is_playing=lambda: engine.playing,
-        seek=lambda pos: ablauf.append(("seek", pos)))
+@pytest.fixture
+def spieler(fenster, tmp_path, monkeypatch):
+    """Player und Hauptfenster an einer echten AudioEngine ohne Geraet. Der
+    Song hat einen aktiven Loop, wie jeder Patter-Song nach dem Laden."""
+    sr = 22050
+    path = tmp_path / "patter.wav"
+    sf.write(str(path), np.zeros((sr * 5, 2), np.float32), sr)
+    engine = AudioEngine()
+    monkeypatch.setattr(engine, "_ensure_stream", lambda: None)
+    monkeypatch.setattr(engine, "set_output_device", lambda _dev: None)
+    engine.load(str(path))
+    engine.set_loop_in(2.0)
+    engine.set_loop_out(4.0)
+    engine.set_loop_active(True)
 
-    def stop():
-        engine.playing = False
-        ablauf.append("stop")
+    def knopf():
+        return SimpleNamespace(setEnabled=lambda _an: None, setChecked=lambda _an: None)
 
-    engine.stop = stop
-    player = SimpleNamespace(
-        engine=engine, _audition_active=vorhoeren, has_file=lambda: True,
-        _update_timer_style=lambda: None,
-        on_play_orchestrate=lambda is_resume: ablauf.append(("play", is_resume)))
+    p = fenster.player
+    p.engine = fenster.engine = engine
+    p.has_file = lambda: True
+    p._audition_active = False
+    p.on_pause = None
+    p.on_audition = fenster._on_player_audition
+    p.on_exit_audition = fenster._on_player_exit_audition
+    p.on_end_audition_run = fenster._end_audition_run
+    p.label_status = SimpleNamespace(setText=lambda _t: None)
+    p._update_timer_style = lambda: None
+    for name in ("play", "pause", "stop", "fade", "audition"):
+        setattr(p, f"btn_{name}", knopf())
+    for name in ("_on_play", "_on_pause", "_on_audition", "_exit_audition"):
+        setattr(p, name, MethodType(getattr(PlayerWidget, name), p))
+    p.starts = []      # (Fortsetzen?, Position, Loop-In) je Play
+    p.on_play_orchestrate = lambda is_resume: p.starts.append(
+        (is_resume, round(engine.get_playback_position_seconds(), 2),
+         engine.loop_in_seconds))
+    fenster.loop_widget.chk_loop.isChecked = lambda: True
+    yield p
+    engine.playing = False
 
-    def exit_audition():
-        player._audition_active = False
-        ablauf.append("exit")
 
-    player._exit_audition = exit_audition
-    PlayerWidget._on_play(player)
-    assert ablauf == erwartet
+FRISCH = [(False, 0.0, 2.0)]
+
+
+@pytest.mark.parametrize("pausiert", [False, True], ids=["laeuft", "pausiert"])
+def test_play_nach_player_vorhoeren_ist_ein_songstart(spieler, pausiert):
+    """Von vorne und nicht vom Loop-In, auch aus der Pause."""
+    spieler._on_audition()
+    spieler.engine.seek(3.0)
+    if pausiert:
+        spieler._on_pause()
+    spieler._on_play()
+    assert spieler.starts == FRISCH
+
+
+@pytest.mark.parametrize("pausiert", [False, True], ids=["laeuft", "pausiert"])
+def test_play_nach_loop_finder_vorhoeren_ist_ein_songstart(fenster, spieler, pausiert):
+    """Der eigene Loop ist zurueck, der Timer des Loop Finders ist aus."""
+    timer_aus = []
+    fenster.loop_finder._stop_audition_timer = lambda: timer_aus.append(True)
+    fenster._on_loop_finder_audition(1.0, 3.0)
+    if pausiert:
+        spieler._on_pause()
+    spieler._on_play()
+    assert spieler.starts == FRISCH
+    assert timer_aus == [True]
+
+
+def test_play_bei_normalem_song(spieler):
+    """Laeuft er, springt Play an den Anfang; pausiert setzt es fort."""
+    spieler.engine.play()
+    spieler.engine.seek(3.0)
+    spieler._on_play()
+    assert spieler.starts == []
+    assert spieler.engine.get_playback_position_seconds() == 0
+    spieler.engine.seek(3.0)
+    spieler._on_pause()
+    spieler._on_play()
+    assert spieler.starts == [(True, 3.0, 2.0)]
 
 
 def test_beat_snap(fenster):

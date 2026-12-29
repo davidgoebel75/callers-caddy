@@ -836,6 +836,7 @@ class P29MainWindow(QMainWindow):
         self.player.on_manual_stop = self._on_manual_stop
         self.player.on_audition = self._on_player_audition
         self.player.on_exit_audition = self._on_player_exit_audition
+        self.player.on_end_audition_run = self._end_audition_run
         self.player.on_dance_program_changed = self._on_dance_program_changed  # BL-132
         # MS50: Player-Programm-Button oeffnet die session-globale Tanzprogramm-Wahl
         self.player.on_pick_programs = self._pick_session_programs
@@ -3031,6 +3032,17 @@ class P29MainWindow(QMainWindow):
         blieben beim Loop Finder die Rules gesperrt."""
         if not self._was_playing:
             self._dispatch_side_playback(side_playback.RunEnded())
+
+    def _end_audition_run(self) -> bool:
+        """Play im Player: True, wenn der Lauf ein Vorhoeren ist, auch ein
+        pausiertes. Der Player startet den Song dann neu. Das Vorhoeren im
+        Loop Finder endet hier samt Timer, damit der Loop des Songs gilt."""
+        if not self._side_playback.run_is_audition:
+            return False
+        if side_playback.LOOP_FINDER_AUDITION in self._side_playback.reasons:
+            self.loop_finder._stop_audition_timer()
+            self._on_loop_finder_stop()
+        return True
 
     @property
     def _break_music_active(self) -> bool:
