@@ -17,6 +17,8 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 - **Loop-Zeiten auf dunklen Themes besser lesbar.** „Loop-In“ und „Loop-Out“ standen in festem Dunkelgrün und Rot; die Farben richten sich jetzt nach der Helligkeit des Themes.
 - **Zu lange Spaltenüberschriften in der Sequenzliste enden mit „…“.** Bisher waren sie links und rechts abgeschnitten, zum Beispiel „Schwierigkeit“.
 - **Limit-Filter der Sequenzen stimmt nach einem Update der Figuren-Daten.** Änderte ein Update die Teaching-Order von Figuren, blieb die gespeicherte Einstufung der Sequenzen auf dem alten Stand. Sie wird jetzt beim ersten Start danach neu berechnet.
+- **Vorhören zählt nirgends mehr als gespielter Song.** Nach dem Vorhören im ZIP-Import und im Sync-Modus der Lyrics erscheint kein Feedback-Dialog mehr, und nach dem ZIP-Import springt Auto-Advance nicht mehr weiter. Wechselst du während des Vorhörens im Loop Finder den Song, kommt der neue Song wieder in die Historie.
+- **Loop Finder schließen stoppt nur noch das eigene Vorhören.** Bisher hielt das Schließen auch einen normal laufenden Song an. Wurde das Vorhören pausiert und dann beendet, blieben außerdem die Rules gesperrt.
 
 ## 2.2.2 — Rules, Songliste und ceder.net (2026-12-21)
 

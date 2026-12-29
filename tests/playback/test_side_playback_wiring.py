@@ -63,15 +63,24 @@ class _Fenster:
     _stop_zip_audition = W._stop_zip_audition
     _trigger_song_stopped = W._trigger_song_stopped
     _on_beat_snap_changed = W._on_beat_snap_changed
+    _reset_song_end_detection = W._reset_song_end_detection
+    _end_side_run_without_tick = W._end_side_run_without_tick
+    _on_loop_finder_visibility = W._on_loop_finder_visibility
+    _on_manual_stop = W._on_manual_stop
+    _pre_play_bookkeeping = W._pre_play_bookkeeping
 
     def __init__(self):
         self._side_playback = SidePlaybackState()
         self.rule_engine = _Rules()
+        self._was_playing = True          # der letzte Tick sah Wiedergabe
+        self.loop_finder = SimpleNamespace(_stop_audition_timer=lambda: None)
+        self.gestoppt = []
         self._settings = SimpleNamespace(
             value=lambda key, default=None, type=None: default)
         self.engine = _Engine(_output_device=None, loop_in_seconds=0.0,
                               loop_out_seconds=0.0, paused=False,
-                              is_playing=lambda: False)
+                              is_playing=lambda: False,
+                              stop=lambda: self.gestoppt.append(True))
         self.player = SimpleNamespace(slider_live_volume=_Regler(100),
                                       engine=self.engine)
         self.session = SimpleNamespace(song=SimpleNamespace(id=7),
@@ -129,6 +138,76 @@ def test_zip_vorhoeren(fenster):
     assert fenster.rule_engine.gesperrt == []
 
 
+def test_zip_stopp_ist_kein_song_ende(fenster):
+    """Der Tick nach dem Stopp wertet das Ende der ZIP-Datei: kein Feedback,
+    kein Auto-Advance."""
+    fenster._audition_zip_play("x.mp3")
+    fenster._stop_zip_audition()
+    fenster._trigger_song_stopped()
+    assert fenster.rule_engine.trigger == []
+    fenster._trigger_song_stopped()               # naechster echter Song
+    assert fenster.rule_engine.trigger == ["song_stopped"]
+
+
+def test_zip_stopp_aus_der_pause_laesst_nichts_zurueck(fenster):
+    fenster._audition_zip_play("x.mp3")
+    fenster._was_playing = False
+    fenster._stop_zip_audition()
+    assert fenster._side_playback == SidePlaybackState()
+
+
+def test_loop_finder_stopp_aus_der_pause_gibt_die_rules_frei(fenster):
+    fenster._on_loop_finder_audition(10.0, 20.0)
+    fenster._was_playing = False
+    fenster._on_loop_finder_stop()
+    assert fenster.rule_engine.gesperrt == []
+    assert fenster._side_playback == SidePlaybackState()
+
+
+def test_songwechsel_beendet_loop_finder_vorhoeren(fenster):
+    """Der neue Song zaehlt sofort. Das Schliessen des Loop Finders stoppt ihn
+    nicht und verstellt seinen Loop nicht."""
+    fenster._on_loop_finder_audition(10.0, 20.0)
+    fenster._reset_song_end_detection()
+    assert fenster._side_playback.logs_history
+    gesetzt = []
+    fenster.engine.set_loop_in = gesetzt.append
+    fenster._on_loop_finder_visibility(False)
+    assert fenster.gestoppt == [] and gesetzt == []
+
+
+def test_stop_im_player_stellt_den_loop_spaeter_wieder_her(fenster):
+    """Stop im Player beendet das Vorhoeren. Der Timer des Loop Finders stoppt
+    danach nichts mehr, setzt aber die alten Loop-Werte zurueck."""
+    gesetzt = []
+    fenster.engine.loop_in_seconds = 3.0
+    fenster._on_loop_finder_audition(10.0, 20.0)
+    fenster._on_manual_stop()
+    assert fenster._side_playback.logs_history
+    fenster.engine.set_loop_in = gesetzt.append
+    fenster._on_loop_finder_stop()
+    assert fenster.gestoppt == [] and gesetzt == [3.0]
+
+
+def test_play_start_beendet_einen_liegengebliebenen_lauf(fenster):
+    """Pausenende und Historie sehen den neuen Song schon ohne Altlast."""
+    class _Halt(Exception):
+        pass
+
+    gesehen = []
+
+    def pause_pruefen():
+        gesehen.append(fenster._side_playback)
+        raise _Halt
+
+    fenster._on_player_audition()
+    fenster._on_player_exit_audition()
+    fenster._end_break_on_manual_play = pause_pruefen
+    with pytest.raises(_Halt):
+        fenster._pre_play_bookkeeping()
+    assert gesehen == [SidePlaybackState()]
+
+
 def test_beat_snap(fenster):
     fenster._on_beat_snap_changed(True)
     assert fenster._side_playback.ignores_song_end
@@ -170,6 +249,10 @@ def test_song_ende_ohne_nebenwiedergabe_feuert(fenster):
 def test_hauptfenster_liest_den_reducer(quelltext):
     assert "self._side_playback.logs_history" in quelltext(W._pre_play_bookkeeping)
     assert "self._side_playback.ignores_song_end" in quelltext(W._update_all)
+    # Ein Lauf, der unter Beat Snap endet, bekommt kein Song-Ende mehr
+    assert quelltext.code(
+        "self._dispatch_side_playback(side_playback.RunEnded())"
+    ) in quelltext(W._update_all)
     assert ("self._side_playback.side_playback_besides_break"
             in quelltext(W._end_break_on_manual_play))
 
