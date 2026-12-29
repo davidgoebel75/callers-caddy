@@ -81,6 +81,10 @@ class _ReorderTableWidget(QTableWidget):
         for c in range(cols):
             self.setItem(dst, c, row_items[c])
         self.selectRow(dst)
+        # Die Zeile ist schon verschoben. Bei MoveAction loescht Qt nach dem
+        # Drop noch die markierte Zeile, also genau die verschobene
+        # (dieselbe Falle wie in class_designer).
+        event.setDropAction(Qt.IgnoreAction)
         event.accept()
         if self.on_reorder:
             self.on_reorder()
