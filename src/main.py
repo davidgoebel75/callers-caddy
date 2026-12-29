@@ -3403,7 +3403,15 @@ class P29MainWindow(QMainWindow):
         self._countdown_overlay.hide_overlay()
         # Beendet den Lauf und gibt dabei die Loop-Finder-Sperre frei. Nach einer
         # Nebenwiedergabe kommen weder FEEDBACK noch SONG_STOPPED.
+        loop_finder_run = side_playback.LOOP_FINDER_AUDITION in self._side_playback.reasons
         events = self._dispatch_side_playback(side_playback.SongStopped(silent=silent))
+        if loop_finder_run:
+            # Stop oder Fade im Player: Der Loop des Songs gilt sofort wieder,
+            # nicht erst mit dem Timer des Loop Finders. Ein Play dazwischen
+            # wuerde sonst am Loop-In des Vorhoerens beginnen (intern#306).
+            self.loop_finder._stop_audition_timer()
+            self._on_loop_finder_stop()
+            self.engine.stop()  # auf den Loop-In des Songs zurueckspulen
         if silent:
             print("[Rules] song_stopped uebersprungen (Song geloescht)")
             return
@@ -6059,6 +6067,11 @@ class P29MainWindow(QMainWindow):
         eng = self.player.engine
         if eng.is_playing():
             return
+        if eng.is_paused() and self._end_audition_run():
+            # Pausiertes Vorhoeren: Lauf hier beenden, sonst spult _on_play()
+            # an den Anfang statt am Marker zu starten (intern#306).
+            eng.stop()
+            self._reset_song_end_detection()
         if eng.is_loaded() and not eng.is_paused():
             # Start aus dem Stopp: play() verwirft die ersten Samples als
             # Warmup -> um genau diese Strecke frueher ansetzen, damit der

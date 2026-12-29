@@ -70,6 +70,8 @@ class _Fenster:
     _end_side_run_if_already_silent = W._end_side_run_if_already_silent
     _on_loop_finder_visibility = W._on_loop_finder_visibility
     _end_audition_run = W._end_audition_run
+    _jump_and_play = W._jump_and_play
+    _jump_to_time = W._jump_to_time
     _on_manual_stop = W._on_manual_stop
     _on_loop_finder_apply = W._on_loop_finder_apply
     _pre_play_bookkeeping = W._pre_play_bookkeeping
@@ -236,15 +238,19 @@ def test_zweimal_vorhoeren_stellt_den_urspruenglichen_loop_her(fenster):
     assert gesetzt == [3.0]
 
 
-def test_stop_im_player_stellt_den_loop_spaeter_wieder_her(fenster):
-    """Stop im Player beendet das Vorhoeren. Der Timer des Loop Finders stoppt
-    danach nichts mehr, setzt aber die alten Loop-Werte zurueck."""
-    gesetzt = []
+def test_stop_im_player_stellt_den_loop_sofort_wieder_her(fenster):
+    """Stop im Player beendet das Vorhoeren samt Timer des Loop Finders. Ein
+    spaeterer Stopp dort haelt den Song des Callers nicht mehr an."""
+    gesetzt, timer_aus = [], []
+    fenster.loop_finder._stop_audition_timer = lambda: timer_aus.append(True)
     fenster.engine.loop_in_seconds = 3.0
     fenster._on_loop_finder_audition(10.0, 20.0)
-    fenster._on_manual_stop()
-    assert fenster._side_playback.logs_history
     fenster.engine.set_loop_in = gesetzt.append
+    fenster._on_manual_stop()
+    assert fenster._side_playback == SidePlaybackState()
+    assert fenster.rule_engine.trigger == []
+    assert gesetzt == [3.0] and timer_aus == [True]
+    fenster.gestoppt.clear()
     fenster._on_loop_finder_stop()
     assert fenster.gestoppt == [] and gesetzt == [3.0]
 
@@ -323,6 +329,38 @@ def test_play_nach_player_vorhoeren_ist_ein_songstart(spieler, pausiert):
         spieler._on_pause()
     spieler._on_play()
     assert spieler.starts == FRISCH
+
+
+def test_play_nach_stop_im_loop_finder_vorhoeren_nimmt_den_loop_des_songs(
+        fenster, spieler):
+    fenster._on_loop_finder_audition(3.0, 3.5)
+    spieler.engine.stop()                 # wie Stop im Player oder Fade-Ende
+    fenster._trigger_song_stopped()
+    spieler._on_play()
+    assert spieler.starts == [(False, 2.0, 2.0)]
+
+
+@pytest.mark.parametrize("vorhoeren", ["player", "loop_finder"])
+def test_marker_doppelklick_nach_pausiertem_vorhoeren_startet_am_marker(
+        fenster, spieler, vorhoeren):
+    fenster._settings = SimpleNamespace(value=lambda _k, _d=None, type=None: 0)
+    spieler.engine.play_warmup_song_seconds = lambda: 0.0
+    if vorhoeren == "player":
+        spieler._on_audition()
+    else:
+        fenster._on_loop_finder_audition(1.0, 3.0)
+    spieler._on_pause()
+    fenster._jump_and_play(2.5)
+    assert spieler.starts == [(False, 2.5, 2.0)]
+    assert fenster._side_playback == SidePlaybackState()
+
+
+def test_marker_doppelklick_in_der_pause_bleibt_ein_fortsetzen(fenster, spieler):
+    fenster._settings = SimpleNamespace(value=lambda _k, _d=None, type=None: 0)
+    spieler.engine.play()
+    spieler._on_pause()
+    fenster._jump_and_play(2.5)
+    assert spieler.starts == [(True, 2.5, 2.0)]
 
 
 @pytest.mark.parametrize("pausiert", [False, True], ids=["laeuft", "pausiert"])
