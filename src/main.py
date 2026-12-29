@@ -8059,6 +8059,8 @@ class P29MainWindow(QMainWindow):
             self.loop_widget.apply_skin(self.skin_mgr)
             self.playlist_manager.update_skin(self.skin_mgr)
             self.song_list.update_skin(self.skin_mgr)
+            self.lyrics_widget.apply_skin(self.skin_mgr)
+            self.sequences_widget.apply_skin(self.skin_mgr)
             if self.loop_finder is not None:
                 self.loop_finder._section_bar.update_colors()
                 self.loop_finder._waveform.set_colors(self.skin_mgr)

@@ -63,3 +63,87 @@ def test_loop_zeiten_lesbar(qapp, keep, name):
 def test_loop_farben_bei_start_und_skin_wechsel():
     with open(os.path.join(SRC_DIR, "main.py"), encoding="utf-8") as f:
         assert f.read().count("self.loop_widget.apply_skin(self.skin_mgr)") == 2
+
+
+# --- Icons auf Knoepfen und Pfeil-Flaechen (intern#313) ----------------------
+# Mindestwert 3:1 nach WCAG 1.4.11 fuer Bedienelemente und Grafiken.
+_MIN_ICON = 3.0
+_ARROW_RULES = ["QPushButton", "QSpinBox::up-button", "QSpinBox::down-button",
+                "QComboBox::drop-down", "QTabBar QToolButton"]
+_OFF = 'QPushButton:!checked[checkable="true"]'
+
+
+def _rule_background(qss, selector):
+    """Flaechenfarbe der Regel, in deren Selektorliste `selector` steht."""
+    qss = re.sub(r"/\*.*?\*/", "", qss, flags=re.S)
+    for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", qss):
+        if selector in [s.strip() for s in selectors.split(",")]:
+            m = re.search(r"background(?:-color)?:\s*(#\w{6})", body)
+            if m:
+                return m.group(1)
+    pytest.fail(f"keine Flaechenfarbe fuer {selector}")
+
+
+@pytest.mark.parametrize("name", SkinManager(SRC_DIR).list_skins())
+@pytest.mark.parametrize("selector", _ARROW_RULES)
+def test_icon_auf_knopf_und_pfeilflaeche(name, selector):
+    mgr = SkinManager(SRC_DIR)
+    assert mgr.load(name)
+    fg, bg = mgr.color("icon_color"), _rule_background(mgr.get_stylesheet(), selector)
+    ratio = contrast(fg, bg)
+    assert ratio >= _MIN_ICON, f"{name}: icon_color {fg} auf {selector} {bg} = {ratio:.2f}:1"
+
+
+@pytest.mark.parametrize("name", SkinManager(SRC_DIR).list_skins())
+@pytest.mark.parametrize("selector", [_OFF, _OFF + ":hover"])
+def test_icon_auf_ausgeschaltetem_umschalter(name, selector):
+    mgr = SkinManager(SRC_DIR)
+    assert mgr.load(name)
+    fg, bg = mgr.color("text"), _rule_background(mgr.get_stylesheet(), selector)
+    ratio = contrast(fg, bg)
+    assert ratio >= _MIN_ICON, f"{name}: text {fg} auf {selector} {bg} = {ratio:.2f}:1"
+
+
+@pytest.mark.parametrize("name", SkinManager(SRC_DIR).list_skins())
+def test_toggle_icon_farbe_je_zustand(qapp, name):
+    from PySide6.QtGui import QIcon
+
+    from ui_helpers import toggle_icon
+    mgr = SkinManager(SRC_DIR)
+    assert mgr.load(name)
+    icon = toggle_icon(mgr, "pencil.svg")
+    for state, key in ((QIcon.State.Off, "text"), (QIcon.State.On, "icon_color")):
+        image = icon.pixmap(36, 36, QIcon.Mode.Normal, state).toImage()
+        solid = {image.pixelColor(x, y).name() for x in range(image.width())
+                 for y in range(image.height()) if image.pixelColor(x, y).alpha() == 255}
+        assert solid == {mgr.color(key).lower()}, (name, key, solid)
+
+
+def test_toggle_icon_ohne_skin_leer(qapp):
+    from ui_helpers import toggle_icon
+    assert toggle_icon(None, "pencil.svg").isNull()
+
+
+def test_getoentes_icon_fuellt_die_flaeche_bei_skalierung():
+    """Bei 150 % Anzeige lag das Icon verkleinert in der linken oberen Ecke.
+    Eigener Prozess: der Skalierungsfaktor gilt nur beim Start von Qt."""
+    import subprocess
+    import sys
+    code = (
+        "import sys; sys.path.insert(0, sys.argv[1])\n"
+        "from PySide6.QtGui import QIcon, QRegion, QBitmap\n"
+        "from PySide6.QtWidgets import QApplication\n"
+        "app = QApplication([])\n"
+        "from skin_manager import SkinManager\n"
+        "from ui_helpers import tinted_icon\n"
+        "m = SkinManager(sys.argv[1]); m.load('default')\n"
+        "def box(icon):\n"
+        "    pm = icon.pixmap(36, 36)\n"
+        "    r = QRegion(QBitmap.fromImage(pm.toImage().createAlphaMask())).boundingRect()\n"
+        "    return [round(v / pm.width(), 2) for v in r.getRect()]\n"
+        "a = box(QIcon(m.icon_dir + '/pencil.svg')); b = box(tinted_icon(m, 'pencil.svg', 'text'))\n"
+        "assert all(abs(x - y) <= 0.06 for x, y in zip(a, b)), (a, b)\n")
+    env = {**os.environ, "QT_SCALE_FACTOR": "1.5", "QT_QPA_PLATFORM": "offscreen"}
+    run = subprocess.run([sys.executable, "-c", code, SRC_DIR], env=env,
+                         capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stderr[-800:]

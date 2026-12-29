@@ -27,7 +27,7 @@ from path_manager import PathManager
 from skin_manager import SkinManager
 from zoom_wheel import install_ctrl_wheel_zoom
 from song_db import CHECK_START_GENRE_NAME
-from ui_helpers import _WrapButtonBar, mark_toggle, owned_dialog
+from ui_helpers import SkinIcons, _WrapButtonBar, button_icon, mark_toggle, owned_dialog, toggle_icon
 
 from PySide6.QtCore import (
     Qt, QTimer, QEvent, QPoint, QRect,
@@ -520,6 +520,7 @@ class LyricsWidget(QWidget):
         super().__init__()
         self.paths = paths
         self._skin_mgr = skin_mgr
+        self._icons = SkinIcons(skin_mgr)
         self._db = db
         # Aktuell geladener Song (zum Aktualisieren des lyrics_file-Eintrags
         # in der DB, falls beim Bearbeiten von RTF/TXT eine neue HTML-Datei
@@ -614,12 +615,7 @@ class LyricsWidget(QWidget):
         self._btn_invert = QPushButton()
         self._btn_invert.setFixedSize(28, 28)
         mark_toggle(self._btn_invert, active=True)
-        _inv_icon_dir = (skin_mgr.icon_dir.replace("\\", "/")
-                         if skin_mgr and skin_mgr.icon_dir else "")
-        if _inv_icon_dir:
-            self._btn_invert.setIcon(QIcon(f"{_inv_icon_dir}/mirror-hs.svg"))
-        else:
-            self._btn_invert.setText("⇄")
+        self._icons.set(self._btn_invert, "mirror-hs.svg", toggle_icon, "⇄")
         self._btn_invert.setToolTip(_t("tooltip_dynamic_invert_choose"))
         self._btn_invert.clicked.connect(self._on_invert_clicked)
         toolbar.add(self._btn_invert)
@@ -642,18 +638,10 @@ class LyricsWidget(QWidget):
         self._btn_sync_shift_later.setVisible(False)
         toolbar.add(self._btn_sync_shift_later)
 
-        # Skin-Pfad fuer SVG-Icons
-        skin_dir = ""
-        if skin_mgr and skin_mgr.icon_dir:
-            skin_dir = skin_mgr.icon_dir.replace("\\", "/")
-
         self._btn_zoom_out = QPushButton()
         self._btn_zoom_out.setFixedSize(28, 28)
         self._btn_zoom_out.setToolTip(_t("tooltip_zoom_out"))
-        if skin_dir:
-            self._btn_zoom_out.setIcon(QIcon(f"{skin_dir}/zoom-out.svg"))
-        else:
-            self._btn_zoom_out.setText("\u2212")
+        self._icons.set(self._btn_zoom_out, "zoom-out.svg", button_icon, "\u2212")
         self._btn_zoom_out.clicked.connect(self._on_zoom_out)
         toolbar.add(self._btn_zoom_out)
 
@@ -666,10 +654,7 @@ class LyricsWidget(QWidget):
         self._btn_zoom_in = QPushButton()
         self._btn_zoom_in.setFixedSize(28, 28)
         self._btn_zoom_in.setToolTip(_t("tooltip_zoom_in"))
-        if skin_dir:
-            self._btn_zoom_in.setIcon(QIcon(f"{skin_dir}/zoom-in.svg"))
-        else:
-            self._btn_zoom_in.setText("+")
+        self._icons.set(self._btn_zoom_in, "zoom-in.svg", button_icon, "+")
         self._btn_zoom_in.clicked.connect(self._on_zoom_in)
         toolbar.add(self._btn_zoom_in)
 
@@ -680,10 +665,7 @@ class LyricsWidget(QWidget):
         self._btn_edit.setCheckable(True)
         self._btn_edit.setProperty("checkable", "true")
         self._btn_edit.setToolTip(_t("tooltip_lyrics_edit"))
-        if skin_dir:
-            self._btn_edit.setIcon(QIcon(f"{skin_dir}/pencil.svg"))
-        else:
-            self._btn_edit.setText("✎")  # Fallback ohne SVG
+        self._icons.set(self._btn_edit, "pencil.svg", toggle_icon, "✎")
         self._btn_edit.toggled.connect(self._on_edit_toggled)
         toolbar.add(self._btn_edit)
 
@@ -1632,19 +1614,23 @@ class LyricsWidget(QWidget):
         hl.setContentsMargins(0, 0, 0, 0)
         hl.setSpacing(4)
 
-        skin_dir = ""
-        if self._skin_mgr and getattr(self._skin_mgr, "icon_dir", None):
-            skin_dir = self._skin_mgr.icon_dir.replace("\\", "/")
+        def _original(skin_mgr, svg):
+            """Mehrfarbige Icons behalten ihre Farben, nicht umfaerben."""
+            icon_dir = getattr(skin_mgr, "icon_dir", "")
+            return QIcon(f"{icon_dir}/{svg}") if icon_dir else QIcon()
 
         def _mk_icon_btn(icon_name, fallback_text, tooltip_key,
                         slot, checkable=False, width=28):
             b = QPushButton()
             b.setFixedSize(width, 28)
             b.setToolTip(_t(tooltip_key))
-            if skin_dir:
-                b.setIcon(QIcon(f"{skin_dir}/{icon_name}.svg"))
+            if checkable:
+                make = toggle_icon
+            elif icon_name in ("text-color", "highlight"):
+                make = _original
             else:
-                b.setText(fallback_text)
+                make = button_icon
+            self._icons.set(b, f"{icon_name}.svg", make, fallback_text)
             if checkable:
                 mark_toggle(b, active=False)
             b.clicked.connect(slot)
@@ -3890,13 +3876,7 @@ class LyricsWidget(QWidget):
         self._btn_edit.blockSignals(True)
         self._btn_edit.setChecked(True)
         self._btn_edit.blockSignals(False)
-        skin_dir = ""
-        if self._skin_mgr and getattr(self._skin_mgr, "icon_dir", None):
-            skin_dir = self._skin_mgr.icon_dir.replace("\\", "/")
-        if skin_dir:
-            self._btn_edit.setIcon(QIcon(f"{skin_dir}/save.svg"))
-        else:
-            self._btn_edit.setText("OK")
+        self._icons.set(self._btn_edit, "save.svg", toggle_icon, "OK")
         self._btn_edit.setToolTip(_t("tooltip_lyrics_save"))
 
         self._update_format_buttons()
@@ -3916,15 +3896,14 @@ class LyricsWidget(QWidget):
         self._btn_edit.blockSignals(True)
         self._btn_edit.setChecked(False)
         self._btn_edit.blockSignals(False)
-        skin_dir = ""
-        if self._skin_mgr and getattr(self._skin_mgr, "icon_dir", None):
-            skin_dir = self._skin_mgr.icon_dir.replace("\\", "/")
-        if skin_dir:
-            self._btn_edit.setIcon(QIcon(f"{skin_dir}/pencil.svg"))
-            self._btn_edit.setText("")
-        else:
-            self._btn_edit.setText("✎")
+        self._icons.set(self._btn_edit, "pencil.svg", toggle_icon, "✎")
         self._btn_edit.setToolTip(_t("tooltip_lyrics_edit"))
+
+    def apply_skin(self, skin_mgr):
+        """Skin-Wechsel in der laufenden App: Icons neu faerben (intern#313)."""
+        self._skin_mgr = skin_mgr
+        self._icons.apply_skin(skin_mgr)
+        self._apply_sync_button_style()
 
     def _set_edit_locked_buttons_enabled(self, enabled: bool):
         """Buttons, die im Bearbeiten-Modus gesperrt sind."""

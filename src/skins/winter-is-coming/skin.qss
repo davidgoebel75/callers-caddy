@@ -116,8 +116,8 @@ QPushButton:!checked[checkable="true"] {
 }
 
 QPushButton:!checked[checkable="true"]:hover {
-    background-color: {{button_bg}};
-    color: {{button_text}};
+    background-color: {{input_border}};
+    color: {{text}};
 }
 
 /* --- Eingabefelder (SpinBox, LineEdit, DoubleSpinBox) --- */
@@ -144,14 +144,14 @@ QLineEdit:read-only {
 }
 
 QSpinBox::up-button, QDoubleSpinBox::up-button, QTimeEdit::up-button {
-    background-color: {{title_bg}};
+    background-color: {{button_bg}};
     border: none;
     border-left: 1px solid {{border}};
     width: 18px;
 }
 
 QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover, QTimeEdit::up-button:hover {
-    background-color: {{button_bg}};
+    background-color: {{button_hover}};
 }
 
 QSpinBox::up-arrow, QDoubleSpinBox::up-arrow, QTimeEdit::up-arrow {
@@ -161,14 +161,14 @@ QSpinBox::up-arrow, QDoubleSpinBox::up-arrow, QTimeEdit::up-arrow {
 }
 
 QSpinBox::down-button, QDoubleSpinBox::down-button, QTimeEdit::down-button {
-    background-color: {{title_bg}};
+    background-color: {{button_bg}};
     border: none;
     border-left: 1px solid {{border}};
     width: 18px;
 }
 
 QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover, QTimeEdit::down-button:hover {
-    background-color: {{button_bg}};
+    background-color: {{button_hover}};
 }
 
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow, QTimeEdit::down-arrow {
@@ -242,7 +242,7 @@ QComboBox {
 /* #70: editierbarer Combobox-Fokus jetzt zentral oben (QComboBox:editable:focus) */
 
 QComboBox::drop-down {
-    background-color: {{title_bg}};
+    background-color: {{button_bg}};
     border: none;
     border-left: 1px solid {{border}};
     width: 20px;
@@ -463,14 +463,14 @@ QTabBar::tab:hover {
    Palette, auf dunklen Skins schwarz auf dunkel. Qt 6.12 nutzt dafuer ein Icon
    statt ::left-arrow/::right-arrow: TextOnly blendet es aus, image ersetzt es. */
 QTabBar QToolButton {
-    background-color: {{title_bg}};
+    background-color: {{button_bg}};
     border: 1px solid {{border}};
     padding: 3px;
     qproperty-toolButtonStyle: ToolButtonTextOnly;
 }
 
 QTabBar QToolButton:disabled {
-    background-color: {{title_bg}};
+    background-color: {{muted_bg}};
 }
 
 QTabBar QToolButton#ScrollLeftButton {

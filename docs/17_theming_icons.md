@@ -24,7 +24,26 @@ Zwei Keys, weil Icons auf zwei Flächen sitzen: fast alles auf `button_bg`
 (→ `icon_color`), nur die Titelleisten-Icons auf `title_bg` (→ `title_icon`).
 Wichtig: Auch die Spinbox-/Combobox-Pfeile sitzen auf der farbigen Button-Fläche
 (`QSpinBox::up-button`/`QComboBox::drop-down` = `button_bg`), daher `icon_color` —
-nicht die Eingabefeld-Farbe.
+nicht die Eingabefeld-Farbe. Dasselbe gilt für die Scroll-Pfeile der Reiterleiste
+(`QTabBar QToolButton`). Ein Skin, der diese Flächen anders färbt, macht die Pfeile
+leicht unsichtbar (Winter-is-coming, intern#313).
+
+**Umschalt-Knöpfe** (`mark_toggle`) liegen ausgeschaltet auf einer gedimmten Fläche
+statt auf `button_bg`. Ihr Icon über `ui_helpers.toggle_icon(skin_mgr, "<name>.svg")`
+setzen: eingeschaltet `icon_color`, ausgeschaltet `text`. Die Regel
+`QPushButton:!checked[checkable="true"]` samt `:hover` braucht deshalb eine Fläche,
+auf der `text` lesbar ist. Der Kontrast-Test verlangt 3:1 für `icon_color` auf Knöpfen
+und Pfeil-Flächen und für `text` auf ausgeschalteten Umschaltern. Nicht geprüft ist der
+grüne An-Zustand (`activeState`, z. B. Spiegeln): `icon_color` auf `success` liegt in
+Default, Fire und Light nur bei 2,1 bis 2,3:1.
+
+**Normale Knöpfe** bekommen ihr Icon über `ui_helpers.button_icon(skin_mgr,
+"<name>.svg")`: `icon_color`, deaktiviert `muted_text` wie die Schrift daneben.
+
+**Skin-Wechsel in der laufenden App:** Ein gesetztes `QIcon` behält seine Farbe. Fenster
+mit Icon-Knöpfen setzen sie deshalb über `ui_helpers.SkinIcons` und reichen den Wechsel
+in `apply_skin()` weiter, aufgerufen aus `main._apply_skin()` (Lyrics- und
+Sequenzen-Fenster, intern#313).
 
 **Flache Knöpfe** (`setAutoRaise(True)`, transparenter Hintergrund) haben keine
 Button-Fläche; ihr Icon sitzt auf `widget_bg`/`window_bg`. Das Cache-Icon in
@@ -46,7 +65,8 @@ Farben mit fester Bedeutung bleiben literal in der SVG und werden vom Theme nich
 (`{{icon_color}}`, `{{title_icon}}`, …) durch die Werte aus
 `skin.json` und schreibt die eingefärbten SVGs in einen Temp-Cache.
 - QSS referenziert sie über `url({{icon_path}}/<name>.svg)`.
-- Code über `QIcon(f"{skin_mgr.icon_dir}/<name>.svg")`.
+- Code über `button_icon()`, `toggle_icon()` oder `tinted_icon()` (siehe oben); nur
+  mehrfarbige Icons direkt über `QIcon(f"{skin_mgr.icon_dir}/<name>.svg")`.
 
 Der Cache wird bei jedem Laden neu erzeugt und nicht ausgeliefert. Praktische
 Pflegehinweise direkt bei den Dateien: `src/images/README.md`.
