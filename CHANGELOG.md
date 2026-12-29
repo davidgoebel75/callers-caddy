@@ -15,6 +15,8 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 ### Fehlerbehebungen
 - **Migrationsprogramm durchgängig übersetzt.** Der Hinweis auf den fehlenden Musik-Ordner und die Zahl der Songs mit Vocal-Version erschienen auch auf Englisch und Japanisch auf Deutsch.
 - **Loop-Zeiten auf dunklen Themes besser lesbar.** „Loop-In“ und „Loop-Out“ standen in festem Dunkelgrün und Rot; die Farben richten sich jetzt nach der Helligkeit des Themes.
+- **Icons im Theme „Winter is coming“ gut lesbar.** Auf Knöpfen und an den Pfeilen von Auswahl- und Zahlenfeldern waren sie hell auf hellem Grund. Ausgeschaltete Umschalter im Lyrics-Fenster, etwa Stift und Spiegeln, sind auch in den anderen Themes besser zu erkennen.
+- **Icons passen sich beim Theme-Wechsel sofort an.** Im Lyrics- und im Sequenzen-Fenster behielten sie bis zum Neustart die Farben des alten Themes und waren dann teils kaum zu sehen.
 - **Zu lange Spaltenüberschriften in der Sequenzliste enden mit „…“.** Bisher waren sie links und rechts abgeschnitten, zum Beispiel „Schwierigkeit“.
 - **Geteilte Historie bleibt über mehrere Lokationen zusammen.** Teilte A die Historie mit B und danach B mit C, verlor A die gemeinsame Historie, und neue Einträge von A fehlten bei B und C. Jetzt gehören alle drei zusammen. Schon betroffene Lokationen repariert Callers Caddy beim Start.
 - **Historie teilen klappt auch nach dem Löschen von Lokationen und Songs.** War deren Historie behalten worden, brach das Teilen mit einem Fehler ab, und „zuletzt gespielt“ war danach leer. Leere Angaben füllt Callers Caddy beim ersten Start wieder auf.

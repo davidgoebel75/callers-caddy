@@ -17,7 +17,7 @@ eines Themes durch die Theme-Werte ersetzt werden:
 
 Fast alle Icons sitzen auf `button_bg` → `icon_color`. Die Titelleisten-Icons sitzen auf
 `title_bg` → `title_icon`. Der Checkbox-Haken nimmt `button_text`, damit er wie
-Button-Schrift lesbar ist (in Winter ist `icon_color` hell auf hellem Grund). (Die Spinbox-/Combobox-Pfeile
+Button-Schrift lesbar ist. (Die Spinbox-/Combobox-Pfeile
 sitzen ebenfalls auf der farbigen Button-Fläche, daher `icon_color` — nicht die
 Eingabefeld-Farbe.)
 

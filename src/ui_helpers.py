@@ -81,6 +81,43 @@ def toggle_icon(skin_mgr, svg_name: str, px: int = 36) -> QIcon:
     return icon
 
 
+def button_icon(skin_mgr, svg_name: str, px: int = 36) -> QIcon:
+    """Icon fuer normale Knoepfe: icon_color, deaktiviert muted_text.
+
+    Ohne eigene Fassung fuer "deaktiviert" graut Qt das Icon selbst aus; ein
+    dunkles Icon verschwindet dann auf dunklem muted_bg (Winter, intern#313)."""
+    icon = tinted_icon(skin_mgr, svg_name, "icon_color", px)
+    if not icon.isNull():
+        off = tinted_icon(skin_mgr, svg_name, "muted_text", px)
+        icon.addPixmap(off.pixmap(px, px), QIcon.Mode.Disabled)
+    return icon
+
+
+class SkinIcons:
+    """Merkt sich die Icon-Knoepfe eines Fensters, damit ein Skin-Wechsel in der
+    laufenden App sie neu faerben kann (intern#313).
+
+    make: Funktion (skin_mgr, svg_name) -> QIcon, z. B. button_icon oder
+    toggle_icon. Ohne Skin zeigt der Knopf den Ersatztext."""
+
+    def __init__(self, skin_mgr):
+        self._skin_mgr = skin_mgr
+        self._buttons = {}
+
+    def set(self, btn, svg_name: str, make, fallback=None):
+        """fallback: Text, der nur ohne Icon steht; None = Text nicht anfassen."""
+        self._buttons[btn] = (svg_name, make, fallback)
+        icon = make(self._skin_mgr, svg_name)
+        btn.setIcon(icon)
+        if fallback is not None:
+            btn.setText(fallback if icon.isNull() else "")
+
+    def apply_skin(self, skin_mgr):
+        self._skin_mgr = skin_mgr
+        for btn, args in list(self._buttons.items()):
+            self.set(btn, *args)
+
+
 # --- Reine Hilfsfunktionen + Loop-Dialog -------------------------------------
 
 def fmt_time(s):
