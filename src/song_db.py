@@ -46,6 +46,7 @@ from dataclasses import dataclass
 from typing import Optional, List
 
 from song_db_potential import PotentialMixin
+from caddy.locations.shared_history import chained_links
 from song_db_schema import SchemaMixin
 from song_db_sequences import SequencesMixin
 from song_db_timing import CallTimingMixin
@@ -115,7 +116,7 @@ class Location:
     planned_tips: Optional[int] = None        # Geplante Anzahl Tips pro Abend
     break_minutes: Optional[int] = None       # Standard-Pausendauer (Min., None = 5)
     schedules: Optional[str] = None           # BL-178: JSON-Liste von Termin-Tripeln
-    shared_history_with: Optional[int] = None # BL-178 P2: Senke der geteilten History (NULL=eigene)
+    shared_history_with: Optional[int] = None # BL-178 P2: fuehrende Lokation der Gruppe (NULL=eigene Historie)
     weekdays: Optional[str] = None            # BL-178 (alt): CSV der Wochentage — Lese-Fallback
     time_from: Optional[str] = None           # BL-178 (alt): "HH:MM" — Lese-Fallback
     time_to: Optional[str] = None             # BL-178 (alt): "HH:MM" — Lese-Fallback
@@ -460,6 +461,7 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
         self._backfill_auto_mappings_once()  # heilt ungemappte Massenimporte (einmalig)
         self._remap_group_prefix_once()  # intern#89: Gruppe vorn im Call-Text (einmalig)
         self._recompute_max_to_if_needed()  # intern#95: einmalig, intern#282: nach jedem Reseed
+        self._heal_shared_history()  # intern#311: Ketten und leerer Cache aelterer Versionen
         print(f"[SongDB] Datenbank geoeffnet: {db_path}")
 
     def close(self):
@@ -1182,7 +1184,7 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
             "WHERE check_type = 'location_no_history' AND entity_id = ?",
             (location_id,))
         # BL-178 P2: Lokationen, die ihre Historie mit DIESER teilten, wieder
-        # eigenstaendig machen (verwaisten Senken-Verweis aufloesen).
+        # eigenstaendig machen (verwaisten Verweis aufloesen).
         self._conn.execute(
             "UPDATE locations SET shared_history_with=NULL WHERE shared_history_with=?",
             (location_id,))
@@ -1266,9 +1268,9 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
     # ---- BL-178 Paket 2: Shared History ----
 
     def _effective_history_id(self, location_id):
-        """BL-178 P2: Loest eine Lokations-ID auf die History-fuehrende 'Senke'
+        """BL-178 P2: Loest eine Lokations-ID auf die fuehrende Lokation
         auf. shared_history_with zeigt (per set_shared_history) immer direkt auf
-        die Senke, daher genuegt EIN Lookup (keine Ketten-Aufloesung noetig)."""
+        die fuehrende Lokation, daher genuegt EIN Lookup (keine Ketten-Aufloesung noetig)."""
         if location_id is None:
             return None
         row = self._conn.execute(
@@ -1289,13 +1291,16 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
         return row[0] if row else 0
 
     def set_shared_history(self, location_id: int, target_id, migrate: bool = True) -> int:
-        """BL-178 P2: Verknuepft die Historie von location_id mit einer Ziel-Senke
-        (target_id) oder loest die Verknuepfung (target_id=None).
+        """BL-178 P2: Verknuepft die Historie von location_id mit einer anderen
+        Lokation (target_id) oder loest die Verknuepfung (target_id=None).
 
-        - Ziel wird transitiv auf dessen Senke aufgeloest (keine Ketten).
+        - Ziel wird auf dessen fuehrende Lokation aufgeloest (keine Ketten).
+        - Lokationen, die bisher mit location_id teilen, ziehen mit zur neuen
+          fuehrenden Lokation um (intern#311).
         - Selbst-/Zyklus-Verweis wird verhindert.
         - migrate=True: bereits vorhandene play_history-Eintraege von location_id
-          werden auf die Senke umgeschrieben und der Statistik-Cache neu gebaut.
+          werden auf die fuehrende Lokation umgeschrieben und der Statistik-Cache
+          neu gebaut.
 
         Rueckgabe: Anzahl umgezogener History-Eintraege (0 bei Trennen/ohne Migration).
         """
@@ -1306,9 +1311,9 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
                 (location_id,))
             self._conn.commit()
             return 0
-        sink = self._effective_history_id(target_id)
-        if sink == location_id:
-            # Zielsenke ist die Lokation selbst -> keine sinnvolle Verknuepfung.
+        leader = self._effective_history_id(target_id)
+        if leader == location_id:
+            # Das Ziel wird schon von dieser Lokation gefuehrt -> keine sinnvolle Verknuepfung.
             self._conn.execute(
                 "UPDATE locations SET shared_history_with=NULL WHERE id=?",
                 (location_id,))
@@ -1319,32 +1324,77 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
             if moved:
                 self._conn.execute(
                     "UPDATE play_history SET location_id=? WHERE location_id=?",
-                    (sink, location_id))
+                    (leader, location_id))
         self._conn.execute(
-            "UPDATE locations SET shared_history_with=? WHERE id=?",
-            (sink, location_id))
+            "UPDATE locations SET shared_history_with=? "
+            "WHERE id=? OR shared_history_with=?",
+            (leader, location_id, location_id))
         self._conn.commit()
         if migrate and moved:
             self.rebuild_stats_cache()
-        print(f"[SongDB] Shared History: #{location_id} -> Senke #{sink} "
+        print(f"[SongDB] Shared History: #{location_id} -> #{leader} "
               f"({moved} Eintraege umgezogen)")
         return moved
 
+    def _heal_shared_history(self):
+        """Startup-Heilung intern#311: loest Verweisketten auf, die Versionen bis
+        2.2.2 hinterlassen haben, und holt die Plays der Zwischenstationen zur
+        fuehrenden Lokation. Gruppen ohne Kette bleiben unberuehrt.
+
+        Baut dabei den Statistik-Cache neu auf, einmalig (Flag in app_meta) auch
+        ohne Kette: "Historie teilen" konnte ihn bis 2.2.2 leer hinterlassen.
+        Alles in einer Transaktion, damit ein Fehler nichts Halbes speichert.
+        """
+        changes = chained_links(dict(self._conn.execute(
+            "SELECT id, shared_history_with FROM locations "
+            "WHERE shared_history_with IN (SELECT id FROM locations)")))
+        rebuilt = self._conn.execute(
+            "SELECT 1 FROM app_meta WHERE key='stats_cache_rebuilt'").fetchone()
+        if rebuilt and not changes:
+            return
+        moved = 0
+        try:
+            # Erst alle Verweise setzen, dann die Plays: Unter einer Lokation, die
+            # selbst weiterverweist, darf keine Historie stehen bleiben.
+            self._conn.executemany(
+                "UPDATE locations SET shared_history_with=? WHERE id=?",
+                [(target, loc_id) for loc_id, target in changes.items()])
+            for leader in {target or loc_id for loc_id, target in changes.items()}:
+                moved += self._conn.execute(
+                    "UPDATE play_history SET location_id=? WHERE location_id IN "
+                    "(SELECT id FROM locations WHERE shared_history_with=?)",
+                    (leader, leader)).rowcount
+            self._fill_stats_cache()
+            self._conn.execute(
+                "INSERT OR REPLACE INTO app_meta (key, value) "
+                "VALUES ('stats_cache_rebuilt', '1')")
+            self._conn.commit()
+        except Exception as e:
+            # Darf den Start nie verhindern. Zurueckgerollt bleibt die Kette
+            # stehen, der naechste Start versucht es erneut.
+            self._conn.rollback()
+            print(f"[SongDB] Heilung der geteilten Historie (intern#311) "
+                  f"uebersprungen: {e}")
+            return
+        if changes:
+            print(f"[SongDB] Geteilte Historie repariert: {len(changes)} Verweise, "
+                  f"{moved} Eintraege umgezogen")
+
     def get_history_group(self, location_id):
-        """BL-178 P2: Gibt (sink_id, [(id, name), ...]) fuer die History-Gruppe
-        zurueck — alle Lokationen, die dieselbe Senke teilen (inkl. Senke selbst).
+        """BL-178 P2: Gibt (leader_id, [(id, name), ...]) fuer die History-Gruppe
+        zurueck — die fuehrende Lokation und alle, die auf sie verweisen.
         Bei einer eigenstaendigen Lokation ist die Gruppe nur sie selbst."""
-        sink = self._effective_history_id(location_id)
+        leader = self._effective_history_id(location_id)
         rows = self._conn.execute(
             "SELECT id, name FROM locations "
             "WHERE id=? OR shared_history_with=? ORDER BY name",
-            (sink, sink)).fetchall()
-        return sink, rows
+            (leader, leader)).fetchall()
+        return leader, rows
 
     def create_sub_location(self, source_id: int, name: str) -> "Location":
         """BL-178 P2: Legt eine neue Lokation an, die ALLE Einstellungen der
         Quell-Lokation (inkl. Termine) uebernimmt und ihre Historie automatisch
-        mit deren Senke teilt. Rueckgabe: die neue Location."""
+        mit ihr teilt. Rueckgabe: die neue Location."""
         src = None
         for loc in self.get_all_locations():
             if loc.id == source_id:
@@ -1363,7 +1413,7 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
                 planned_tips=src.planned_tips, break_minutes=src.break_minutes,
                 target_bpm=src.target_bpm, tempo_mode=src.tempo_mode,
                 schedules=sched)
-            # Historie mit der Senke der Quelle teilen (kein Umzug — neu, leer).
+            # Historie mit der Quelle teilen (kein Umzug — neu, leer).
             self.set_shared_history(new_loc.id, source_id, migrate=False)
         # Objekt mit aktuellen Werten zurueckgeben.
         for loc in self.get_all_locations():
@@ -1412,10 +1462,10 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
 
         Wird einmal pro frischem Play aufgerufen (nicht bei Resume aus Pause).
 
-        BL-178 P2: Teilt die Lokation ihre Historie, wird unter der Senke
+        BL-178 P2: Teilt die Lokation ihre Historie, wird unter der fuehrenden Lokation
         protokolliert — so sehen alle verknuepften Lokationen dieselben Plays.
         """
-        # BL-178 P2: auf die History-fuehrende Senke aufloesen
+        # BL-178 P2: auf die fuehrende Lokation aufloesen
         location_id = self._effective_history_id(location_id)
         # Schicht 1: Unveraenderliches Protokoll
         self._conn.execute(_INSERT_PLAY_HISTORY, {
@@ -1464,7 +1514,7 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
         zuerst. location_id=None = alle Lokationen; since = 'YYYY-MM-DD HH:MM:SS'
         oder None; type_key = 'pattern' | 'singing' | 'other' | None.
 
-        Geteilte Historie: Plays stehen unter der Senke (log_play), daher hier
+        Geteilte Historie: Plays stehen unter der fuehrenden Lokation (log_play), daher hier
         genauso aufloesen (intern#137)."""
         parts, params = [], {}
         if location_id is not None:
@@ -1536,21 +1586,27 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
         return [r[0] for r in rows]
 
     def rebuild_stats_cache(self):
-        """Baut song_location_stats aus play_history neu auf.
+        """Baut song_location_stats aus play_history neu auf und committet.
+        Noetig, wenn Plays zu einer anderen Lokation umgezogen sind."""
+        self._fill_stats_cache()
+        self._conn.commit()
+        print("[SongDB] song_location_stats Cache aus play_history neu aufgebaut")
 
-        Sicherheitsnetz fuer den Fall, dass der Cache inkonsistent wird.
-        Im Normalbetrieb nicht noetig.
+    def _fill_stats_cache(self):
+        """Neuaufbau ohne Commit, fuer Aufrufer mit eigener Transaktion.
+
+        Behaltene Historie geloeschter Songs und Lokationen bleibt aussen vor,
+        sonst scheitert der Fremdschluessel (intern#311).
         """
         self._conn.execute("DELETE FROM song_location_stats;")
         self._conn.execute("""
             INSERT INTO song_location_stats (song_id, location_id, last_played, play_count)
             SELECT song_id, location_id, MAX(played_at), COUNT(*)
             FROM play_history
-            WHERE location_id IS NOT NULL
+            WHERE location_id IN (SELECT id FROM locations)
+              AND song_id IN (SELECT id FROM songs)
             GROUP BY song_id, location_id;
         """)
-        self._conn.commit()
-        print("[SongDB] song_location_stats Cache aus play_history neu aufgebaut")
 
     # ---- Setlist / Reports ----
 

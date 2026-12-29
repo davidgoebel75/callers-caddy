@@ -799,7 +799,7 @@ class _LocationSettingsDialog(QDialog):
             w = it.widget()
             if w:
                 w.deleteLater()
-        sink, group = self.db.get_history_group(self._location.id)
+        leader, group = self.db.get_history_group(self._location.id)
         show = len(group) > 1
         self._group_container.setVisible(show)
         self._group_row_label.setVisible(show)
@@ -809,7 +809,7 @@ class _LocationSettingsDialog(QDialog):
             lbl = QLabel()
             lbl.setTextFormat(Qt.RichText)
             lbl.setOpenExternalLinks(False)
-            disp = f"<b><u>{lname}</u></b>" if lid == sink else lname
+            disp = f"<b><u>{lname}</u></b>" if lid == leader else lname
             if lid == self._location.id:
                 # aktuelle Lokation: nicht klickbar, markiert
                 lbl.setText(f"{disp} {_t('loc_group_current')}")
@@ -819,7 +819,7 @@ class _LocationSettingsDialog(QDialog):
             self._group_vbox.addWidget(lbl)
 
     def _on_choose_share(self):
-        """Waehlt eine Ziel-Lokation und teilt die Historie mit deren Senke."""
+        """Waehlt eine Ziel-Lokation und teilt die Historie mit ihr."""
         others = [(l.id, l.name) for l in self.db.get_all_locations()
                   if l.id != self._location.id]
         if not others:
@@ -847,7 +847,7 @@ class _LocationSettingsDialog(QDialog):
 
     def _on_clear_share(self):
         """Trennt die Historie-Verknuepfung (bereits umgezogene Plays bleiben
-        in der bisherigen Senke — bewusst einfach gehalten)."""
+        bei der bisher fuehrenden Lokation — bewusst einfach gehalten)."""
         self.db.set_shared_history(self._location.id, None)
         self._shared_with_id = None
         self._refresh_share_ui()

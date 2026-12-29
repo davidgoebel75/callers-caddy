@@ -16,6 +16,8 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 - **Migrationsprogramm durchgängig übersetzt.** Der Hinweis auf den fehlenden Musik-Ordner und die Zahl der Songs mit Vocal-Version erschienen auch auf Englisch und Japanisch auf Deutsch.
 - **Loop-Zeiten auf dunklen Themes besser lesbar.** „Loop-In“ und „Loop-Out“ standen in festem Dunkelgrün und Rot; die Farben richten sich jetzt nach der Helligkeit des Themes.
 - **Zu lange Spaltenüberschriften in der Sequenzliste enden mit „…“.** Bisher waren sie links und rechts abgeschnitten, zum Beispiel „Schwierigkeit“.
+- **Geteilte Historie bleibt über mehrere Lokationen zusammen.** Teilte A die Historie mit B und danach B mit C, verlor A die gemeinsame Historie, und neue Einträge von A fehlten bei B und C. Jetzt gehören alle drei zusammen. Schon betroffene Lokationen repariert Callers Caddy beim Start.
+- **Historie teilen klappt auch nach dem Löschen von Lokationen und Songs.** War deren Historie behalten worden, brach das Teilen mit einem Fehler ab, und „zuletzt gespielt“ war danach leer. Leere Angaben füllt Callers Caddy beim ersten Start wieder auf.
 - **Limit-Filter der Sequenzen stimmt nach einem Update der Figuren-Daten.** Änderte ein Update die Teaching-Order von Figuren, blieb die gespeicherte Einstufung der Sequenzen auf dem alten Stand. Sie wird jetzt beim ersten Start danach neu berechnet.
 
 ## 2.2.2 — Rules, Songliste und ceder.net (2026-12-21)

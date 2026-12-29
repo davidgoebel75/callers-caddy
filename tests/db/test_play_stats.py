@@ -1,7 +1,7 @@
 """Statistik bei geteilter Historie (intern#137).
 
 Teilt Lokation B die Historie von A, landen Plays an B unter A (log_play loest
-auf die Senke auf). Die Statistik fuer B muss sie trotzdem zeigen.
+auf die fuehrende Lokation auf). Die Statistik fuer B muss sie trotzdem zeigen.
 """
 import contextlib
 import io

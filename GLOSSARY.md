@@ -24,6 +24,12 @@ Im Player steht dann je Lokation ein Button zum Umschalten.
 _EN_: Location Group
 _Avoid_: Club, Club-Verbund, Verbund
 
+**Führende Lokation**:
+Die Lokation einer Lokations-Gruppe, unter der alle Plays der Gruppe gespeichert
+sind. Die anderen verweisen direkt auf sie.
+_EN_: Leading Location
+_Avoid_: Senke, Haupt-Lokation
+
 **Special**:
 Einzelveranstaltung mit eigenem Termin, im Gegensatz zum regelmaessigen Clubabend.
 

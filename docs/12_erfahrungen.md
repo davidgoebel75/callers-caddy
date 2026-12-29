@@ -183,14 +183,14 @@ Alle Pflichtfelder implementiert:
 ### P20 Abspielhistorie
 - **Club → Lokation**: Generalisierter Kontext (Club oder Special). Unterscheidung nur per Name (z.B. "Sommer-Special 2026"). Kein separates event_date-Feld.
 - **Drei-Schichten-Architektur** (umgesetzt):
-  1. `play_history` — unveraenderliches Protokoll (nur INSERTs): song_id, location_id, played_at
+  1. `play_history` — Protokoll, im Betrieb nur INSERTs: song_id, location_id, played_at (Ausnahmen: `07_datenmodell.md`)
   2. `song_location_stats` — materialisierter Cache (song_id + location_id = PK, last_played, play_count)
   3. Berechnung "days_since" on-the-fly: `julianday('now') - julianday(last_played)` (fuer spaetere Empfehlungen)
 - **Log-Zeitpunkt**: Bei Play-Start (nicht bei Resume aus Pause). `engine.paused` VOR `engine.play()` pruefen.
 - **Cache-Update**: INSERT play_history + UPSERT song_location_stats (ON CONFLICT DO UPDATE)
 - **Cache nur wenn Lokation gesetzt**: Plays ohne Lokation landen nur in play_history, nicht im Stats-Cache
 - **Lokation-Wechsel**: Einfacher LEFT JOIN auf song_location_stats → O(Songs) statt O(Songs × History)
-- **Cache-Rebuild**: `rebuild_stats_cache()` regeneriert aus play_history (Sicherheitsnetz)
+- **Cache-Rebuild**: `rebuild_stats_cache()` regeneriert aus play_history (Sicherheitsnetz), ohne verwaiste Eintraege geloeschter Songs und Lokationen
 - **IDs**: AUTOINCREMENT garantiert niemals Wiederverwendung — wichtig fuer Foreign Keys in Historie
 - **Songliste**: QListWidget → QTableWidget mit 2 Spalten (Titel + Gespielt). HeaderView.Stretch fuer Titel, ResizeToContents fuer Datum.
 - **Datumsformat**: INI-Setting `display/date_format` (de = DD.MM.YY, us = MM/DD/YY). Toggle im Ansicht-Menue.
