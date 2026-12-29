@@ -1,5 +1,15 @@
 {
   "_comment": "Callers Caddy Translations - de (Deutsch), en (English US), ja (Japanese)",
+  "dock_title_float": {
+    "de": "Herauslösen",
+    "en": "Undock",
+    "ja": "切り離す"
+  },
+  "dock_title_close": {
+    "de": "Schließen",
+    "en": "Close",
+    "ja": "閉じる"
+  },
   "dock_ctx_free_move": {
     "de": "Frei bewegen",
     "en": "Move freely",

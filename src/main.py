@@ -1519,6 +1519,7 @@ class P29MainWindow(QMainWindow):
 
         # BL-204: Kontextmenue "Frei bewegen" fuer alle Dock-Titelleisten
         self._wire_dock_context_menus()
+        self._install_dock_title_bars()
         # #121: Floating-Geometrie-Handler auch ohne gespeichertes Layout
         # (Erststart) verbinden, sonst merkt sich kein Dock seine Position
         # innerhalb der Sitzung. Idempotent.
@@ -7782,7 +7783,8 @@ class P29MainWindow(QMainWindow):
     def _wire_dock_context_menus(self):
         """Haengt an jede Dock-Titelleiste ein Kontextmenue 'Frei bewegen'.
 
-        Standardkonform ueber Qt.CustomContextMenu — KEINE eigene Titelleiste.
+        Standardkonform ueber Qt.CustomContextMenu, gilt auch fuer die eigene
+        Titelleiste eines Skins (caddy/docks/title_bar.py).
         customContextMenuRequested feuert bei Rechtsklick auf die (native)
         Titelleiste; ein y-Guard im Handler haelt das Menue vom Dock-Inhalt fern.
         Uniform fuer ALLE Docks (auch kuenftige), da ueber findChildren gesetzt.
@@ -7796,6 +7798,13 @@ class P29MainWindow(QMainWindow):
             dock.setContextMenuPolicy(Qt.CustomContextMenu)
             dock.customContextMenuRequested.connect(
                 lambda pos, d=dock: self._on_dock_context_menu(d, pos))
+
+    def _install_dock_title_bars(self):
+        """Eigene Titelleiste fuer alle Docks, falls der Skin eine will. Vor
+        _restore_layout(), damit wiederhergestellte Docks sie gleich haben."""
+        from caddy.docks import title_bar
+        self._dock_title_bars = [title_bar.install(dock, self.skin_mgr)
+                                 for dock in self.findChildren(QDockWidget)]
 
     def _on_dock_context_menu(self, dock, pos):
         """Zeigt bei Rechtsklick auf die Dock-Titelleiste das 'Frei bewegen'-Menue."""
@@ -8088,6 +8097,8 @@ class P29MainWindow(QMainWindow):
             self.tutorial_engine.refresh_overlay()
             # BL-204: Magnet-Icons im Ansicht-Menue neu einfaerben (Snap-Zustand)
             self._refresh_all_view_magnets()
+            for bar in self._dock_title_bars:
+                bar.apply_skin()
             # Favoriten-Knopf und Geraeteliste nutzen Skin-Farben
             self._refresh_audio_favorite_ui()
             print(f"[Skin] Gewechselt auf '{skin_name}'")
