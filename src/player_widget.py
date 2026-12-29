@@ -1244,7 +1244,12 @@ class PlayerWidget(QWidget):
     def _on_play(self):
         if not self.has_file():
             return  # intern#212: nichts geladen oder Song geloescht
+        was_audition = self._audition_active
         self._exit_audition()  # Audition-Modus beenden, Primaerkanal wiederherstellen
+        if was_audition:
+            # Play im Vorhoeren heisst "jetzt richtig": Lauf beenden und als
+            # frischen Start weiter, mit Historie und Rules (intern#306)
+            self.engine.stop()
         import time as _time
         is_resume = self.engine.paused  # VOR engine.play() pruefen
         is_restart = self.engine.is_playing() and not self.engine.paused

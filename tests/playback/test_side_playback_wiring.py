@@ -12,7 +12,7 @@ import pytest
 import main
 import songdata_widget
 from caddy.playback.side_playback import SidePlaybackState
-from player_widget import LoopWidget
+from player_widget import LoopWidget, PlayerWidget
 from songdata_widget import SongDataWidget
 
 W = main.P29MainWindow
@@ -262,6 +262,39 @@ def test_play_start_beendet_einen_liegengebliebenen_lauf(fenster):
     with pytest.raises(_Halt):
         fenster._pre_play_bookkeeping()
     assert gesehen == [SidePlaybackState()]
+    # Warten Rules vor dem Ton, darf der Tick die Stille nicht als Song-Ende werten
+    assert fenster._was_playing is False
+
+
+@pytest.mark.parametrize("vorhoeren, erwartet", [
+    (True, ["exit", "stop", ("play", False)]),
+    (False, ["exit", ("seek", 0)]),
+], ids=["Vorhoeren", "normaler Song"])
+def test_play_waehrend_der_wiedergabe(vorhoeren, erwartet):
+    """Play im Vorhoeren ist ein normaler Songstart (Historie, Rules); bei
+    einem normal laufenden Song springt es nur an den Anfang."""
+    ablauf = []
+    engine = SimpleNamespace(
+        paused=False, playing=True, is_playing=lambda: engine.playing,
+        seek=lambda pos: ablauf.append(("seek", pos)))
+
+    def stop():
+        engine.playing = False
+        ablauf.append("stop")
+
+    engine.stop = stop
+    player = SimpleNamespace(
+        engine=engine, _audition_active=vorhoeren, has_file=lambda: True,
+        _update_timer_style=lambda: None,
+        on_play_orchestrate=lambda is_resume: ablauf.append(("play", is_resume)))
+
+    def exit_audition():
+        player._audition_active = False
+        ablauf.append("exit")
+
+    player._exit_audition = exit_audition
+    PlayerWidget._on_play(player)
+    assert ablauf == erwartet
 
 
 def test_beat_snap(fenster):

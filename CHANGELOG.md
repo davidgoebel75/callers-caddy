@@ -18,6 +18,7 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 - **Zu lange Spaltenüberschriften in der Sequenzliste enden mit „…“.** Bisher waren sie links und rechts abgeschnitten, zum Beispiel „Schwierigkeit“.
 - **Limit-Filter der Sequenzen stimmt nach einem Update der Figuren-Daten.** Änderte ein Update die Teaching-Order von Figuren, blieb die gespeicherte Einstufung der Sequenzen auf dem alten Stand. Sie wird jetzt beim ersten Start danach neu berechnet.
 - **Vorhören zählt nirgends mehr als gespielter Song.** Nach dem Vorhören im ZIP-Import, im Sync-Modus der Lyrics und nach Beat Snap erscheint kein Feedback-Dialog mehr, und Auto-Advance springt nicht mehr weiter. Wechselst du während des Vorhörens im Loop Finder den Song, kommt der neue Song wieder in die Historie.
+- **Play während des Vorhörens startet den Song richtig.** Drückst du im Player Play, während du vorhörst, zählt das jetzt als normaler Songstart: Der Song kommt in die Historie, und die Rules laufen wie gewohnt. Bisher galt er bis zum Ende als vorgehört.
 - **Loop Finder schließen stoppt nur noch das eigene Vorhören.** Bisher hielt das Schließen auch einen normal laufenden Song an. Wurde das Vorhören pausiert und dann beendet, blieben außerdem die Rules gesperrt. Ein übernommener Loop bleibt nach dem Vorhören stehen, und nach mehrmaligem Vorhören kommt der ursprüngliche Loop zurück.
 
 ## 2.2.2 — Rules, Songliste und ceder.net (2026-12-21)

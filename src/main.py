@@ -2903,6 +2903,7 @@ class P29MainWindow(QMainWindow):
             return False
         # Vor dem Historie-Log und dem song_started-Trigger: beides soll fuer
         # den von Hand gestarteten Song wieder ganz normal laufen.
+        self._was_playing = False
         self._dispatch_side_playback(side_playback.RunEnded())
         self._end_break_on_manual_play()
         import crash_handler as _ch
