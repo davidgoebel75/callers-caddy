@@ -4282,7 +4282,8 @@ class P29MainWindow(QMainWindow):
 
         Ist das Vorhoeren schon vorbei (Stop im Player, Songwechsel), laeuft
         hier der Song des Callers: nichts stoppen."""
-        if side_playback.LOOP_FINDER_AUDITION in self._side_playback.reasons:
+        was_audition = side_playback.LOOP_FINDER_AUDITION in self._side_playback.reasons
+        if was_audition:
             self._dispatch_side_playback(side_playback.Leave(side_playback.LOOP_FINDER_AUDITION))
             self._ensure_primary_channel()  # falls Player-Audition noch aktiv war
             self.engine.stop()
@@ -4301,6 +4302,10 @@ class P29MainWindow(QMainWindow):
             self.loop_widget.update_display()
             self._pre_audition_loop_in = None
             self._pre_audition_loop_out = None
+            if was_audition:
+                # Erst jetzt gilt der Loop des Songs: auf dessen Loop-In zurueckspulen.
+                # Nach einer Pause holt der Tick das nicht nach (intern#306).
+                self.engine.stop()
 
     # ---- Rules Engine Integration ----
 

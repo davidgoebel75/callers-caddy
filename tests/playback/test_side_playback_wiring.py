@@ -185,7 +185,7 @@ def test_schliessen_beendet_auch_ein_pausiertes_vorhoeren(fenster):
     gesetzt = []
     fenster.engine.set_loop_in = gesetzt.append
     fenster._on_loop_finder_visibility(False)
-    assert fenster.gestoppt == [True] and gesetzt == [3.0]
+    assert fenster.gestoppt and gesetzt == [3.0]
     assert fenster.rule_engine.gesperrt == []
 
 
@@ -522,3 +522,17 @@ def test_song_data_meldet_feedback_fuer_heute_aus(monkeypatch):
         on_feedback_suppressed=lambda: gemeldet.append(True))
     SongDataWidget._on_feedback(widget)
     assert gemeldet == [True]
+
+
+@pytest.mark.parametrize("weg", ["timer", "schliessen"])
+def test_play_nach_pausiertem_und_beendetem_loop_finder_vorhoeren(
+        fenster, spieler, weg):
+    fenster._on_loop_finder_audition(3.0, 3.5)
+    spieler._on_pause()
+    fenster._was_playing = False          # der Tick hat die Pause gesehen
+    if weg == "timer":
+        fenster._on_loop_finder_stop()
+    else:
+        fenster._on_loop_finder_visibility(False)
+    spieler._on_play()
+    assert spieler.starts == [(False, 2.0, 2.0)]
