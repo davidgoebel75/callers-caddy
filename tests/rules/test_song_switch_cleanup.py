@@ -67,13 +67,13 @@ def test_vorhoeren_nach_songwechsel_sperrt_wieder(engine):
     assert not engine.is_suspended
 
 
-def test_wartemusik_sperre_bleibt_latch_geht(engine):
-    """Die Sperre gehoert zur Wartemusik, der Feedback-Latch zum alten Song."""
+def test_wartemusik_bleibt_nebenwiedergabe(engine):
+    """Die Wartemusik endet erst mit _leave_break_music (Stopp oder Play)."""
     win = _Fenster(engine)
     win.tue(Enter(BREAK_MUSIC))
     win._reset_song_end_detection()
     assert engine.is_suspended_for(BREAK_MUSIC)
-    assert FEEDBACK in win.tue(SongStopped())
+    assert FEEDBACK not in win.tue(SongStopped())
 
 
 def test_player_vorhoeren_bleibt(engine):

@@ -15,8 +15,8 @@ from PySide6.QtCore import QCoreApplication
 
 import main
 from caddy.playback.side_playback import (
-    BREAK_MUSIC, LYRIC_SYNC, PLAYER_AUDITION, Enter, Leave, SidePlaybackState,
-    reduce,
+    BREAK_MUSIC, LOOP_FINDER_AUDITION, LYRIC_SYNC, PLAYER_AUDITION, Enter,
+    SidePlaybackState, reduce,
 )
 
 W = main.P29MainWindow
@@ -49,6 +49,9 @@ class _Rules:
     def __init__(self):
         self.gesperrt = {"break_music"}
         self.trigger = []
+
+    def suspend(self, grund):
+        self.gesperrt.add(grund)
 
     def resume(self, grund):
         self.gesperrt.discard(grund)
@@ -129,9 +132,8 @@ def test_manuelles_play_ohne_wartemusik_beendet_die_pause(fenster):
 
 @pytest.mark.parametrize("aktionen", [
     (Enter(PLAYER_AUDITION),),
-    (Enter(PLAYER_AUDITION), Leave(PLAYER_AUDITION)),
     (Enter(LYRIC_SYNC),),
-], ids=["Vorhoeren", "Vorhoeren-Lauf", "Sync-Modus"])
+], ids=["Vorhoeren", "Sync-Modus"])
 def test_vorhoeren_beendet_die_pause_nicht(fenster, aktionen):
     """Audition bzw. Testlauf (Loop-Finder, Sync-Modus, ZIP-Vorhoeren) ohne
     Wartemusik ist kein manuelles Play."""
@@ -148,6 +150,15 @@ def test_ohne_eingriff_wie_bisher(fenster):
     assert not fenster._break_music_active
     assert "break_music" not in fenster.rule_engine.gesperrt
     assert fenster.rule_engine.trigger == ["break_finished"]
+
+
+def test_wartemusik_stopp_beendet_auch_ein_vorhoeren(fenster):
+    """Nach dem Stopp kommt kein Song-Ende mehr, das die Loop-Finder-Sperre
+    freigibt."""
+    fenster._dispatch_side_playback(Enter(LOOP_FINDER_AUDITION))
+    fenster._on_break_stop_last()
+    assert fenster.rule_engine.gesperrt == set()
+    assert fenster._side_playback == SidePlaybackState()
 
 
 def test_play_der_wartemusik_selbst_aendert_nichts(fenster):

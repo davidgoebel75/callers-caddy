@@ -137,6 +137,7 @@ def _fenster(playing, paused=False):
     fake = types.SimpleNamespace(
         player=types.SimpleNamespace(engine=eng,
                                      _on_play=lambda: aufrufe.append("play")),
+        _end_audition_run=lambda: False,       # kein Vorhoeren (intern#306)
         _jump_to_time=lambda t: aufrufe.append(("sprung", t)))
     main.P29MainWindow._jump_and_play(fake, 29.54)
     return aufrufe

@@ -836,6 +836,7 @@ class P29MainWindow(QMainWindow):
         self.player.on_manual_stop = self._on_manual_stop
         self.player.on_audition = self._on_player_audition
         self.player.on_exit_audition = self._on_player_exit_audition
+        self.player.on_end_audition_run = self._end_audition_run
         self.player.on_dance_program_changed = self._on_dance_program_changed  # BL-132
         # MS50: Player-Programm-Button oeffnet die session-globale Tanzprogramm-Wahl
         self.player.on_pick_programs = self._pick_session_programs
@@ -2362,6 +2363,7 @@ class P29MainWindow(QMainWindow):
             except Exception:
                 pass
             self._zip_audition_path = None
+            self._end_side_run_if_already_silent()
         self._dispatch_side_playback(side_playback.Leave(side_playback.ZIP_AUDITION))
 
     def _import_zip_packages(self, zip_paths: list):
@@ -2903,6 +2905,8 @@ class P29MainWindow(QMainWindow):
             return False
         # Vor dem Historie-Log und dem song_started-Trigger: beides soll fuer
         # den von Hand gestarteten Song wieder ganz normal laufen.
+        self._was_playing = False
+        self._dispatch_side_playback(side_playback.RunEnded())
         self._end_break_on_manual_play()
         import crash_handler as _ch
         _ch.log_action(f"Play: {self.session.song.title or self.session.song.filename}")
@@ -3023,6 +3027,24 @@ class P29MainWindow(QMainWindow):
                 self.rule_engine.resume(event.reason)
         return events
 
+    def _end_side_run_if_already_silent(self):
+        """Nach engine.stop() eines Vorhoerens: War es schon pausiert, erkennt
+        _update_all kein Song-Ende mehr, der Lauf endet dann hier. Sonst
+        blieben beim Loop Finder die Rules gesperrt."""
+        if not self._was_playing:
+            self._dispatch_side_playback(side_playback.RunEnded())
+
+    def _end_audition_run(self) -> bool:
+        """Play im Player: True, wenn der Lauf ein Vorhoeren ist, auch ein
+        pausiertes. Der Player startet den Song dann neu. Das Vorhoeren im
+        Loop Finder endet hier samt Timer, damit der Loop des Songs gilt."""
+        if not self._side_playback.run_is_audition:
+            return False
+        if side_playback.LOOP_FINDER_AUDITION in self._side_playback.reasons:
+            self.loop_finder._stop_audition_timer()
+            self._on_loop_finder_stop()
+        return True
+
     @property
     def _break_music_active(self) -> bool:
         return side_playback.BREAK_MUSIC in self._side_playback.reasons
@@ -3031,6 +3053,12 @@ class P29MainWindow(QMainWindow):
         """Beat-Snap-Dialog offen/zu: Song-Ende ignorieren, nicht in die Historie."""
         action = side_playback.Enter if active else side_playback.Leave
         self._dispatch_side_playback(action(side_playback.BEAT_SNAP))
+        if (not active and self._was_playing and not self.engine.is_playing()
+                and not self.engine.is_paused()):
+            # Der Dialog stoppt die Engine beim Schliessen. Der naechste Tick
+            # wuerde das ohne den Grund als Song-Ende werten.
+            self._was_playing = False
+            self._dispatch_side_playback(side_playback.RunEnded())
 
     def _on_dance_program_changed(self, code: str):
         """BL-190: Contains-Vorschlaege nach dem Limit (sequence_limit_to) des
@@ -3374,10 +3402,17 @@ class P29MainWindow(QMainWindow):
         # bliebe eine noch sichtbare Zahl VOR dem gleich folgenden (modalen)
         # Feedback-Dialog stehen.
         self._countdown_overlay.hide_overlay()
-        # Der Reducer verbraucht die Latches (Vorhoeren-Lauf, Wartemusik) und
-        # gibt die Loop-Finder-Sperre erst hier frei: der song_stopped-Trigger,
-        # den das Stoppen des Vorhoerens ausloest, soll noch gesperrt sein.
+        # Beendet den Lauf und gibt dabei die Loop-Finder-Sperre frei. Nach einer
+        # Nebenwiedergabe kommen weder FEEDBACK noch SONG_STOPPED.
+        loop_finder_run = side_playback.LOOP_FINDER_AUDITION in self._side_playback.reasons
         events = self._dispatch_side_playback(side_playback.SongStopped(silent=silent))
+        if loop_finder_run:
+            # Stop oder Fade im Player: Der Loop des Songs gilt sofort wieder,
+            # nicht erst mit dem Timer des Loop Finders. Ein Play dazwischen
+            # wuerde sonst am Loop-In des Vorhoerens beginnen (intern#306).
+            self.loop_finder._stop_audition_timer()
+            self._on_loop_finder_stop()
+            self.engine.stop()  # auf den Loop-In des Songs zurueckspulen
         if silent:
             print("[Rules] song_stopped uebersprungen (Song geloescht)")
             return
@@ -3414,9 +3449,8 @@ class P29MainWindow(QMainWindow):
                     if dlg.note_text and loc_id is not None:
                         self._save_feedback_note(dlg.note_text, loc_id)
         if side_playback.SONG_STOPPED not in events:
-            # Vorhoeren (Loop Finder, Player BL-074): Auto-Advance, Warn-Reset
-            # etc. sollen komplett ausbleiben.
-            print("[Rules] song_stopped uebersprungen (Audition aktiv)")
+            # Auto-Advance, Warn-Reset etc. sollen komplett ausbleiben.
+            print("[Rules] song_stopped uebersprungen (Nebenwiedergabe)")
             return
         self.rule_engine.fire_trigger("song_stopped")
 
@@ -3431,13 +3465,11 @@ class P29MainWindow(QMainWindow):
         Songs nicht als Songende werten (intern#320).
 
         Was _trigger_song_stopped sonst am Songende aufraeumt, gilt auch beim
-        Wechsel: Eine Loop-Finder-Audition endet mit dem alten Song, ihr
-        Rule-Suspend muss zurueck, sonst bleiben die Rules fuer den neuen Song
-        aus. Der Wartemusik-Latch gehoert ebenfalls zum alten Song
-        (_on_break_play_last setzt ihn erst NACH dem Laden).
+        Wechsel: Das Loop-Finder-Vorhoeren endet mit dem alten Song, sonst
+        bleiben die Rules fuer den neuen aus und er fehlt in der Historie.
         """
         self._was_playing = False
-        self._dispatch_side_playback(side_playback.SongChanged())
+        self._dispatch_side_playback(side_playback.RunEnded())
 
     def _goto_playlist_song(self, target: str, mark_current: bool):
         """Springt in der Playlist zum Ziel und laedt den Song (kein Autoplay).
@@ -3510,6 +3542,8 @@ class P29MainWindow(QMainWindow):
 
     def _on_file_loaded(self, filepath):
         """Wird aufgerufen wenn eine MP3 geladen wurde."""
+        # Gemerkte Loop-Werte eines Vorhoerens gehoeren zur alten Datei
+        self._pre_audition_loop_in = None
         # Datei-Wechsel (Browse-Button): Song per ID laden, nicht per basename
         file_change_id = getattr(self, '_file_change_song_id', None)
         self._file_change_song_id = None
@@ -4062,6 +4096,7 @@ class P29MainWindow(QMainWindow):
             # weiter, mit break_finished -> Auto-Advance sogar doppelt
             # (intern#110).
             self._was_playing = False
+            self._dispatch_side_playback(side_playback.RunEnded())
             self._leave_break_music()
             self._restore_pre_break_song()
         else:
@@ -4078,8 +4113,8 @@ class P29MainWindow(QMainWindow):
         abgelaufen, und eine Rule wie "Break Finished -> Play" wuerde sonst
         den gerade gestarteten Song ueberfahren.
 
-        Vorhoeren und Testlaeufe (Audition, Loop-Finder, Sync-Modus,
-        ZIP-Vorhoeren) zaehlen nicht als manuelles Play."""
+        Ein Play waehrend einer anderen Nebenwiedergabe (etwa Sync-Modus)
+        zaehlt nicht als manuelles Play."""
         if self._side_playback.side_playback_besides_break:
             return
         if self._break_music_active:
@@ -4131,6 +4166,8 @@ class P29MainWindow(QMainWindow):
         """Uebernimmt Loop-Vorschlag in den aktuellen Song."""
         if not self.session.song:
             return
+        # Der uebernommene Loop gilt: nach dem Vorhoeren nichts zuruecksetzen
+        self._pre_audition_loop_in = None
         # Loop-Werte in Engine setzen
         self.engine.set_loop_in(loop_in)
         self.engine.set_loop_out(loop_out)
@@ -4159,10 +4196,12 @@ class P29MainWindow(QMainWindow):
         if not self.session.song:
             return
         self._ensure_primary_channel()  # Primaerkanal sicherstellen
-        # Vorherige Loop-Werte merken fuer Restore nach Audition
-        self._pre_audition_loop_in = self.engine.loop_in_seconds
-        self._pre_audition_loop_out = self.engine.loop_out_seconds
-        self._pre_audition_loop_active = self.loop_widget.chk_loop.isChecked()
+        # Vorherige Loop-Werte merken fuer Restore nach Audition. Beim zweiten
+        # Vorhoeren ohne Stopp dazwischen stehen in der Engine die des ersten.
+        if getattr(self, "_pre_audition_loop_in", None) is None:
+            self._pre_audition_loop_in = self.engine.loop_in_seconds
+            self._pre_audition_loop_out = self.engine.loop_out_seconds
+            self._pre_audition_loop_active = self.loop_widget.chk_loop.isChecked()
         # Temporaer Loop-Werte setzen fuer Audition
         self.engine.set_loop_in(loop_in)
         self.engine.set_loop_out(loop_out)
@@ -4237,16 +4276,21 @@ class P29MainWindow(QMainWindow):
         else:
             if self.loop_finder is not None:
                 self.loop_finder._stop_audition_timer()
-            if self.engine.is_playing():
-                self._on_loop_finder_stop()
+            self._on_loop_finder_stop()
 
     def _on_loop_finder_stop(self):
-        """Stoppt Audition und stellt vorherige Loop-Werte wieder her."""
-        self._dispatch_side_playback(side_playback.Leave(side_playback.LOOP_FINDER_AUDITION))
-        self._ensure_primary_channel()  # falls Player-Audition noch aktiv war
-        self.engine.stop()
-        # Lauf bleibt bis _trigger_song_stopped als Vorhoeren markiert (kein
-        # Feedback, kein song_stopped, Rules noch gesperrt).
+        """Stoppt das Vorhoeren und stellt vorherige Loop-Werte wieder her.
+
+        Ist das Vorhoeren schon vorbei (Stop im Player, Songwechsel), laeuft
+        hier der Song des Callers: nichts stoppen."""
+        was_audition = side_playback.LOOP_FINDER_AUDITION in self._side_playback.reasons
+        if was_audition:
+            self._dispatch_side_playback(side_playback.Leave(side_playback.LOOP_FINDER_AUDITION))
+            self._ensure_primary_channel()  # falls Player-Audition noch aktiv war
+            self.engine.stop()
+            # Lauf bleibt bis _trigger_song_stopped als Vorhoeren markiert
+            # (kein Feedback, kein song_stopped, Rules noch gesperrt).
+            self._end_side_run_if_already_silent()
         # Vorherige Loop-Werte zuruecksetzen
         pre_in = getattr(self, '_pre_audition_loop_in', None)
         pre_out = getattr(self, '_pre_audition_loop_out', None)
@@ -4259,6 +4303,10 @@ class P29MainWindow(QMainWindow):
             self.loop_widget.update_display()
             self._pre_audition_loop_in = None
             self._pre_audition_loop_out = None
+            if was_audition:
+                # Erst jetzt gilt der Loop des Songs: auf dessen Loop-In zurueckspulen.
+                # Nach einer Pause holt der Tick das nicht nach (intern#306).
+                self.engine.stop()
 
     # ---- Rules Engine Integration ----
 
@@ -6025,6 +6073,11 @@ class P29MainWindow(QMainWindow):
         eng = self.player.engine
         if eng.is_playing():
             return
+        if eng.is_paused() and self._end_audition_run():
+            # Pausiertes Vorhoeren: Lauf hier beenden, sonst spult _on_play()
+            # an den Anfang statt am Marker zu starten (intern#306).
+            eng.stop()
+            self._reset_song_end_detection()
         if eng.is_loaded() and not eng.is_paused():
             # Start aus dem Stopp: play() verwirft die ersten Samples als
             # Warmup -> um genau diese Strecke frueher ansetzen, damit der
@@ -8190,6 +8243,7 @@ class P29MainWindow(QMainWindow):
         if self._was_playing and not is_playing and not self.engine.is_paused():
             if self._side_playback.ignores_song_end:
                 print("[P21] Song-Ende ignoriert (Beat Snap aktiv)")
+                self._dispatch_side_playback(side_playback.RunEnded())
             else:
                 print(f"[P21] Song-Ende erkannt! is_playing={is_playing}, paused={self.engine.is_paused()}")
                 self._was_playing = False
