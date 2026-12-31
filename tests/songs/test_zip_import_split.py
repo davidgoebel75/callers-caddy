@@ -192,3 +192,61 @@ def test_bekanntes_label_mit_klammer_modifier():
     lm = {"Chicago Country": ""}
     assert zip_import.split_title_label(
         "Some Song - Chicago Country 123 (V)", lm) == ("Some Song", "Chicago Country 123 (V)")
+
+
+# --- Zusatz im Songtitel (intern#326) ---------------------------------------
+
+ARROW = ["ARROW 1158 - Don't Bring Me Down LEADS.mp3",
+         "ARROW 1158 - Don't Bring Me Down NO LEADS.mp3",
+         "ARROW 1158 - Don't Bring Me Down VOCALS by Mike Seastrom.mp3",
+         "ARROW 1158 - Dont Bring Me Down BGV.mp3"]
+
+
+@pytest.mark.parametrize("files", [ARROW, ARROW[::-1], ARROW[2:] + ARROW[:2]])
+def test_leads_steht_nicht_im_titel(make_zip, analyze, files):
+    b, = analyze(make_zip("ARROW 1158.zip", files)).bundles
+    assert (b.title, b.label) == ("Don't Bring Me Down", "ARROW 1158")
+    labels = {a.filename: a.label_text for a in b.audio}
+    assert labels[ARROW[0]] == "With Lead"
+    assert labels[ARROW[1]] == "No Lead Instrument"
+    # Hauptspur bleibt eine Instrumentalfassung, egal wie das ZIP sortiert ist
+    assert b.audio[0].filename in ARROW[:2]
+
+
+def test_titel_bleibt_beim_umsortieren(qapp, make_zip, analyze, tmp_path):
+    dlg = _dialog(analyze(make_zip("ARROW 1158.zip", ARROW)), tmp_path=tmp_path)
+    table = dlg._bundles_ui[0]["mp3"]
+    # Wie nach dem Drop (den echten prueft test_zip_import_reorder.py)
+    row = next(r for r in range(table.rowCount())
+               if table.item(r, 0).text() == ARROW[1])
+    for col in range(table.columnCount()):
+        below, top = table.takeItem(row, col), table.takeItem(0, col)
+        table.setItem(0, col, below)
+        table.setItem(row, col, top)
+    table.on_reorder()
+    decision, = dlg.get_decisions()
+    assert decision["audio"][0]["path"].endswith("Down NO LEADS.mp3")
+    assert decision["title"] == "Don't Bring Me Down"
+
+
+@pytest.mark.parametrize("names,title", [
+    (["Vitamin C"], "Vitamin C"),
+    (["Vitamin C", "Vitamin C V"], "Vitamin C"),
+    (["Vitamin C", "Vitamin C (V)"], "Vitamin C"),
+    (["Vitamin C NL", "Vitamin C V"], "Vitamin C"),
+    (["Last Call"], "Last Call"),
+    (["Last Call V", "Last Call NL"], "Last Call"),
+    (["Some Song L", "Some Song NL"], "Some Song"),
+    (["Some Song Remake", "Some Song V", "Some Song NL"], "Some Song Remake"),
+    (["Some Song BGV", "Some Song BGV No Melody", "Some Song V"], "Some Song"),
+])
+def test_zusatz_faellt_nur_mit_zweiter_fassung_weg(make_zip, analyze, names, title):
+    b, = analyze(make_zip("pkg.zip", [f"XY 412 - {n}.mp3" for n in names])).bundles
+    assert b.title == title
+
+
+def test_zwei_songs_mit_leads_werden_geteilt(make_zip, analyze):
+    g = analyze(make_zip("pkg.zip", [
+        f"XY {n} {m}.mp3" for n in ("412 - Some Song", "413 - Blue Moon")
+        for m in ("LEADS", "NO LEADS")])).zips[0]
+    assert _titles(g.split) == ["Blue Moon", "Some Song"]
