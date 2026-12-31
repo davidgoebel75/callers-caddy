@@ -1314,14 +1314,24 @@ class PlayerWidget(QWidget):
             # Stop-Zustand, Hinweis sofort statt erst beim naechsten Tick.
             self._show_device_notice()
             return
-        self.btn_pause.setEnabled(True)
-        self.btn_stop.setEnabled(True)
-        self.btn_fade.setEnabled(True)
+        self.enable_transport_if_playing()
         # Spieldauer-Timer: nur bei frischem Start (nicht Resume)
         if not is_resume:
             self._play_start_time = _time.time()
             self._timer_warn_state = 0
             self._update_timer_style()
+
+    def enable_transport_if_playing(self):
+        """Pause, Stop und Fade freigeben, sobald die Engine laeuft.
+
+        Auch fuer Starts am Player vorbei (Loop Finder, Quality-Editor,
+        Wartemusik). Das Sperren am Ende uebernimmt update_display().
+        """
+        if not self.engine.is_playing():
+            return      # kein Ausgabegeraet startbar (intern#237)
+        self.btn_pause.setEnabled(True)
+        self.btn_stop.setEnabled(True)
+        self.btn_fade.setEnabled(True)
 
     def _on_pause(self):
         self._exit_audition()  # Audition-Modus beenden, Primaerkanal wiederherstellen
@@ -1633,9 +1643,7 @@ class PlayerWidget(QWidget):
             self._show_device_notice()
             self._exit_audition()
             return
-        self.btn_pause.setEnabled(True)
-        self.btn_stop.setEnabled(True)
-        self.btn_fade.setEnabled(True)
+        self.enable_transport_if_playing()
         self.label_status.setText(_t("status_audition"))
 
     def _exit_audition(self):
