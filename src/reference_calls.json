@@ -1,5 +1,5 @@
 {
- "version": 4,
+ "version": 5,
  "merges": [
   [
    "call_walk_around_the_corner",
@@ -4743,6 +4743,96 @@
    "teaching_order": 50.0001,
    "program": "Advanced 1 (2026)",
    "canonical_name": "Belle"
+  },
+  {
+   "entity_id": "call_boomerang",
+   "teaching_order": 100.0001,
+   "program": "",
+   "canonical_name": "Boomerang"
+  },
+  {
+   "entity_id": "concept_busy_anything",
+   "teaching_order": 100.0002,
+   "program": "",
+   "canonical_name": "Busy (Anything)"
+  },
+  {
+   "entity_id": "call_change_the_wave",
+   "teaching_order": 100.0003,
+   "program": "",
+   "canonical_name": "Change The Wave"
+  },
+  {
+   "entity_id": "call_criss_cross_the_deucey",
+   "teaching_order": 100.0004,
+   "program": "",
+   "canonical_name": "Criss Cross The Deucey"
+  },
+  {
+   "entity_id": "call_cross_reactivate",
+   "teaching_order": 100.0005,
+   "program": "",
+   "canonical_name": "Cross Reactivate"
+  },
+  {
+   "entity_id": "call_divide_the_ocean_sea",
+   "teaching_order": 100.0006,
+   "program": "",
+   "canonical_name": "Divide The Ocean/Sea"
+  },
+  {
+   "entity_id": "call_flip_your_lid",
+   "teaching_order": 100.0007,
+   "program": "",
+   "canonical_name": "Flip Your Lid"
+  },
+  {
+   "entity_id": "concept_interlocked_anything",
+   "teaching_order": 100.0008,
+   "program": "",
+   "canonical_name": "Interlocked (Anything)"
+  },
+  {
+   "entity_id": "call_lift_off",
+   "teaching_order": 100.0009,
+   "program": "",
+   "canonical_name": "Lift Off"
+  },
+  {
+   "entity_id": "call_reactivate",
+   "teaching_order": 100.001,
+   "program": "",
+   "canonical_name": "Reactivate"
+  },
+  {
+   "entity_id": "call_reverse_the_pass",
+   "teaching_order": 100.0011,
+   "program": "",
+   "canonical_name": "Reverse The Pass"
+  },
+  {
+   "entity_id": "call_reverse_the_top",
+   "teaching_order": 100.0012,
+   "program": "",
+   "canonical_name": "Reverse The Top"
+  },
+  {
+   "entity_id": "call_scramble",
+   "teaching_order": 100.0013,
+   "program": "",
+   "canonical_name": "Scramble"
+  },
+  {
+   "entity_id": "call_shake_and_rattle",
+   "teaching_order": 100.0014,
+   "program": "",
+   "canonical_name": "Shake & Rattle"
+  },
+  {
+   "entity_id": "call_strut_right_left",
+   "teaching_order": 100.0015,
+   "program": "",
+   "canonical_name": "Strut Right/Left"
   },
   {
    "entity_id": "separator_10",

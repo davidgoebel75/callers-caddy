@@ -1856,15 +1856,16 @@ class SequencesMixin:
         }
 
     def backfill_auto_mappings(self, recompute: bool = True) -> int:
-        """Legt fuer alle noch ungemappten Call-Texte, die EXAKT (Score 1.0) zu
-        einem bekannten Call passen, ein 'auto'-Mapping an.
+        """Legt fuer alle noch ungemappten Call-Texte, die in der festen Liste
+        stehen (intern#129) oder EXAKT (Score 1.0) zu einem bekannten Call passen,
+        ein 'auto'-Mapping an.
 
         Gemeinsame Basis fuer Startup-Backfill-Migration, Bulk-Import und den
         Remapping-Knopf — damit die drei Pfade nicht auseinanderlaufen. Ohne
         diesen Schritt bleibt ein Massenimport voellig ungemappt: der Band-Filter
         (Programmwahl) liefert dann 0 Sequenzen, obwohl welche da sind.
 
-        Idempotent und risikoarm: fuegt nur exakte Treffer via INSERT OR IGNORE
+        Idempotent und risikoarm: fuegt nur Listen- und exakte Treffer
         hinzu, fasst manuelle Mappings nie an und loescht nichts. Gibt die Anzahl
         neu angelegter Mappings zurueck.
 
@@ -1874,37 +1875,112 @@ class SequencesMixin:
         toc = self.get_teaching_order_calls()
         if not toc:
             return 0
+        from caddy.sequences.call_text_corrections import FIGURES
         from sequence_mapper import CallMatcher
         matcher = CallMatcher(toc)
+        known = {eid for eid, *_ in toc}
         # Nur Texte OHNE bestehendes Mapping betrachten (manuelle bleiben unberuehrt).
         texts = [r[0] for r in self._conn.execute(
             "SELECT DISTINCT sc.call_text FROM sequence_calls sc "
             "LEFT JOIN call_text_mappings m ON m.call_text = sc.call_text "
             "WHERE m.call_text IS NULL"
         )]
-        rows = []
+        rows, listed = [], []
         for t in texts:
+            figs = FIGURES.get(t)
+            if figs is not None and figs <= known:
+                listed.append((t, figs))
+                continue
             eid = matcher.exact_entity(t)
             if eid is not None:
                 rows.append((t, eid, "auto"))
-        if rows:
+        if rows or listed:
             with self._mapping_write() as changed:
                 self._conn.executemany(
                     "INSERT OR IGNORE INTO call_text_mappings "
                     "(call_text, entity_id, mapped_by) VALUES (?, ?, ?)", rows)
+                for t, figs in listed:
+                    self._write_call_text_figures(t, figs, "auto")
                 if recompute:
                     changed.extend(t for t, _eid, _mb in rows)
+                    changed.extend(t for t, _figs in listed)
             if not recompute:
                 # Ohne gesammelte Texte zieht _mapping_write keine Figuren nach,
                 # merkt sie aber als aktuell. Der Aufrufer rechnet nur die Ebene
                 # global; die Figuren verwerfen, der naechste Zugriff baut neu
                 # (Review #208).
                 self._seq_figures = None
-        return len(rows)
+        return len(rows) + len(listed)
+
+    def _correct_call_texts(self):
+        """Startup-Heilung (intern#129): Zuordnungen nach der festen Liste in
+        caddy/sequences/call_text_corrections.py richtigstellen.
+
+        Verwaiste Zeilen (Figuren-ID nicht in calls) heilt jeder Start. Filler
+        Words und die gelistete falsche Figur ersetzt nur der erste Start je
+        CORRECTIONS_VERSION: Legt der Caller den Text danach wieder dorthin, ist
+        das seine Wahl. Verwaiste Texte ausserhalb der Liste bleiben stehen.
+
+        Laeuft nach reseed_reference_data() (neue Figuren) und vor
+        _backfill_auto_mappings_once(), das die Texte ohne Zuordnung ergaenzt.
+        """
+        from caddy.sequences.call_text_corrections import (
+            CORRECTIONS_VERSION, FIGURES, WITHOUT_FIGURE, corrected_figures)
+        try:
+            # Fehlt eine Zielfigur (Reseed gescheitert), spaeter erneut versuchen
+            # statt halbe Mengen zu schreiben.
+            if self.unknown_figures(set().union(*FIGURES.values())):
+                return
+            changes = {}
+            for (text,) in self._conn.execute(
+                    "SELECT call_text FROM call_text_mappings m "
+                    "WHERE entity_id IS NOT NULL AND NOT EXISTS "
+                    "(SELECT 1 FROM calls c WHERE c.entity_id = m.entity_id)"):
+                if text in FIGURES:
+                    changes[text] = FIGURES[text]
+                elif text in WITHOUT_FIGURE:
+                    changes[text] = ()
+            row = self._conn.execute(
+                "SELECT value FROM app_meta WHERE key='call_text_corrections'").fetchone()
+            first_run = row is None or int(row[0]) < CORRECTIONS_VERSION
+            if first_run:
+                current = {}
+                for text, eid in self._conn.execute(
+                        "SELECT call_text, entity_id FROM call_text_figures"):
+                    if text in FIGURES and text not in changes:
+                        current.setdefault(text, set()).add(eid)
+                for text, figs in current.items():
+                    new = corrected_figures(text, frozenset(figs))
+                    if new is not None:
+                        changes[text] = new
+            if not changes and not first_run:
+                return
+            for text, figs in changes.items():
+                self._write_call_text_figures(text, figs, "auto")
+            # Selbe Transaktion: Einstufung und (bei neuer Liste) Abgleich der
+            # ungemappten Texte holt derselbe Start nach.
+            self._conn.execute("DELETE FROM app_meta WHERE key='max_to_min_band'")
+            if first_run:
+                self._conn.execute(
+                    "DELETE FROM app_meta WHERE key='auto_mappings_backfilled'")
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO app_meta (key, value) "
+                    "VALUES ('call_text_corrections', ?)", (str(CORRECTIONS_VERSION),))
+            self._conn.commit()
+            if changes:
+                print(f"[SongDB] intern#129: {len(changes)} Zuordnungen richtiggestellt")
+        except Exception as e:
+            # Darf den Start nie verhindern; ohne Marke versucht es der naechste
+            print(f"[SongDB] Zuordnungs-Korrektur (intern#129) uebersprungen: {e}")
+            self._conn.rollback()
 
     def _backfill_auto_mappings_once(self):
-        """Startup-Heilung (einmalig, per Flag in app_meta): baut fehlende Auto-
-        Mappings fuer Bestands-DBs nach, die per Massenimport ungemappt blieben.
+        """Startup-Heilung (per Flag in app_meta): baut fehlende Auto-Mappings
+        nach, einmalig fuer Bestands-DBs, die per Massenimport ungemappt blieben,
+        und nach jedem Referenz-Update.
+
+        intern#129: reseed_reference_data() und _correct_call_texts() loeschen das
+        Flag, weil neue Figuren oder Listen-Eintraege dazukommen koennen.
 
         Laeuft nach reseed_reference_data(), damit calls/call_programs aktuell
         sind. Bei frischen oder bereits gehealten DBs ein billiger No-Op.
