@@ -4476,9 +4476,9 @@
     "ja": "再インデックス完了"
   },
   "reindex_done_text": {
-    "de": "{updated} Song(s) auf relativen Pfad aktualisiert.\n{ambiguous} mehrdeutig (mehrere Dateien gleichen Namens — bitte manuell zuordnen).\n{missing} weiterhin ohne auffindbare Datei.\n{conflicts} Konflikt(e) (Zielpfad bereits belegt).",
-    "en": "{updated} song(s) updated to a relative path.\n{ambiguous} ambiguous (several files with the same name — please assign manually).\n{missing} still without a findable file.\n{conflicts} conflict(s) (target path already in use).",
-    "ja": "{updated} 曲を相対パスに更新しました。\n{ambiguous} 件が曖昧（同名のファイルが複数 — 手動で割り当ててください）。\n{missing} 件は依然としてファイルが見つかりません。\n{conflicts} 件の競合（対象パスがすでに使用中）。"
+    "de": "{updated} Song(s) auf relativen Pfad aktualisiert.\n{ambiguous} mehrdeutig (mehrere Dateien gleichen Namens).\n{missing} weiterhin ohne auffindbare Datei.\n{conflicts} Konflikt(e) (Zielpfad bereits belegt).",
+    "en": "{updated} song(s) updated to a relative path.\n{ambiguous} ambiguous (several files with the same name).\n{missing} still without a findable file.\n{conflicts} conflict(s) (target path already in use).",
+    "ja": "{updated} 曲を相対パスに更新しました。\n{ambiguous} 件が曖昧（同名のファイルが複数）。\n{missing} 件は依然としてファイルが見つかりません。\n{conflicts} 件の競合（対象パスがすでに使用中）。"
   },
   "music_dirs_title": {
     "de": "Musikpfade verwalten",
@@ -4529,6 +4529,41 @@
     "de": "Datei bereits zugeordnet",
     "en": "File already assigned",
     "ja": "ファイルはすでに割り当て済み"
+  },
+  "song_file_warning_title": {
+    "de": "Datei wird später nicht gespielt",
+    "en": "File will not be played later",
+    "ja": "このファイルは後で再生されません"
+  },
+  "song_file_shadowed_text": {
+    "de": "Beim nächsten Laden spielt Callers Caddy eine andere Datei mit demselben Namen.\n\nGewählt:\n{chosen}\n\nGespielt wird:\n{played}\n\nCallers Caddy sucht die Musikpfade der Reihe nach ab und nimmt den ersten Treffer. Benenne eine der beiden Dateien um oder verschiebe sie und wähle die Datei dann noch einmal.",
+    "en": "The next time this song is loaded, Callers Caddy will play another file with the same name.\n\nSelected:\n{chosen}\n\nWill be played:\n{played}\n\nCallers Caddy searches the music paths in order and uses the first match. Rename or move one of the two files, then select the file again.",
+    "ja": "次にこの曲を読み込むと、同じ名前の別のファイルが再生されます。\n\n選択したファイル:\n{chosen}\n\n再生されるファイル:\n{played}\n\n音楽パスは順番に検索され、最初に見つかったファイルが使われます。どちらかのファイルの名前を変更するか移動してから、もう一度選択してください。"
+  },
+  "song_file_outside_text": {
+    "de": "Die Datei liegt in keinem deiner Musikpfade:\n{chosen}\n\nCallers Caddy speichert nur ihren Namen und findet sie beim nächsten Laden nicht wieder. Verschiebe sie in einen Musikpfad oder trage ihren Ordner als Musikpfad ein\n(Menü → Pfade → Musikpfade verwalten).",
+    "en": "The file is not in any of your music paths:\n{chosen}\n\nCallers Caddy only stores its name and will not find it the next time the song is loaded. Move it into a music path or add its folder as a music path\n(Menu → Paths → Manage music paths).",
+    "ja": "このファイルはどの音楽パスにもありません:\n{chosen}\n\nファイル名だけが保存されるため、次に曲を読み込むときに見つかりません。音楽パスに移動するか、そのフォルダを音楽パスとして追加してください\n（メニュー → パス → 音楽パスを管理）。"
+  },
+  "song_file_btn_assign": {
+    "de": "Trotzdem zuordnen",
+    "en": "Assign anyway",
+    "ja": "それでも割り当てる"
+  },
+  "reindex_same_name_hint": {
+    "de": "Zu diesen Songs passen mehrere Dateien. Die fett gedruckte wird gespielt.\nFalsche Datei? Wähle in den Song-Daten über „...“ die richtige. Liegt sie in einem anderen Musikpfad unter demselben Ordner und Namen, benenne vorher eine der Dateien um.",
+    "en": "Several files match these songs. The one in bold is played.\nWrong file? Select the right one with \"...\" in Song Data. If it has the same folder and name in another music path, rename one of the files first.",
+    "ja": "これらの曲には一致するファイルが複数あります。太字のファイルが再生されます。\n違うファイルの場合は、曲データの「...」で正しいファイルを選択してください。別の音楽パスに同じフォルダ名とファイル名で存在する場合は、先にどちらかの名前を変更してください。"
+  },
+  "reindex_same_name_played": {
+    "de": "{path}  (wird gespielt)",
+    "en": "{path}  (is played)",
+    "ja": "{path}  （再生されます）"
+  },
+  "reindex_same_name_none_played": {
+    "de": "Keine davon wird gespielt. Bitte in den Song-Daten zuordnen.",
+    "en": "None of them is played. Please assign one in Song Data.",
+    "ja": "どれも再生されません。曲データで割り当ててください。"
   },
   "_comment_migration": "=== Migration Tool ===",
   "mig_window_title": {

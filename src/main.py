@@ -465,69 +465,32 @@ from caddy.bulk.bulk_worker import stop_for_shutdown
 
 
 class _ReindexWorker(QThread):
-    """BL-147: Indexiert alle Musik-Slots rekursiv und hebt Songs mit blossem
-    Dateinamen auf den passenden relativen Pfad (kanonisch '/').
-
-    First come first serve: Slots werden in Reihenfolge 1→N durchsucht; der
-    relative Pfad wird gegen den ersten geeigneten Slot gebildet. Mehrere
-    physische Dateien gleichen Namens mit UNTERSCHIEDLICHEM relativem Pfad
-    sind mehrdeutig und werden NICHT automatisch zugeordnet (nie raten).
+    """BL-147: Sucht zu den Songs die Dateien in allen Musikpfaden und hebt
+    blosse Dateinamen auf den passenden relativen Pfad. Die Regeln stehen in
+    caddy/songs/song_files.py; bei mehreren Kandidaten wird nie geraten.
     """
     progress = Signal(str)                 # aktuell gescannter Slot-Pfad
-    # updates: [(song_id, relpath)], ambiguous: [(song_id, basename, [relpaths])], still_missing: int
+    # updates: [(song_id, relpath)], same_name: [SameNameFiles], missing: int
     finished = Signal(list, list, int)
 
-    def __init__(self, songs, music_dirs, parent=None):
-        """songs: list of (song_id, filename); music_dirs: Slots in Prioritaet."""
+    def __init__(self, songs, paths, parent=None):
+        """songs: list of (song_id, filename); paths: PathManager."""
         super().__init__(parent)
         self._songs = songs
-        self._music_dirs = music_dirs
+        self._music_dirs = paths.music_dirs
+        self._find_song_file = paths.find_song_file
         self._cancelled = False
 
     def cancel(self):
         self._cancelled = True
 
     def run(self):
-        import os as _os
-        audio_exts = (".mp3", ".wav", ".flac", ".ogg", ".aiff", ".aif",
-                      ".au", ".caf", ".w64")
-        # 1) Index aufbauen: basename_lower -> set of relpath_posix
-        #    Slots in Reihenfolge -> der erste Slot, der einen Treffer liefert,
-        #    bestimmt den relativen Pfad (First come first serve).
-        index = {}
-        for base in self._music_dirs:
-            if self._cancelled:
-                return
-            if not base or not _os.path.isdir(base):
-                continue
-            base_n = _os.path.normpath(base)
-            self.progress.emit(base_n)
-            for root, _dirs, files in _os.walk(base_n):
-                for f in files:
-                    if f.lower().endswith(audio_exts):
-                        rel = _os.path.relpath(_os.path.join(root, f), base_n)
-                        index.setdefault(f.lower(), {})[rel.replace("\\", "/")] = True
-        # 2) Songs zuordnen
-        updates = []
-        ambiguous = []
-        still_missing = 0
-        for song_id, filename in self._songs:
-            if self._cancelled:
-                return
-            # Songs mit bereits relativem Pfad ueberspringen — schon erledigt.
-            if "/" in filename or "\\" in filename:
-                continue
-            distinct = sorted(index.get(filename.lower(), {}).keys())
-            if not distinct:
-                still_missing += 1
-            elif len(distinct) == 1:
-                rel = distinct[0]
-                if rel != filename:    # nur echte Verbesserung (liegt im Unterordner)
-                    updates.append((song_id, rel))
-                # rel == filename: liegt bereits im Slot-Root -> nichts zu tun
-            else:
-                ambiguous.append((song_id, filename, distinct))
-        self.finished.emit(updates, ambiguous, still_missing)
+        index = song_files.build_index(
+            self._music_dirs, self.progress.emit, lambda: self._cancelled)
+        if index is None:
+            return
+        self.finished.emit(*song_files.match_songs(
+            self._songs, index, self._find_song_file))
 
 
 # Exportierbare Felder fuer Metadaten-Anreicherung (BL-114)
@@ -578,7 +541,8 @@ from loop_windows import resolve_windows as resolve_loop_windows
 
 # --- Rules-Bausteine -> caddy/rules (intern#218, intern#222) ---------------
 from caddy.rules import song_conditions
-from caddy.songs import recommendation
+from caddy.songs import recommendation, song_files
+from caddy.songs.same_name_dialog import show_same_name_files
 from caddy.rules.system_volume import MODE_AT_LEAST, start_system_volume
 
 
@@ -7034,7 +6998,6 @@ class P29MainWindow(QMainWindow):
         if reply != QMessageBox.Yes:
             return
         songs = [(s.id, s.filename) for s in self.db.get_all()]
-        music_dirs = self.paths.music_dirs
         self._reindex_progress = QProgressDialog(
             _t("reindex_scanning"), None, 0, 0, self)
         self._reindex_progress.setWindowTitle(_t("menu_reindex_paths"))
@@ -7042,14 +7005,14 @@ class P29MainWindow(QMainWindow):
         self._reindex_progress.setMinimumDuration(0)
         self._reindex_progress.setCancelButton(None)
         self._reindex_progress.show()
-        self._reindex_worker = _ReindexWorker(songs, music_dirs)
+        self._reindex_worker = _ReindexWorker(songs, self.paths)
         self._reindex_worker.progress.connect(
             lambda p: self._reindex_progress.setLabelText(
                 _t("reindex_scanning") + "\n" + p))
         self._reindex_worker.finished.connect(self._on_reindex_done)
         self._reindex_worker.start()
 
-    def _on_reindex_done(self, updates, ambiguous, still_missing):
+    def _on_reindex_done(self, updates, same_name, still_missing):
         """Wendet die vom Worker gefundenen relativen Pfade an und zeigt Report."""
         if getattr(self, "_reindex_progress", None):
             self._reindex_progress.close()
@@ -7069,10 +7032,14 @@ class P29MainWindow(QMainWindow):
                 self.song_list.refresh()
             except Exception:
                 pass
-        QMessageBox.information(
-            self, _t("reindex_done_title"),
-            _t("reindex_done_text", updated=applied, ambiguous=len(ambiguous),
-               missing=still_missing, conflicts=conflicts))
+        summary = _t(
+            "reindex_done_text", updated=applied, ambiguous=len(same_name),
+            missing=still_missing, conflicts=conflicts)
+        if same_name:
+            titles = {s.id: s.title for s in self.db.get_all()}
+            show_same_name_files(self, summary, same_name, titles)
+        else:
+            QMessageBox.information(self, _t("reindex_done_title"), summary)
 
     # ---- Datumsformat ----
 
