@@ -183,7 +183,7 @@ def test_schliessen_beendet_auch_ein_pausiertes_vorhoeren(fenster):
     fenster._on_loop_finder_audition(10.0, 20.0)
     fenster._was_playing = False
     gesetzt = []
-    fenster.engine.set_loop_in = gesetzt.append
+    fenster.engine.set_loop_points = lambda li, _lo: gesetzt.append(li)
     fenster._on_loop_finder_visibility(False)
     assert fenster.gestoppt and gesetzt == [3.0]
     assert fenster.rule_engine.gesperrt == []
@@ -212,7 +212,7 @@ def test_geladene_datei_verwirft_gemerkten_loop(fenster):
     with pytest.raises(_Halt):
         W._on_file_loaded(fenster, "neu.mp3")
     gesetzt = []
-    fenster.engine.set_loop_in = gesetzt.append
+    fenster.engine.set_loop_points = lambda li, _lo: gesetzt.append(li)
     fenster._on_loop_finder_stop()
     assert gesetzt == []
 
@@ -222,7 +222,7 @@ def test_uebernommener_loop_bleibt_nach_dem_schliessen(fenster):
     fenster._on_loop_finder_audition(10.0, 20.0)
     fenster._on_loop_finder_apply(10.0, 20.0)
     gesetzt = []
-    fenster.engine.set_loop_in = gesetzt.append
+    fenster.engine.set_loop_points = lambda li, _lo: gesetzt.append(li)
     fenster._on_loop_finder_visibility(False)
     assert fenster.gestoppt == [True] and gesetzt == []
 
@@ -233,7 +233,7 @@ def test_zweimal_vorhoeren_stellt_den_urspruenglichen_loop_her(fenster):
     fenster._on_loop_finder_audition(10.0, 20.0)
     fenster.engine.loop_in_seconds = 10.0         # vom ersten Vorhoeren
     fenster._on_loop_finder_audition(30.0, 40.0)
-    fenster.engine.set_loop_in = gesetzt.append
+    fenster.engine.set_loop_points = lambda li, _lo: gesetzt.append(li)
     fenster._on_loop_finder_stop()
     assert gesetzt == [3.0]
 
@@ -245,7 +245,7 @@ def test_stop_im_player_stellt_den_loop_sofort_wieder_her(fenster):
     fenster.loop_finder._stop_audition_timer = lambda: timer_aus.append(True)
     fenster.engine.loop_in_seconds = 3.0
     fenster._on_loop_finder_audition(10.0, 20.0)
-    fenster.engine.set_loop_in = gesetzt.append
+    fenster.engine.set_loop_points = lambda li, _lo: gesetzt.append(li)
     fenster._on_manual_stop()
     assert fenster._side_playback == SidePlaybackState()
     assert fenster.rule_engine.trigger == []
@@ -536,3 +536,22 @@ def test_play_nach_pausiertem_und_beendetem_loop_finder_vorhoeren(
         fenster._on_loop_finder_visibility(False)
     spieler._on_play()
     assert spieler.starts == [(False, 2.0, 2.0)]
+
+
+@pytest.mark.parametrize("vorschlag", [(4.2, 4.8), (0.2, 1.0)],
+                         ids=["dahinter", "davor"])
+def test_loop_finder_vorschlag_ohne_ueberlappung(fenster, spieler, vorschlag):
+    """Vorhoeren und Uebernehmen setzen genau den Vorschlag, danach kommt der
+    Loop des Songs unveraendert zurueck (intern#327)."""
+    engine = spieler.engine
+
+    def loop():
+        return pytest.approx((engine.loop_in_seconds, engine.loop_out_seconds),
+                             abs=0.001)
+
+    fenster._on_loop_finder_audition(*vorschlag)
+    assert vorschlag == loop()
+    fenster._on_loop_finder_stop()
+    assert (2.0, 4.0) == loop()
+    fenster._on_loop_finder_apply(*vorschlag)
+    assert vorschlag == loop()

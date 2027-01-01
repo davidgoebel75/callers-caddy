@@ -4169,8 +4169,7 @@ class P29MainWindow(QMainWindow):
         # Der uebernommene Loop gilt: nach dem Vorhoeren nichts zuruecksetzen
         self._pre_audition_loop_in = None
         # Loop-Werte in Engine setzen
-        self.engine.set_loop_in(loop_in)
-        self.engine.set_loop_out(loop_out)
+        self.engine.set_loop_points(loop_in, loop_out)
         # Loop-Widget aktualisieren
         self.loop_widget.update_display()
         # Player-Loop-Marken (schwarze Balken) neu setzen — sonst bleiben sie
@@ -4203,8 +4202,7 @@ class P29MainWindow(QMainWindow):
             self._pre_audition_loop_out = self.engine.loop_out_seconds
             self._pre_audition_loop_active = self.loop_widget.chk_loop.isChecked()
         # Temporaer Loop-Werte setzen fuer Audition
-        self.engine.set_loop_in(loop_in)
-        self.engine.set_loop_out(loop_out)
+        self.engine.set_loop_points(loop_in, loop_out)
         self.engine.set_loop_active(True)
         # 5 Sekunden vor Loop-Out starten
         preview_start = max(0, loop_out - 5.0)
@@ -4296,8 +4294,7 @@ class P29MainWindow(QMainWindow):
         pre_out = getattr(self, '_pre_audition_loop_out', None)
         pre_active = getattr(self, '_pre_audition_loop_active', False)
         if pre_in is not None:
-            self.engine.set_loop_in(pre_in)
-            self.engine.set_loop_out(pre_out)
+            self.engine.set_loop_points(pre_in, pre_out)
             self.engine.set_loop_active(pre_active)
             self.loop_widget.chk_loop.setChecked(pre_active)
             self.loop_widget.update_display()
@@ -6276,8 +6273,7 @@ class P29MainWindow(QMainWindow):
         """Setzt Loop-Werte in Engine + DB (UI-unabhaengig)."""
         if not self.session.song:
             return
-        self.engine.set_loop_in(loop_in)
-        self.engine.set_loop_out(loop_out)
+        self.engine.set_loop_points(loop_in, loop_out)
         self.session.song.loop_in = loop_in
         self.session.song.loop_out = loop_out
         self.db.save_playback_settings(

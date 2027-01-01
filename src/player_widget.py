@@ -1797,9 +1797,11 @@ class LoopWidget(QWidget):
 
     def apply_song_settings(self, song: Song):
         """Setzt Loop-Marker und Offset aus den gespeicherten Song-Werten."""
-        if song.loop_in > 0:
+        if song.loop_in > 0 and song.loop_out > 0:
+            self.engine.set_loop_points(song.loop_in, song.loop_out)
+        elif song.loop_in > 0:
             self.engine.set_loop_in(song.loop_in)
-        if song.loop_out > 0:
+        elif song.loop_out > 0:
             self.engine.set_loop_out(song.loop_out)
         if song.loop_offset_ms != 0.0:
             self.engine.set_loop_offset_ms(song.loop_offset_ms)
@@ -1983,8 +1985,7 @@ class LoopWidget(QWidget):
 
     def _on_snap_applied(self, new_in, new_out):
         """Callback: User hat Snap im Dialog bestaetigt."""
-        self.engine.set_loop_in(new_in)
-        self.engine.set_loop_out(new_out)
+        self.engine.set_loop_points(new_in, new_out)
         self.update_display()
 
         main_win = self.window()

@@ -26,6 +26,7 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 - **Play während des Vorhörens startet den Song richtig.** Drückst du im Player Play, während du im Player oder im Loop Finder vorhörst, zählt das jetzt als normaler Songstart, auch wenn das Vorhören pausiert ist: Der Song beginnt von vorne, kommt in die Historie, und die Rules laufen wie gewohnt. Bisher galt er bis zum Ende als vorgehört. Ein Doppelklick auf einen Sprung-Button startet aus dem pausierten Vorhören genauso, aber an der Sprungstelle.
 - **ZIP-Import: Beim Umsortieren verschwindet keine Datei mehr.** Zogst du eine Musik-Datei in der Vorschau an eine andere Stelle, etwa um das Hauptlied festzulegen, fehlte sie danach in der Liste und wurde nicht importiert.
 - **Loop Finder schließen stoppt nur noch das eigene Vorhören.** Bisher hielt das Schließen auch einen normal laufenden Song an. Wurde das Vorhören pausiert und dann beendet, blieben außerdem die Rules gesperrt. Ein übernommener Loop bleibt nach dem Vorhören stehen, und nach mehrmaligem Vorhören kommt der ursprüngliche Loop zurück, bei Stop im Player sofort. Endet ein pausiertes Vorhören, beginnt Play danach am Loop-In des Songs und nicht mehr an dem des Vorhörens.
+- **Loop-Punkte bleiben beim Vorhören und Übernehmen richtig.** Lag ein Vorschlag des Loop Finders ganz hinter dem Loop des Songs, spielten Vorhören und „Übernehmen“ einen zu früh beginnenden Loop. Lag er ganz davor, war der Loop des Songs nach dem Vorhören verschoben.
 
 ## 2.2.2 — Rules, Songliste und ceder.net (2026-12-21)
 

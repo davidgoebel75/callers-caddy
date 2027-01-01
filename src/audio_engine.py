@@ -701,6 +701,32 @@ class AudioEngine:
                 self._loop_out = min(len(self.audio_data),
                                      self._loop_in + int(self.sample_rate))
 
+    def set_loop_points(self, loop_in, loop_out):
+        """Setzt beide Loop-Punkte in Sekunden, nur gegeneinander geprueft.
+
+        Nacheinander gesetzt kappt set_loop_in() am alten Loop-Out, wenn der
+        neue Loop ganz dahinter liegt (intern#327)."""
+        if not self.sample_rate or self.audio_data is None:
+            return
+        sr, end = int(self.sample_rate), len(self.audio_data)
+        new_in = max(0, int(loop_in * self.sample_rate))
+        new_out = min(end, int(loop_out * self.sample_rate))
+        if new_out <= new_in:
+            new_out = min(end, new_in + sr)
+            new_in = min(new_in, max(0, new_out - sr))
+        # Unter Lock: _feed_stretcher() merkt sich Loop-Out einmal je Aufruf,
+        # liest Loop-In aber erst beim Ruecksprung. Dazwischen gesetzt, spraenge
+        # er endlos hinter das alte Loop-Out und gaebe den Lock nie frei.
+        # Die Reihenfolge ist fuer Leser ohne Lock (Audio-Callback, Anzeige):
+        # Sie sehen nie Loop-In hinter Loop-Out.
+        with self._lock:
+            if new_in >= self._loop_out:
+                self._loop_out = new_out
+                self._loop_in = new_in
+            else:
+                self._loop_in = new_in
+                self._loop_out = new_out
+
     def set_loop_in_at_current(self):
         pos = self._estimate_playback_pos()
         self._loop_in = max(0, pos)
@@ -813,8 +839,7 @@ class AudioEngine:
                 return None  # Kein gueltiger Snap moeglich
 
         # Setzen
-        self.set_loop_in(new_in)
-        self.set_loop_out(new_out)
+        self.set_loop_points(new_in, new_out)
         print(f"[Engine.snap] Gesetzt: In={self.loop_in_seconds:.3f}s, Out={self.loop_out_seconds:.3f}s")
         return (self.loop_in_seconds, self.loop_out_seconds)
 
