@@ -1,6 +1,7 @@
 """Gleichnamige Song-Dateien (intern#245): Re-index-Regeln, Warnung am
 Datei-Button "..." in den Song-Daten und die Liste nach dem Re-index."""
 import os
+import stat
 from types import SimpleNamespace
 
 import pytest
@@ -89,6 +90,22 @@ def test_ueberlappende_musikpfade_sind_keine_doppelung(slots):
     assert _match("a.mp3", slots[0] / "P", slots[0]) == ([], [], 0)
 
 
+def test_reindex_wechselt_die_gespielte_datei_nicht(slots):
+    """Musikpfade N, M, M/P: 'a.mp3' spielt M/P/a.mp3, 'P/a.mp3' waere
+    N/P/a.mp3."""
+    n, m = slots
+    other, played = _file(n, "P/a.mp3"), _file(m, "P/a.mp3")
+    updates, [entry], missing = _match("a.mp3", n, m, m / "P")
+    assert (updates, missing) == ([], 0)
+    assert (entry.filename, entry.files) == ("a.mp3", (other, played))
+    assert song_files.same_file(entry.played, played)
+
+
+def test_ueberlappende_musikpfade_umschreiben_bei_gleicher_datei(slots):
+    _file(slots[0], "P/a.mp3")
+    assert _match("a.mp3", slots[0], slots[0] / "P") == ([(1, "P/a.mp3")], [], 0)
+
+
 def test_fehlende_datei_und_abbruch(slots):
     assert _match("a.mp3", *slots) == ([], [], 1)
     assert song_files.build_index(
@@ -107,6 +124,11 @@ def test_pruefung_der_gewaehlten_datei(slots, tmp_path):
     assert problem == song_files.SHADOWED
     assert song_files.same_file(played, first)
     assert song_files.check_chosen_file(paths, outside)[0] == song_files.OUTSIDE
+    # Geplante Kopien gibt es noch nicht, dort zaehlt der Ort
+    assert song_files.check_chosen_file(
+        paths, str(slots[1] / "neu.mp3")) == (None, "")
+    assert song_files.check_chosen_file(
+        paths, str(tmp_path / "neu.mp3"))[0] == song_files.OUTSIDE
 
 
 class _SongData(QWidget):
@@ -179,15 +201,36 @@ def test_kopie_bekommt_in_allen_musikpfaden_freien_namen(
     assert w.saved == [(1, "a_copy2.mp3")]
 
 
-def test_kopie_ausserhalb_wird_bei_abbruch_entfernt(
+def test_kopie_ausserhalb_entsteht_erst_nach_der_warnung(
         slots, tmp_path, choose, keep, monkeypatch):
+    """Vorher kopiert, liess sich eine schreibgeschuetzte Datei nicht wieder
+    loeschen, und _loading blieb stehen."""
     _allow_copy(monkeypatch)
     w = keep(_SongData(_Paths(*slots), SimpleNamespace(id=2, title="B")))
-    source = _file(tmp_path, "a.mp3")
-    assert len(choose(w, source, False)) == 1
-    assert w.saved == []
-    assert os.path.exists(source)
-    assert not (tmp_path / "a_copy1.mp3").exists()
+    source, copy = _file(tmp_path, "a.mp3"), tmp_path / "a_copy1.mp3"
+    os.chmod(source, stat.S_IREAD)
+    try:
+        assert len(choose(w, source, False)) == 1
+        assert w.saved == [] and os.path.exists(source) and not copy.exists()
+        assert len(choose(w, source, True)) == 1
+        assert w.saved == [(1, "a_copy1.mp3")] and copy.exists()
+    finally:
+        for path in (source, copy):
+            if os.path.exists(path):
+                os.chmod(path, stat.S_IWRITE)
+
+
+def test_fehler_beim_kopieren_laesst_das_speichern_frei(
+        slots, choose, keep, monkeypatch):
+    _allow_copy(monkeypatch)
+    w = keep(_SongData(_Paths(*slots), SimpleNamespace(id=2, title="B")))
+
+    def fail(*_a):
+        raise PermissionError("voll")
+    monkeypatch.setattr("shutil.copy2", fail)
+    with pytest.raises(PermissionError):
+        choose(w, _file(slots[0], "a.mp3"), True)
+    assert w._loading is False and w.saved == []
 
 
 # ---- Meldung nach dem Re-index ----

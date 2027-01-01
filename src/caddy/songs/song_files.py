@@ -72,6 +72,19 @@ def build_index(music_dirs, on_dir=None, cancelled=lambda: False):
     return index
 
 
+def _keeps_played_file(find_song_file, old: str, new: str) -> bool:
+    """False, wenn unter dem neuen Pfad eine andere Datei spielte als bisher.
+
+    Kommt bei ueberlappenden Musikpfaden vor (N, M, M/P): 'a.mp3' spielt
+    M/P/a.mp3, 'P/a.mp3' dagegen N/P/a.mp3.
+    """
+    before = find_song_file(old)
+    if not before:
+        return True
+    after = find_song_file(new)
+    return bool(after) and same_file(before, after)
+
+
 def match_songs(songs, index, find_song_file):
     """Ordnet Songs ihren Dateien zu.
 
@@ -93,8 +106,10 @@ def match_songs(songs, index, find_song_file):
             missing += 1
             continue
         elif len({rel for rel, _path in hits}) == 1:
-            if hits[0][0].lower() != stored.lower():
-                stored = hits[0][0]
+            rel = hits[0][0]
+            if rel.lower() != stored.lower() and _keeps_played_file(
+                    find_song_file, stored, rel):
+                stored = rel
                 updates.append((song_id, stored))
         if len(hits) > 1:
             same_name.append(SameNameFiles(
@@ -106,12 +121,16 @@ def match_songs(songs, index, find_song_file):
 def check_chosen_file(paths, filepath: str):
     """Findet Callers Caddy die gewaehlte Datei spaeter wieder?
 
+    Die Datei darf noch fehlen (geplante Kopie), dann zaehlt ihr Ort.
     Returns (None, "") wenn ja, sonst (OUTSIDE, "") oder (SHADOWED, Pfad der
     Datei, die stattdessen spielt).
     """
-    played = paths.find_song_file(paths.to_relative_filename(filepath))
+    rel = paths.to_relative_filename(filepath)
+    played = paths.find_song_file(rel)
     if not played:
-        return OUTSIDE, ""
+        inside = any(_path_key(os.path.join(d, rel)) == _path_key(filepath)
+                     for d in paths.music_dirs)
+        return (None, "") if inside else (OUTSIDE, "")
     if same_file(played, filepath):
         return None, ""
     return SHADOWED, played

@@ -1588,7 +1588,7 @@ class SongDataWidget(QWidget):
         new_filename = self.paths.to_relative_filename(filepath)
         # UNIQUE-Check: Ist die Datei schon einem anderen Song zugeordnet?
         existing = self.db.get_by_filename(new_filename)
-        copied = False
+        copy_from = None
         if existing and existing.id != self._current_song.id:
             from PySide6.QtWidgets import QMessageBox
             reply = QMessageBox.question(
@@ -1601,8 +1601,7 @@ class SongDataWidget(QWidget):
             if reply != QMessageBox.Yes:
                 self._loading = False
                 return
-            # Kopie erstellen mit Suffix
-            import shutil
+            # Freien Namen fuer die Kopie suchen, kopiert wird nach der Warnung
             base, ext = os.path.splitext(filepath)
             copy_nr = 1
             while True:
@@ -1613,16 +1612,19 @@ class SongDataWidget(QWidget):
                         self.paths.to_relative_filename(copy_path)):
                     break
                 copy_nr += 1
-            shutil.copy2(filepath, copy_path)
-            copied = True
-            filepath = copy_path
+            copy_from, filepath = filepath, copy_path
             new_filename = self.paths.to_relative_filename(filepath)
-            print(f"[P32] Kopie erstellt: {new_filename}")
         if not confirm_chosen_file(self, self.paths, filepath):
-            if copied:
-                os.remove(filepath)
             self._loading = False
             return
+        if copy_from:
+            import shutil
+            try:
+                shutil.copy2(copy_from, filepath)
+            except OSError:
+                self._loading = False    # sonst speichert _auto_save() nichts mehr
+                raise
+            print(f"[P32] Kopie erstellt: {new_filename}")
         # Filename in DB aendern
         self.db.update_filename(self._current_song.id, new_filename)
         self._current_song.filename = new_filename
