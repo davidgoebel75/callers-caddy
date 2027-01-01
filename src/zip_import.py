@@ -67,6 +67,9 @@ DEFAULT_MODIFIERS = {
     'NM':   'No Melody',
     'NMBGV': 'No Melody, Background Vocals',
     'WL':   'With Lead',
+    # Ausgeschrieben, z. B. bei Arrow Records (intern#326)
+    'LEADS': 'With Lead',
+    'NO LEADS': 'No Lead Instrument',
     'K':    'Karaoke',
     'KAR':  'Karaoke',
     'C':    'Cued',
@@ -86,6 +89,10 @@ DEFAULT_MODIFIERS = {
     'MX':   'Mix',
     'MIX':  'Mix',
 }
+
+# Zusaetze reiner Instrumentalfassungen (als _norm_key): Fehlt im ZIP eine Datei
+# ohne Zusatz, taugen sie als Hauptspur, eine Gesangsspur nicht (intern#326).
+_INSTRUMENTAL_MODIFIERS = {'leads', 'noleads'}
 
 # 2) Label-Verzeichnis: Kuerzel -> Vollname (Vollname optional). Hilft, Label und
 #    Titel sicher zu trennen und so Modifier am Label-Suffix abzuspalten.
@@ -614,6 +621,43 @@ def strip_trailing_word_modifier(stem: str, modmap: dict) -> tuple:
     return (rest, ' '.join(found))
 
 
+def _title_levels(title: str, modmap: dict) -> list:
+    """Titel mit schrittweise abgezogenen Zusatzwoertern (intern#326).
+
+    'Song BGV No Melody' -> [('Song BGV No Melody', ''), ('Song BGV', 'nomelody'),
+    ('Song', 'bgv')], jeweils (Titel, zuletzt abgezogener Zusatz).
+    """
+    rest, found = split_trailing_modifiers(title, modmap)
+    levels = [(title, '')]
+    for i in range(len(found) - 1, -1, -1):
+        # 'Some Song - Leads': der Bindestrich gehoert zum Zusatz
+        shorter = re.sub(r'\s*-\s*$', '', ' '.join([rest] + found[:i]))
+        levels.append((shorter, _norm_key(found[i])))
+    return levels
+
+
+def common_title(titles: list, modmap: dict) -> str:
+    """Songtitel ohne Zusatzwoerter; titles[0] gehoert zur Hauptdatei (intern#326).
+
+    Ein Zusatz am Ende faellt nur weg, wenn eine andere Datei denselben Titel
+    ohne oder mit einem anderen Zusatz traegt. So wird aus 'Song LEADS' neben
+    'Song NO LEADS' der Titel 'Song', 'Vitamin C' und 'Last Call' bleiben aber
+    stehen. Hilft das bei der Hauptdatei nicht ('Song VOCALS by ...'), gilt der
+    gemeinsame Titel der uebrigen Dateien, sofern ihr Titel damit beginnt.
+    """
+    levels = [_title_levels(t, modmap) for t in titles]
+    main_key = _norm_key(titles[0])
+    for i, own in enumerate(levels):
+        others = {(_norm_key(rest), tok)
+                  for j, lv in enumerate(levels) if j != i for rest, tok in lv}
+        for rest, tok in reversed(own[1:]):
+            key = _norm_key(rest)
+            if key and main_key.startswith(key) and any(
+                    k == key and t != tok for k, t in others):
+                return rest
+    return titles[0]
+
+
 def modifier_label(token: str, modmap: dict) -> str:
     """Lesbare Bezeichnung fuer einen Modifier-Token; faellt auf den Roh-Token zurueck."""
     if token in modmap:
@@ -641,7 +685,8 @@ def classify_audio(stem: str, modmap: dict, labelmap: dict, rolemap: dict) -> di
 
     Reihenfolge: Klammer-Modifier > Label-Suffix-Modifier > Rollen-Keyword >
     Instrumental (= Haupt-Kandidat).
-    Rueckgabe-Dict: {modifier, label_text, is_main}.
+    Rueckgabe-Dict: {modifier, label_text, is_main}, bei freien Zusatzwoertern
+    dazu last_modifier (das letzte davon).
     """
     stem = _normalize_name(stem)
     base, mod = strip_modifier(stem)
@@ -657,12 +702,32 @@ def classify_audio(stem: str, modmap: dict, labelmap: dict, rolemap: dict) -> di
     if word_mods:
         return {'modifier': ' '.join(word_mods),
                 'label_text': ', '.join(modifier_label(t, modmap) for t in word_mods),
-                'is_main': False}
+                'is_main': False, 'last_modifier': word_mods[-1]}
     kw, role = _role_for(stem, rolemap)
     if role:
         return {'modifier': '', 'label_text': role, 'is_main': False}
     return {'modifier': '', 'label_text': modmap.get('', 'Instrumental'),
             'is_main': True}
+
+
+# Ab diesem Rang taugt eine Datei nicht als Hauptspur.
+_NO_MAIN = 3
+
+
+def _main_rank(info: dict) -> int:
+    """Eignung als Hauptspur nach classify_audio(), kleiner ist besser.
+
+    0 = ohne Zusatz, 1 = reine Instrumentalfassung ('LEADS'), 2 = nur der letzte
+    Zusatz ist eine: Bei 'Last Call LEADS' gehoert 'Call' zum Titel, bei
+    'Song BGV NO LEADS' singt jemand. Darum hinter 1 (intern#326).
+    """
+    if info['is_main']:
+        return 0
+    if _norm_key(info['modifier']) in _INSTRUMENTAL_MODIFIERS:
+        return 1
+    if _norm_key(info.get('last_modifier', '')) in _INSTRUMENTAL_MODIFIERS:
+        return 2
+    return _NO_MAIN
 
 
 def song_key(stem: str, modmap: dict, labelmap: dict, rolemap: dict) -> str:
@@ -876,18 +941,16 @@ def _make_bundle(zbase: str, audio_files: list, lyrics_files: list,
     """
     # Audio-Kandidaten klassifizieren + Primaer-Vorschlag.
     audio_objs = []
+    ranks = []
     for (path, fn, stem) in audio_files:
         info = classify_audio(stem, modmap, labelmap, rolemap)
         audio_objs.append(AudioCandidate(
             path=path, filename=fn, stem=stem,
             modifier=info['modifier'], label_text=info['label_text']))
-    primary_idx = next((i for i, (a, src) in enumerate(zip(audio_objs, audio_files))
-                        if classify_audio(src[2], modmap, labelmap, rolemap)['is_main']),
-                       None)
-    if primary_idx is None and audio_objs:
-        primary_idx = 0
-    if primary_idx is not None:
-        audio_objs[primary_idx].is_primary_suggested = True
+        ranks.append(_main_rank(info))
+    if audio_objs:
+        # Bei gleichem Rang die erste Datei im ZIP
+        audio_objs[ranks.index(min(ranks))].is_primary_suggested = True
     audio_objs.sort(key=lambda a: (not a.is_primary_suggested, a.filename.lower()))
 
     # Titel/Label: bevorzugt aus der primaeren Audiodatei (nach dem Sort an
@@ -897,10 +960,15 @@ def _make_bundle(zbase: str, audio_files: list, lyrics_files: list,
     # liefert; sonst beim ZIP-Namen bleiben (kein Regressionsrisiko).
     title, label = split_title_label(zbase, labelmap)
     if audio_objs:
-        base_stem, _ = strip_modifier(audio_objs[0].stem)
-        a_title, a_label = split_title_label(base_stem, labelmap)
+        parts = [split_title_label(strip_modifier(a.stem)[0], labelmap)
+                 for a in audio_objs]
+        a_label = parts[0][1]
         if a_label or title_from_audio:
-            title, label = a_title, a_label
+            title, label = parts[0]
+            # Eine Hauptspur ohne Zusatz traegt schon den richtigen Titel
+            if not classify_audio(audio_objs[0].stem, modmap, labelmap,
+                                  rolemap)['is_main']:
+                title = common_title([t for t, _label in parts], modmap)
     clean_label, _ = strip_label_suffix_modifier(label, modmap)
     # Slug-/GROSSSCHREIB-Titel lesbar machen (nur bei komplett einheitlicher
     # Schreibung — gemischte Titel bleiben unangetastet).
@@ -942,7 +1010,8 @@ def split_songs(audio_files: list, lyrics_files: list, modmap: dict,
     groups = []   # [key, [audio...], has_main]
     for af in sorted(audio_files, key=lambda a: a[1].lower()):
         key = song_key(af[2], modmap, labelmap, rolemap)
-        is_main = classify_audio(af[2], modmap, labelmap, rolemap)['is_main']
+        info = classify_audio(af[2], modmap, labelmap, rolemap)
+        is_main = _main_rank(info) < _NO_MAIN
         best = max(groups, key=lambda g: _key_similarity(key, g[0]), default=None)
         if best is not None and _key_similarity(key, best[0]) >= _SAME_SONG:
             best[1].append(af)
