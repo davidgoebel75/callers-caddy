@@ -15,6 +15,10 @@ QT_FREE = True
 
 # Hochzaehlen, wenn sich die Liste aendert: Dann laeuft die Korrektur bei
 # Bestandskunden erneut. Neue Figuren brauchen dazu REFERENCE_DATA_VERSION.
+# Achtung: Sie prueft dann wieder die ganze Liste, nicht nur neue Eintraege. Hat
+# der Caller einen Text inzwischen selbst auf Filler Words oder die gelistete
+# falsche Figur zurueckgelegt, wird das ueberschrieben. Abhilfe waere eine
+# Version je Eintrag.
 CORRECTIONS_VERSION = 1
 
 FILLER = "filler_words"
