@@ -250,3 +250,36 @@ def test_zwei_songs_mit_leads_werden_geteilt(make_zip, analyze):
         f"XY {n} {m}.mp3" for n in ("412 - Some Song", "413 - Blue Moon")
         for m in ("LEADS", "NO LEADS")])).zips[0]
     assert _titles(g.split) == ["Blue Moon", "Some Song"]
+
+
+@pytest.mark.parametrize("first,second", [
+    ("Leads", "No Leads"), ("V", "NL"), ("BGV No Melody", "V")])
+def test_bindestrich_vor_dem_zusatz_faellt_mit_weg(make_zip, analyze, first, second):
+    b, = analyze(make_zip("pkg.zip", [
+        f"XY 412 - Some Song - {m}.mp3" for m in (first, second)])).bundles
+    assert (b.title, b.label) == ("Some Song", "XY 412")
+
+
+@pytest.mark.parametrize("mods,main", [
+    (["BGV", "LEADS", "NO LEADS", "VOCALS by X"], "LEADS"),
+    (["VOCALS by X", "NO LEADS", "LEADS", "BGV"], "NO LEADS"),
+    (["VOCALS by X", "LEADS"], "LEADS"),
+])
+def test_hauptspur_wenn_der_titel_auf_ein_zusatzwort_endet(
+        make_zip, analyze, mods, main):
+    b, = analyze(make_zip("pkg.zip", [
+        f"XY 412 - Last Call {m}.mp3" for m in mods])).bundles
+    assert b.audio[0].filename == f"XY 412 - Last Call {main}.mp3"
+
+
+def test_reine_instrumentalfassung_vor_der_mit_gesang(make_zip, analyze):
+    b, = analyze(make_zip("pkg.zip", [
+        f"XY 412 - Some Song {m}.mp3" for m in ("BGV NO LEADS", "NO LEADS")])).bundles
+    assert b.audio[0].filename == "XY 412 - Some Song NO LEADS.mp3"
+
+
+def test_teilen_wenn_ein_titel_auf_ein_zusatzwort_endet(make_zip, analyze):
+    g = analyze(make_zip("pkg.zip", [
+        f"XY {n} {m}.mp3" for n in ("412 - Last Call", "413 - Blue Moon")
+        for m in ("LEADS", "NO LEADS")])).zips[0]
+    assert sorted(_titles(g.split)) == ["Blue Moon", "Last Call"]
