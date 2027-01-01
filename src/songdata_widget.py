@@ -32,6 +32,7 @@ from caddy.songs import playlist_file
 from dialogs_lyrics_conflict import ask_lyrics_conflict
 from perf import perf_start, perf_split, perf_log
 from caddy.songs import recommendation
+from caddy.songs.same_name_dialog import confirm_chosen_file
 from stats_widget import add_song_rating_actions
 from zoom_wheel import install_ctrl_wheel_zoom
 from ui_helpers import (
@@ -1587,6 +1588,7 @@ class SongDataWidget(QWidget):
         new_filename = self.paths.to_relative_filename(filepath)
         # UNIQUE-Check: Ist die Datei schon einem anderen Song zugeordnet?
         existing = self.db.get_by_filename(new_filename)
+        copy_from = None
         if existing and existing.id != self._current_song.id:
             from PySide6.QtWidgets import QMessageBox
             reply = QMessageBox.question(
@@ -1599,18 +1601,29 @@ class SongDataWidget(QWidget):
             if reply != QMessageBox.Yes:
                 self._loading = False
                 return
-            # Kopie erstellen mit Suffix
-            import shutil
+            # Freien Namen fuer die Kopie suchen, kopiert wird nach der Warnung
             base, ext = os.path.splitext(filepath)
             copy_nr = 1
             while True:
                 copy_path = f"{base}_copy{copy_nr}{ext}"
-                if not os.path.exists(copy_path):
+                # Auch in keinem anderen Musikpfad vergeben, sonst spielte
+                # spaeter die Datei von dort (intern#245)
+                if not os.path.exists(copy_path) and not self.paths.find_song_file(
+                        self.paths.to_relative_filename(copy_path)):
                     break
                 copy_nr += 1
-            shutil.copy2(filepath, copy_path)
-            filepath = copy_path
+            copy_from, filepath = filepath, copy_path
             new_filename = self.paths.to_relative_filename(filepath)
+        if not confirm_chosen_file(self, self.paths, filepath):
+            self._loading = False
+            return
+        if copy_from:
+            import shutil
+            try:
+                shutil.copy2(copy_from, filepath)
+            except OSError:
+                self._loading = False    # sonst speichert _auto_save() nichts mehr
+                raise
             print(f"[P32] Kopie erstellt: {new_filename}")
         # Filename in DB aendern
         self.db.update_filename(self._current_song.id, new_filename)
