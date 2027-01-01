@@ -714,13 +714,18 @@ class AudioEngine:
         if new_out <= new_in:
             new_out = min(end, new_in + sr)
             new_in = min(new_in, max(0, new_out - sr))
-        # Reihenfolge so, dass der Feeder nie Loop-In hinter Loop-Out liest
-        if new_in >= self._loop_out:
-            self._loop_out = new_out
-            self._loop_in = new_in
-        else:
-            self._loop_in = new_in
-            self._loop_out = new_out
+        # Unter Lock: _feed_stretcher() merkt sich Loop-Out einmal je Aufruf,
+        # liest Loop-In aber erst beim Ruecksprung. Dazwischen gesetzt, spraenge
+        # er endlos hinter das alte Loop-Out und gaebe den Lock nie frei.
+        # Die Reihenfolge ist fuer Leser ohne Lock (Audio-Callback, Anzeige):
+        # Sie sehen nie Loop-In hinter Loop-Out.
+        with self._lock:
+            if new_in >= self._loop_out:
+                self._loop_out = new_out
+                self._loop_in = new_in
+            else:
+                self._loop_in = new_in
+                self._loop_out = new_out
 
     def set_loop_in_at_current(self):
         pos = self._estimate_playback_pos()

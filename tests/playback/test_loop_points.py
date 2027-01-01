@@ -1,4 +1,6 @@
 """Loop-In und Loop-Out gemeinsam setzen (intern#327)."""
+import threading
+
 import numpy as np
 import pytest
 
@@ -42,3 +44,33 @@ def test_beat_snap_hinter_dem_alten_loop(engine):
     engine._loop_in, engine._loop_out = 58 * SR, 59 * SR
     engine.snap_loop_to_beats(np.array([10.0, 61.0, 63.0]))
     assert (engine.loop_in_seconds, engine.loop_out_seconds) == (61.0, 63.0)
+
+
+def test_setzen_waehrend_der_feeder_laeuft_haengt_ihn_nicht_auf(engine):
+    """Ein Vorschlag ganz hinter dem Loop kommt genau vor dem Ruecksprung:
+    Ohne Lock springt der Feeder endlos auf 80 s und prueft gegen 60 s."""
+    setter = threading.Thread(target=engine.set_loop_points, args=(80, 90))
+
+    class Stretcher:
+        fed = calls = 0
+
+        def input_available(self):
+            self.calls += 1
+            if self.calls == 1:
+                setter.start()
+                setter.join(0.2)     # mit Lock wartet der Setter hier
+            assert self.calls < 1000, "Feeder haengt"
+            return self.fed
+
+        def feed(self, chunk):
+            self.fed += len(chunk)
+
+    engine.stretcher = Stretcher()
+    engine._loop_active = True
+    engine._feed_pos = 60 * SR
+    with engine._lock:               # wie _feeder_loop()
+        engine._feed_stretcher()
+    setter.join(5)
+    assert not setter.is_alive()
+    assert 30 * SR < engine._feed_pos <= 60 * SR
+    assert (engine.loop_in_seconds, engine.loop_out_seconds) == (80, 90)
