@@ -5,10 +5,12 @@ Quelle ist eine externe Quelldatei (CSV, Pfad per --source).
 Deren Update ruft dieses Skript nach jedem Lauf auf (intern#126); man kann es
 aber auch von Hand starten.
 
-Ablauf, wenn sich der Katalog geaendert hat:
+Ablauf:
   1. CSV pruefen: Spalten wie song_catalog.COLUMNS, nicht leer, jede Zeile mit
-     Song Title und Label Code, nicht drastisch geschrumpft (Schutz vor einer
-     kaputten Lieferung, intern#319).
+     voller Spaltenzahl, Song Title und Label Code, nicht drastisch geschrumpft
+     (Schutz vor einer kaputten Lieferung, intern#319, intern#323).
+     Danach mit dem Katalog in origin/develop vergleichen, nicht mit dem
+     Arbeitsordner: der kann veraltet sein. Gleicher Inhalt -> fertig.
   2. Ist schon ein Katalog-PR (Branch chore/song-catalog-*) offen: bei gleichem
      Inhalt nichts tun, sonst dessen Branch aktualisieren - nie ein zweiter PR.
      Sonst Branch chore/song-catalog-JJJJ-MM-TT von origin/develop anlegen.
@@ -23,7 +25,10 @@ committete Aenderungen hat (ungetrackte Dateien stoeren nicht).
 Aufrufe:
     python tools/update_song_catalog.py --source <pfad/katalog.csv>
     python tools/update_song_catalog.py --source <pfad> --dry-run      # nur pruefen + Diff zeigen
-    python tools/update_song_catalog.py --source <pfad> --no-pr        # Branch + Commit, kein Push/PR
+    python tools/update_song_catalog.py --source <pfad> --no-pr        # Branch + Commit, kein Push/PR, ohne gh
+
+--dry-run und --no-pr laufen auch ohne Verbindung; sie vergleichen dann mit dem
+zuletzt geholten Stand von origin/develop.
 
 Exit-Codes: 0 = ok/unveraendert, 1 = Pruefung fehlgeschlagen, 2 = Git/gh-Fehler.
 """
@@ -71,6 +76,14 @@ def _fmt(key: tuple) -> str:
     return f"{title} ({label})" if label else title
 
 
+def _examples(bad: list) -> str:
+    """Rohwerte der ersten fehlerhaften Zeilen; bei verschobenen Spalten sagen
+    die Feldnamen nichts mehr."""
+    def raw(row: dict) -> str:
+        return ",".join([row[c] for c in COLUMNS if row[c] is not None] + row.get(None, []))
+    return "; ".join(f"Zeile {i}: {_short(raw(r))}" for i, r in bad[:5])
+
+
 def validate(source: Path) -> tuple:
     """(neue Zeilen, Fehlertext oder '')."""
     if not source.is_file():
@@ -80,17 +93,19 @@ def validate(source: Path) -> tuple:
         return [], f"Unerwartete Spalten: {header} (erwartet {COLUMNS})"
     if not rows:
         return [], "Quelle ist leer"
+    # Falsche Spaltenzahl: DictReader fuellt fehlende Felder mit None und sammelt
+    # ueberzaehlige unter dem Schluessel None (intern#323)
+    bad = [(i, r) for i, r in enumerate(rows, start=2) if None in r or None in r.values()]
+    if bad:
+        return [], (f"{len(bad)} Zeile(n) mit falscher Spaltenzahl, erwartet {len(COLUMNS)} "
+                    f"(z. B. {_examples(bad)}) - Quelle pruefen, nichts uebernommen")
     # Zeilen pruefen, nicht nur die Kopfzeile: ein Scraper mit verschobenen
     # Spalten liefert sonst Songs ohne Titel (intern#319). Nummer darf fehlen.
     bad = [(i, r) for i, r in enumerate(rows, start=2)
-           if not (r.get("Song Title") or "").strip() or not (r.get("Label Code") or "").strip()]
+           if not r["Song Title"].strip() or not r["Label Code"].strip()]
     if bad:
-        # Rohwerte der Zeile zeigen: bei verschobenen Spalten sagen die
-        # Feldnamen nichts mehr
-        examples = "; ".join(f"Zeile {i}: " + _short(",".join(r.get(c) or "" for c in COLUMNS))
-                             for i, r in bad[:5])
         return [], (f"{len(bad)} Zeile(n) ohne Song Title oder Label Code "
-                    f"(z. B. {examples}) - Quelle pruefen, nichts uebernommen")
+                    f"(z. B. {_examples(bad)}) - Quelle pruefen, nichts uebernommen")
     if TARGET.is_file():
         _h, old = _read(TARGET)
         if old and len(rows) < len(old) * MIN_KEEP_RATIO:
@@ -99,10 +114,9 @@ def validate(source: Path) -> tuple:
     return rows, ""
 
 
-def diff(new_rows: list) -> tuple:
-    old_keys = set()
-    if TARGET.is_file():
-        old_keys = {_key(r) for r in _read(TARGET)[1]}
+def diff(old_rows: list, new_rows: list) -> tuple:
+    """(neue, entfallene) Songs als sortierte Schluessel."""
+    old_keys = {_key(r) for r in old_rows}
     new_keys = {_key(r) for r in new_rows}
     return sorted(new_keys - old_keys), sorted(old_keys - new_keys)
 
@@ -120,8 +134,12 @@ def _short(text: str, n: int = 60) -> str:
 
 
 def _gh(*args) -> subprocess.CompletedProcess:
-    return subprocess.run(["gh", *args], cwd=REPO_ROOT, capture_output=True,
-                          text=True, encoding="utf-8")
+    try:
+        return subprocess.run(["gh", *args], cwd=REPO_ROOT, capture_output=True,
+                              text=True, encoding="utf-8")
+    except FileNotFoundError:
+        raise RuntimeError("GitHub CLI 'gh' nicht gefunden. Installieren oder "
+                           "mit --no-pr starten.") from None
 
 
 def pick_catalog_pr(prs: list) -> dict | None:
@@ -137,6 +155,17 @@ def _open_catalog_pr() -> dict | None:
         # Ohne diese Auskunft lieber abbrechen als einen Doppel-PR riskieren
         raise RuntimeError(f"gh pr list: {res.stderr.strip() or res.stdout.strip()}")
     return pick_catalog_pr(json.loads(res.stdout or "[]"))
+
+
+def _fetch_base(required: bool) -> None:
+    """origin/develop holen. Wer nicht pusht, darf ohne Verbindung weiterarbeiten."""
+    try:
+        _git("fetch", "origin", BASE_BRANCH)
+    except RuntimeError as e:
+        if required:
+            raise
+        print(f"[Katalog] Hinweis: {e}\n"
+              f"[Katalog] Vergleiche mit dem zuletzt geholten origin/{BASE_BRANCH}.")
 
 
 def _rows_on_branch(branch: str) -> list:
@@ -180,19 +209,23 @@ def main() -> int:
     if err:
         print(f"[Katalog] FEHLER: {err}")
         return 1
-    # Inhalt vergleichen, nicht Bytes: die Quelle schreibt CRLF, das Repo LF
-    if TARGET.is_file() and _read(TARGET)[1] == rows:
-        print(f"[Katalog] Unveraendert ({len(rows)} Songs) - nichts zu tun.")
-        return 0
-    added, removed = diff(rows)
-    summary = f"+{len(added)}/-{len(removed)}, {len(rows)} Songs"
-    print(f"[Katalog] Aenderung: {summary}")
-    for k in added[:10]:
-        print(f"  + {_fmt(k)}")
-    if args.dry_run:
-        return 0
 
     try:
+        # Gegen origin/develop vergleichen, denn davon zweigt der neue Branch ab.
+        # Der Arbeitsordner kann aelter sein (intern#323).
+        _fetch_base(required=not (args.dry_run or args.no_pr))
+        old_rows = _rows_on_branch(BASE_BRANCH)
+        # Inhalt vergleichen, nicht Bytes: die Quelle schreibt CRLF, das Repo LF
+        if old_rows == rows:
+            print(f"[Katalog] Schon in {BASE_BRANCH} ({len(rows)} Songs) - nichts zu tun.")
+            return 0
+        added, removed = diff(old_rows, rows)
+        summary = f"+{len(added)}/-{len(removed)}, {len(rows)} Songs"
+        print(f"[Katalog] Aenderung: {summary}")
+        for k in added[:10]:
+            print(f"  + {_fmt(k)}")
+        if args.dry_run:
+            return 0
         if _git("status", "--porcelain", "--untracked-files=no"):
             print("[Katalog] ABBRUCH: CC-Repo hat nicht committete Aenderungen "
                   f"({REPO_ROOT}). Erst committen/stashen, dann erneut starten.")
@@ -201,10 +234,10 @@ def main() -> int:
         if start == "HEAD":
             print("[Katalog] ABBRUCH: detached HEAD. Erst einen Branch auschecken.")
             return 2
-        _git("fetch", "origin", BASE_BRANCH)
         # Schon ein Katalog-PR offen? Dann keinen zweiten anlegen (intern#319):
         # gleicher Inhalt -> nichts tun, anderer Inhalt -> dessen Branch aktualisieren.
-        open_pr = _open_catalog_pr()
+        # --no-pr pusht nicht und braucht die Auskunft deshalb nicht (intern#323).
+        open_pr = None if args.no_pr else _open_catalog_pr()
         if open_pr:
             branch = open_pr["headRefName"]
             _git("fetch", "origin", branch)
@@ -252,7 +285,7 @@ def main() -> int:
         finally:
             _git("switch", start, check=False)
     except RuntimeError as e:
-        print(f"[Katalog] Git-Fehler: {e}")
+        print(f"[Katalog] Git/gh-Fehler: {e}")
         return 2
     return 0
 
