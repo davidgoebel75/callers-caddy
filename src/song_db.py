@@ -330,7 +330,7 @@ LEFT JOIN song_location_stats sls
 
 # Version der gebuendelten Referenzdaten (reference_calls.json). Hochzaehlen, wenn
 # eine neue Referenz an Bestandsnutzer verteilt werden soll -> Reseed laeuft erneut.
-REFERENCE_DATA_VERSION = 4
+REFERENCE_DATA_VERSION = 5
 
 # Default-Programme inkl. Figuren-Limit (sequence_limit_to, BL-132). Das Limit
 # ist die Programm-Obergrenze aus sequence_mapper._PROGRAMS als ".999999", damit
@@ -458,7 +458,8 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
         # bei jedem Start aufraeumen, nicht erst beim naechsten Referenz-Update
         self._normalize_call_text_figures()
         self._conn.commit()
-        self._backfill_auto_mappings_once()  # heilt ungemappte Massenimporte (einmalig)
+        self._correct_call_texts()  # intern#129: verwaiste und falsche Zuordnungen
+        self._backfill_auto_mappings_once()  # heilt ungemappte Massenimporte, nach jedem Reseed
         self._remap_group_prefix_once()  # intern#89: Gruppe vorn im Call-Text (einmalig)
         self._recompute_max_to_if_needed()  # intern#95: einmalig, intern#282: nach jedem Reseed
         self._heal_shared_history()  # intern#311: Ketten und leerer Cache aelterer Versionen
@@ -2070,6 +2071,10 @@ class SongDatabase(SchemaMixin, PotentialMixin, SequencesMixin, CallTimingMixin)
             # rechnet _recompute_max_to_if_needed() beim selben Start nach. Scheitert
             # das, wiederholt der naechste Start nur die Rechnung, nicht den Reseed.
             self._conn.execute("DELETE FROM app_meta WHERE key='max_to_min_band'")
+            # intern#129: neue Figuren koennen ungemappte Texte exakt treffen,
+            # _backfill_auto_mappings_once() laeuft darum beim selben Start mit.
+            self._conn.execute(
+                "DELETE FROM app_meta WHERE key='auto_mappings_backfilled'")
             # 5) Builtin-dance_programs abgleichen (origin='user' bleibt erhalten).
             #    intern#206: per code aktualisieren statt loeschen + neu anlegen. Die
             #    id bleibt so stabil - location_programs, locations.dance_program_id
