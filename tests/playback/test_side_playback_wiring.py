@@ -13,7 +13,7 @@ import soundfile as sf
 
 import main
 import songdata_widget
-from audio_engine import AudioEngine
+from audio_engine import AudioDeviceError, AudioEngine
 from caddy.playback.side_playback import SidePlaybackState
 from player_widget import LoopWidget, PlayerWidget
 from songdata_widget import SongDataWidget
@@ -74,6 +74,9 @@ class _Fenster:
     _jump_to_time = W._jump_to_time
     _on_manual_stop = W._on_manual_stop
     _on_loop_finder_apply = W._on_loop_finder_apply
+    _start_engine_directly = W._start_engine_directly
+    _on_qe_play_song = W._on_qe_play_song
+    _on_break_play_last = W._on_break_play_last
     _pre_play_bookkeeping = W._pre_play_bookkeeping
 
     def __init__(self):
@@ -95,6 +98,7 @@ class _Fenster:
                               stop=lambda: self.gestoppt.append(True))
         self.player = SimpleNamespace(slider_live_volume=_Regler(100),
                                       refresh_loop_markers=lambda: None,
+                                      enable_transport_if_playing=lambda: None,
                                       engine=self.engine)
         self.session = SimpleNamespace(song=SimpleNamespace(id=7),
                                        location_id=1)
@@ -292,7 +296,9 @@ def spieler(fenster, tmp_path, monkeypatch):
     engine.set_loop_active(True)
 
     def knopf():
-        return SimpleNamespace(setEnabled=lambda _an: None, setChecked=lambda _an: None)
+        k = SimpleNamespace(an=False, setChecked=lambda _an: None)
+        k.setEnabled = lambda an: setattr(k, "an", an)
+        return k
 
     p = fenster.player
     p.engine = fenster.engine = engine
@@ -306,7 +312,8 @@ def spieler(fenster, tmp_path, monkeypatch):
     p._update_timer_style = lambda: None
     for name in ("play", "pause", "stop", "fade", "audition"):
         setattr(p, f"btn_{name}", knopf())
-    for name in ("_on_play", "_on_pause", "_on_audition", "_exit_audition"):
+    for name in ("_on_play", "_on_pause", "_on_audition", "_exit_audition",
+                 "enable_transport_if_playing"):
         setattr(p, name, MethodType(getattr(PlayerWidget, name), p))
     p.starts = []      # (Fortsetzen?, Position, Loop-In) je Play
     p.on_play_orchestrate = lambda is_resume: p.starts.append(
@@ -536,3 +543,62 @@ def test_play_nach_pausiertem_und_beendetem_loop_finder_vorhoeren(
         fenster._on_loop_finder_visibility(False)
     spieler._on_play()
     assert spieler.starts == [(False, 2.0, 2.0)]
+
+
+def _transport(spieler):
+    return [getattr(spieler, f"btn_{name}").an for name in ("pause", "stop", "fade")]
+
+
+@pytest.mark.parametrize("vorher", ["gestoppt", "pausiert"])
+def test_loop_finder_vorhoeren_gibt_die_player_knoepfe_frei(fenster, spieler, vorher):
+    """Auch die Tastenkuerzel haengen an diesen Knoepfen (intern#328)."""
+    if vorher == "pausiert":
+        spieler.engine.play()
+        spieler._on_pause()
+    fenster._on_loop_finder_audition(1.0, 3.0)
+    assert _transport(spieler) == [True, True, True]
+
+
+def test_ohne_ausgabegeraet_bleiben_die_player_knoepfe_gesperrt(
+        fenster, spieler, monkeypatch):
+    def kein_geraet():
+        raise AudioDeviceError("weg")
+
+    monkeypatch.setattr(spieler.engine, "_ensure_stream", kein_geraet)
+    fenster._on_loop_finder_audition(1.0, 3.0)
+    assert _transport(spieler) == [False, False, False]
+
+
+@pytest.mark.parametrize("quelle", ["quality_editor", "wartemusik"])
+def test_direkt_gestartete_songs_geben_die_player_knoepfe_frei(
+        fenster, spieler, monkeypatch, quelle):
+    """Quality-Editor und Wartemusik starten die Engine am Player vorbei."""
+    class _Timer:
+        def __init__(self, _parent):
+            self.timeout = SimpleNamespace(connect=lambda _f: None)
+
+        def setSingleShot(self, _an):
+            pass
+
+        def start(self, _ms):
+            pass
+
+        @staticmethod
+        def singleShot(_ms, fn):
+            fn()
+
+    monkeypatch.setattr(main, "QTimer", _Timer)
+    fenster.db.get_by_id = lambda _id: SimpleNamespace(id=8, filename="x.mp3")
+    fenster.paths = SimpleNamespace(find_song_file=lambda _name: "x.mp3")
+    fenster.session.set_song = lambda _song: None
+    fenster._flush_player_values = lambda: None
+    fenster._load_known_song = lambda _id, _path: None
+    fenster._last_played_song_id = lambda: 8
+    fenster._break_music_timer = None
+    fenster._on_break_stop_last = lambda: None
+    if quelle == "quality_editor":
+        fenster._on_qe_play_song(8)
+    else:
+        fenster._on_break_play_last(30)
+    assert spieler.engine.is_playing()
+    assert _transport(spieler) == [True, True, True]

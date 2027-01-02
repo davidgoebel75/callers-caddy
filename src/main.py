@@ -3083,6 +3083,13 @@ class P29MainWindow(QMainWindow):
         if self.player._audition_active:
             self.player._exit_audition()  # ruft _on_player_exit_audition() intern auf
 
+    def _start_engine_directly(self):
+        """Startet den geladenen Song am Player vorbei (ohne Historie und
+        Rules) und gibt dort Pause, Stop und Fade frei (intern#328)."""
+        if not self.engine.is_playing():
+            self.engine.play()
+            self.player.enable_transport_if_playing()
+
     def _refresh_last_played(self):
         """Holt Zuletzt-Gespielt-Daten fuer die aktuelle Lokation und aktualisiert Songliste + Playlist."""
         _t0 = perf_start()
@@ -3994,8 +4001,7 @@ class P29MainWindow(QMainWindow):
         self.session.set_song(song)
         self._load_known_song(song.id, filepath)
         self._ensure_primary_channel()  # Primaerkanal sicherstellen vor QE-Preview
-        QTimer.singleShot(150, lambda: self.player.engine.play()
-                          if not self.player.engine.is_playing() else None)
+        QTimer.singleShot(150, self._start_engine_directly)
 
     def _on_qe_stop_song(self):
         """Stoppt die laufende Wiedergabe (QE-Filler-Vorhören)."""
@@ -4051,8 +4057,7 @@ class P29MainWindow(QMainWindow):
         # Nicht in die Historie, kein Feedback-Dialog am Ende, Rules gesperrt
         # (kein Auto-Advance etc.) bis _leave_break_music
         self._dispatch_side_playback(side_playback.Enter(side_playback.BREAK_MUSIC))
-        QTimer.singleShot(150, lambda: self.engine.play()
-                          if not self.engine.is_playing() else None)
+        QTimer.singleShot(150, self._start_engine_directly)
         # Auto-Stop nach Pausendauer
         if self._break_music_timer is not None:
             self._break_music_timer.stop()
@@ -4212,6 +4217,7 @@ class P29MainWindow(QMainWindow):
         # Rules aus (z.B. Auto-Advance) bis zum Song-Ende, s. _trigger_song_stopped
         self._dispatch_side_playback(side_playback.Enter(side_playback.LOOP_FINDER_AUDITION))
         self.engine.play()
+        self.player.enable_transport_if_playing()
         self.loop_widget.chk_loop.setChecked(True)
         self.loop_widget.update_display()
         print(f"[LoopFinder] Audition: Start {preview_start:.1f}s, "

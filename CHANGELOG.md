@@ -14,6 +14,7 @@ Major nur bei großen Umbauten, Minor bei großen neuen Funktionen, Patch bei kl
 - **Eigene Skins können Schriften mitbringen.** Schriftdateien (`.ttf`, `.otf`) in den Unterordner `fonts` des Skins legen und in der `skin.qss` mit ihrem Namen verwenden. Auch die Rundung der Abschnittsknöpfe im Player und im Loop Finder lässt sich im Skin festlegen (`section_radius` unter `colors` in der `skin.json`). Die mitgelieferten Skins sehen aus wie bisher.
 
 ### Fehlerbehebungen
+- **Pause, Stop und Fade gehen bei jeder Wiedergabe.** Startete ein Song beim Vorhören im Loop Finder, beim „Quality + ERR Füllen“ oder als Pausenmusik, blieben die Knöpfe im Player und die Tastenkürzel dafür oft gesperrt.
 - **Migrationsprogramm durchgängig übersetzt.** Der Hinweis auf den fehlenden Musik-Ordner und die Zahl der Songs mit Vocal-Version erschienen auch auf Englisch und Japanisch auf Deutsch.
 - **Loop-Zeiten auf dunklen Themes besser lesbar.** „Loop-In“ und „Loop-Out“ standen in festem Dunkelgrün und Rot; die Farben richten sich jetzt nach der Helligkeit des Themes.
 - **Icons im Theme „Winter is coming“ gut lesbar.** Auf Knöpfen und an den Pfeilen von Auswahl- und Zahlenfeldern waren sie hell auf hellem Grund. Ausgeschaltete Umschalter im Lyrics-Fenster, etwa Stift und Spiegeln, sind auch in den anderen Themes besser zu erkennen.
